@@ -1020,6 +1020,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
             if (node_view == "jing.archive") {
                 app->archive_panel_open_ = !app->archive_panel_open_;
                 if (app->archive_panel_open_) {
+                    app->archive_scroll_ = 0;
                     app->refresh_archive_snapshot();
                     app->operations_panel_open_ = false;
                     app->memory_panel_open_ = false;
@@ -1064,6 +1065,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 app->operations_panel_open_ =
                     !app->operations_panel_open_;
                 if (app->operations_panel_open_) {
+                    app->operations_scroll_ = 0;
                     app->refresh_operations_snapshot();
                     app->archive_panel_open_ = false;
                     app->memory_panel_open_ = false;
@@ -1109,6 +1111,8 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
             if (node_view == "jing.memory") {
                 app->memory_panel_open_ = !app->memory_panel_open_;
                 if (app->memory_panel_open_) {
+                    app->memory_notes_scroll_ = 0;
+                    app->memory_todos_scroll_ = 0;
                     app->refresh_memory_snapshot();
                     app->operations_panel_open_ = false;
                     app->archive_panel_open_ = false;
@@ -2499,10 +2503,14 @@ void App::sync_world() {
             panel_node.bounds[2] = panel.width;
             panel_node.bounds[3] = panel.height;
             set_dynamic_node(panel_node);
-            for (std::size_t index = 0;
-                 index < archive_sessions_snapshot_.size() &&
-                 index < archive_panel_rows;
-                 ++index) {
+            {
+                const std::size_t max_scroll = archive_sessions_snapshot_.size() > archive_panel_rows
+                    ? archive_sessions_snapshot_.size() - archive_panel_rows : 0;
+                if (archive_scroll_ > max_scroll) archive_scroll_ = max_scroll;
+            }
+            for (std::size_t slot = 0; slot < archive_panel_rows &&
+                 archive_scroll_ + slot < archive_sessions_snapshot_.size(); ++slot) {
+                const std::size_t index = archive_scroll_ + slot;
                 const jing::SessionSummary &session =
                     archive_sessions_snapshot_[index];
                 libliui_agency_node_desc row{};
@@ -2516,8 +2524,8 @@ void App::sync_world() {
                 row.name = session.title.c_str();
                 row.description = session.id.c_str();
                 row.value = session.id.c_str();
-                const Rect row_rect = archive_open_rect(index);
-                const Rect row_text = archive_row_text_box(index);
+                const Rect row_rect = archive_open_rect(slot);
+                const Rect row_text = archive_row_text_box(slot);
                 row.bounds[0] = row_text.x;
                 row.bounds[1] = row_text.y;
                 row.bounds[2] = row_text.width;
@@ -2577,10 +2585,14 @@ void App::sync_world() {
             panel_node.bounds[2] = panel.width;
             panel_node.bounds[3] = panel.height;
             set_dynamic_node(panel_node);
-            for (std::size_t index = 0;
-                 index < operations_snapshot_.size() &&
-                 index < operations_panel_rows;
-                 ++index) {
+            {
+                const std::size_t max_scroll = operations_snapshot_.size() > operations_panel_rows
+                    ? operations_snapshot_.size() - operations_panel_rows : 0;
+                if (operations_scroll_ > max_scroll) operations_scroll_ = max_scroll;
+            }
+            for (std::size_t slot = 0; slot < operations_panel_rows &&
+                 operations_scroll_ + slot < operations_snapshot_.size(); ++slot) {
+                const std::size_t index = operations_scroll_ + slot;
                 const jing::Operation &operation =
                     operations_snapshot_[index];
                 libliui_agency_node_desc row{};
@@ -2594,9 +2606,8 @@ void App::sync_world() {
                 row.name = operation.tool.c_str();
                 row.description = operation.command.c_str();
                 row.value = operation.command.c_str();
-                const Rect row_rect =
-                    operations_replay_rect(index);
-                const Rect row_text = operations_row_text_box(index);
+                const Rect row_rect = operations_replay_rect(slot);
+                const Rect row_text = operations_row_text_box(slot);
                 row.bounds[0] = row_text.x;
                 row.bounds[1] = row_text.y;
                 row.bounds[2] = row_text.width;
@@ -2609,8 +2620,7 @@ void App::sync_world() {
                     replay.struct_size =
                         static_cast<std::uint32_t>(sizeof(replay));
                     const std::string replay_id =
-                        "jing.operations.replay." +
-                        std::to_string(index);
+                        "jing.operations.replay." + std::to_string(index);
                     replay.id = replay_id.c_str();
                     replay.parent = row_id.c_str();
                     replay.role = "button";
@@ -2660,10 +2670,17 @@ void App::sync_world() {
             panel_node.bounds[2] = panel.width;
             panel_node.bounds[3] = panel.height;
             set_dynamic_node(panel_node);
-            for (std::size_t index = 0;
-                 index < memory_notes_snapshot_.size() &&
-                 index < memory_notes_panel_rows;
-                 ++index) {
+            {
+                const std::size_t notes_max = memory_notes_snapshot_.size() > memory_notes_panel_rows
+                    ? memory_notes_snapshot_.size() - memory_notes_panel_rows : 0;
+                if (memory_notes_scroll_ > notes_max) memory_notes_scroll_ = notes_max;
+                const std::size_t todos_max = todo_snapshot_.size() > memory_todos_panel_rows
+                    ? todo_snapshot_.size() - memory_todos_panel_rows : 0;
+                if (memory_todos_scroll_ > todos_max) memory_todos_scroll_ = todos_max;
+            }
+            for (std::size_t slot = 0; slot < memory_notes_panel_rows &&
+                 memory_notes_scroll_ + slot < memory_notes_snapshot_.size(); ++slot) {
+                const std::size_t index = memory_notes_scroll_ + slot;
                 const jing::MemoryNote &note =
                     memory_notes_snapshot_[index];
                 libliui_agency_node_desc row{};
@@ -2679,8 +2696,8 @@ void App::sync_world() {
                 row.name = note_name.c_str();
                 row.description = note.text.c_str();
                 row.value = note.text.c_str();
-                const Rect row_rect = memory_note_delete_rect(index);
-                const Rect row_text = memory_note_text_box(index);
+                const Rect row_rect = memory_note_delete_rect(slot);
+                const Rect row_text = memory_note_text_box(slot);
                 row.bounds[0] = row_text.x;
                 row.bounds[1] = row_text.y;
                 row.bounds[2] = row_text.width;
@@ -2706,10 +2723,9 @@ void App::sync_world() {
                 remove.action_count = 1;
                 set_dynamic_node(remove);
             }
-            for (std::size_t index = 0;
-                 index < todo_snapshot_.size() &&
-                 index < memory_todos_panel_rows;
-                 ++index) {
+            for (std::size_t slot = 0; slot < memory_todos_panel_rows &&
+                 memory_todos_scroll_ + slot < todo_snapshot_.size(); ++slot) {
+                const std::size_t index = memory_todos_scroll_ + slot;
                 const jing::SessionTodoItem &todo =
                     todo_snapshot_[index];
                 libliui_agency_node_desc row{};
@@ -2723,8 +2739,8 @@ void App::sync_world() {
                 row.name = todo.status.c_str();
                 row.description = todo.content.c_str();
                 row.value = todo.content.c_str();
-                const Rect row_rect = memory_todo_toggle_rect(index);
-                const Rect row_text = memory_todo_text_box(index);
+                const Rect row_rect = memory_todo_toggle_rect(slot);
+                const Rect row_text = memory_todo_text_box(slot);
                 row.bounds[0] = row_text.x;
                 row.bounds[1] = row_text.y;
                 row.bounds[2] = row_text.width;

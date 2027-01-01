@@ -3973,6 +3973,12 @@ void App::refresh_memory_snapshot() {
             todo_snapshot_ =
                 session_store->session_todos(session_store->current_id());
         }
+        const std::size_t notes_max_scroll = memory_notes_snapshot_.size() > memory_notes_panel_rows
+            ? memory_notes_snapshot_.size() - memory_notes_panel_rows : 0;
+        if (memory_notes_scroll_ > notes_max_scroll) memory_notes_scroll_ = notes_max_scroll;
+        const std::size_t todos_max_scroll = todo_snapshot_.size() > memory_todos_panel_rows
+            ? todo_snapshot_.size() - memory_todos_panel_rows : 0;
+        if (memory_todos_scroll_ > todos_max_scroll) memory_todos_scroll_ = todos_max_scroll;
     }
 
 void App::refresh_operations_snapshot() {
@@ -3980,8 +3986,12 @@ void App::refresh_operations_snapshot() {
         if (!session_store) {
             return;
         }
+        // 拉取窗口放宽到最近 50 条（与记忆笔记一致），由列表滚轮翻页展示；定时刷新只 clamp 不清零滚动位置。
         operations_snapshot_ =
-            session_store->search_operations("", "", 0, 0, 20);
+            session_store->search_operations("", "", 0, 0, 50);
+        const std::size_t max_scroll = operations_snapshot_.size() > operations_panel_rows
+            ? operations_snapshot_.size() - operations_panel_rows : 0;
+        if (operations_scroll_ > max_scroll) operations_scroll_ = max_scroll;
         set_list_dialog_row_hints(archive_sessions_snapshot_.size(),
                                   operations_snapshot_.size());
     }
@@ -3999,6 +4009,9 @@ void App::refresh_archive_snapshot() {
                 archive_sessions_snapshot_.push_back(session);
             }
         }
+        const std::size_t max_scroll = archive_sessions_snapshot_.size() > archive_panel_rows
+            ? archive_sessions_snapshot_.size() - archive_panel_rows : 0;
+        if (archive_scroll_ > max_scroll) archive_scroll_ = max_scroll;
         set_list_dialog_row_hints(archive_sessions_snapshot_.size(),
                                   operations_snapshot_.size());
     }

@@ -853,10 +853,15 @@ void App::draw_archive_dialog_panel(libliui::ui::Canvas &canvas) {
             (void)canvas.draw_text(tx, card.y + card.height * 0.5f + 5.0f,
                                    empty, TextRole::label, ThemeColor::text_dim);
         }
-        for (std::size_t index = 0; index < visible; ++index) {
+        const std::size_t arc_max_scroll = archive_sessions_snapshot_.size() > archive_panel_rows
+            ? archive_sessions_snapshot_.size() - archive_panel_rows : 0;
+        if (archive_scroll_ > arc_max_scroll) archive_scroll_ = arc_max_scroll;
+        const std::size_t scroll = archive_scroll_;
+        for (std::size_t slot = 0; slot < visible; ++slot) {
+            const std::size_t index = scroll + slot;
             const auto &session = archive_sessions_snapshot_[index];
-            const Rect r = archive_row_box(index);
-            if (index > 0) {
+            const Rect r = archive_row_box(slot);
+            if (slot > 0) {
                 (void)canvas.fill(
                     Rect{card.x + 16.0f, r.y - 1.0f, card.width - 32.0f, 1.0f},
                     0.0f, jing_dialog_card_edge_token(*theme_));
@@ -872,11 +877,16 @@ void App::draw_archive_dialog_panel(libliui::ui::Canvas &canvas) {
             open.label = "打开";
             open.kind = libliui::ui::ButtonKind::secondary;
             open.height = 30.0f;
-            (void)draw_tracked_button(canvas, archive_open_rect(index), open,
+            (void)draw_tracked_button(canvas, archive_open_rect(slot), open,
                                    ("jing.archive.open." + std::to_string(index)).c_str());
         }
-        draw_list_dialog_footer(canvas, dialog,
-                                "打开归档会话会将其事件移回热库 · Esc 关闭");
+        draw_list_dialog_footer(
+            canvas, dialog,
+            archive_sessions_snapshot_.size() > archive_panel_rows
+                ? "共 " + std::to_string(archive_sessions_snapshot_.size()) + " 个归档 · 显示第 " +
+                      std::to_string(scroll + 1) + "–" + std::to_string(scroll + visible) +
+                      " 个 · 滚轮翻页 · Esc 关闭"
+                : std::string("打开归档会话会将其事件移回热库 · Esc 关闭"));
     }
 
 void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
@@ -884,7 +894,7 @@ void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
                                   operations_snapshot_.size());
         const Rect dialog = operations_panel_rect();
         draw_list_dialog_chrome(canvas, dialog, "操作账本",
-                                "最近 20 条工具调用 · 仅只读 shell 命令可在右侧重放",
+                                "最近 50 条工具调用 · 仅只读 shell 命令可在右侧重放",
                                 operations_close_rect(), "jing.operations.close");
         const std::size_t visible = std::min<std::size_t>(
             operations_snapshot_.size(), operations_panel_rows);
@@ -898,10 +908,15 @@ void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
             (void)canvas.draw_text(tx, card.y + card.height * 0.5f + 5.0f,
                                    empty, TextRole::label, ThemeColor::text_dim);
         }
-        for (std::size_t index = 0; index < visible; ++index) {
+        const std::size_t ops_max_scroll = operations_snapshot_.size() > operations_panel_rows
+            ? operations_snapshot_.size() - operations_panel_rows : 0;
+        if (operations_scroll_ > ops_max_scroll) operations_scroll_ = ops_max_scroll;
+        const std::size_t scroll = operations_scroll_;
+        for (std::size_t slot = 0; slot < visible; ++slot) {
+            const std::size_t index = scroll + slot;
             const auto &op = operations_snapshot_[index];
-            const Rect r = operations_row_box(index);
-            if (index > 0) {
+            const Rect r = operations_row_box(slot);
+            if (slot > 0) {
                 (void)canvas.fill(
                     Rect{card.x + 16.0f, r.y - 1.0f, card.width - 32.0f, 1.0f},
                     0.0f, jing_dialog_card_edge_token(*theme_));
@@ -921,12 +936,16 @@ void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
                 replay.label = "重放";
                 replay.kind = libliui::ui::ButtonKind::secondary;
                 replay.height = 30.0f;
-                (void)draw_tracked_button(canvas, operations_replay_rect(index), replay,
+                (void)draw_tracked_button(canvas, operations_replay_rect(slot), replay,
                                    ("jing.operations.replay." + std::to_string(index)).c_str());
             }
         }
-        draw_list_dialog_footer(canvas, dialog,
-                                "Esc 关闭 · 非只读命令不显示重放入口");
+        draw_list_dialog_footer(
+            canvas, dialog,
+            operations_snapshot_.size() > operations_panel_rows
+                ? "显示第 " + std::to_string(scroll + 1) + "–" + std::to_string(scroll + visible) +
+                      " / 共 " + std::to_string(operations_snapshot_.size()) + " 条 · 滚轮翻页 · Esc 关闭"
+                : std::string("Esc 关闭 · 非只读命令不显示重放入口"));
     }
 
 void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
@@ -947,10 +966,15 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             (void)canvas.draw_text(tx, card_a.y + card_a.height * 0.5f + 5.0f,
                                    empty, TextRole::label, ThemeColor::text_dim);
         }
-        for (std::size_t index = 0; index < notes_vis; ++index) {
+        const std::size_t notes_max_scroll = memory_notes_snapshot_.size() > memory_notes_panel_rows
+            ? memory_notes_snapshot_.size() - memory_notes_panel_rows : 0;
+        if (memory_notes_scroll_ > notes_max_scroll) memory_notes_scroll_ = notes_max_scroll;
+        const std::size_t notes_scroll = memory_notes_scroll_;
+        for (std::size_t slot = 0; slot < notes_vis; ++slot) {
+            const std::size_t index = notes_scroll + slot;
             const auto &note = memory_notes_snapshot_[index];
-            const Rect r = memory_note_row_box(index);
-            if (index > 0) {
+            const Rect r = memory_note_row_box(slot);
+            if (slot > 0) {
                 (void)canvas.fill(
                     Rect{card_a.x + 12.0f, r.y - 1.0f, card_a.width - 24.0f, 1.0f},
                     0.0f, jing_dialog_card_edge_token(*theme_));
@@ -960,8 +984,8 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             libliui::ui::ButtonDesc rm;
             rm.label = "删除";
             rm.kind = libliui::ui::ButtonKind::secondary;
-            rm.height = memory_note_delete_rect(index).height;
-            (void)draw_tracked_button(canvas, memory_note_delete_rect(index), rm,
+            rm.height = memory_note_delete_rect(slot).height;
+            (void)draw_tracked_button(canvas, memory_note_delete_rect(slot), rm,
                                    ("jing.memory.delete." + std::to_string(index)).c_str());
         }
 
@@ -978,16 +1002,21 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             (void)canvas.draw_text(tx, card_b.y + card_b.height * 0.5f + 5.0f,
                                    empty, TextRole::label, ThemeColor::text_dim);
         }
-        for (std::size_t index = 0; index < todo_vis; ++index) {
+        const std::size_t todos_max_scroll = todo_snapshot_.size() > memory_todos_panel_rows
+            ? todo_snapshot_.size() - memory_todos_panel_rows : 0;
+        if (memory_todos_scroll_ > todos_max_scroll) memory_todos_scroll_ = todos_max_scroll;
+        const std::size_t todos_scroll = memory_todos_scroll_;
+        for (std::size_t slot = 0; slot < todo_vis; ++slot) {
+            const std::size_t index = todos_scroll + slot;
             const auto &todo = todo_snapshot_[index];
-            const Rect r = memory_todo_row_box(index);
-            if (index > 0) {
+            const Rect r = memory_todo_row_box(slot);
+            if (slot > 0) {
                 (void)canvas.fill(
                     Rect{card_b.x + 12.0f, r.y - 1.0f, card_b.width - 24.0f, 1.0f},
                     0.0f, jing_dialog_card_edge_token(*theme_));
             }
             const bool done = todo.status == "completed";
-            // 与第 16 批任务列表一致：完成勾用青瓷 accent，正文弱化 text_dim；字面 "✓  " 间距保持不变。
+            // 与第 16 批任务列表一致：完成勾用青瓷 accent，正文弱化 text_dim。
             {
                 const Rect box = settings_row_slot(r, 0, 1, 96.0f);
                 const std::string mark = done ? "✓" : "○";
@@ -1005,11 +1034,27 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             libliui::ui::ButtonDesc tg;
             tg.label = done ? "恢复" : "完成";
             tg.kind = libliui::ui::ButtonKind::secondary;
-            tg.height = memory_todo_toggle_rect(index).height;
-            (void)draw_tracked_button(canvas, memory_todo_toggle_rect(index), tg,
+            tg.height = memory_todo_toggle_rect(slot).height;
+            (void)draw_tracked_button(canvas, memory_todo_toggle_rect(slot), tg,
                                       ("jing.todo.toggle." + std::to_string(index)).c_str());
         }
-        draw_list_dialog_footer(canvas, panel, "Esc 关闭 · 删除只影响记忆笔记");
+        const bool notes_more = memory_notes_snapshot_.size() > memory_notes_panel_rows;
+        const bool todos_more = todo_snapshot_.size() > memory_todos_panel_rows;
+        std::string mem_hint = "Esc 关闭 · 删除只影响记忆笔记";
+        if (notes_more || todos_more) {
+            mem_hint = "Esc 关闭 · ";
+            if (notes_more) {
+                mem_hint += "笔记 " + std::to_string(notes_scroll + 1) + "–" + std::to_string(notes_scroll + notes_vis) +
+                            "/" + std::to_string(memory_notes_snapshot_.size());
+            }
+            if (notes_more && todos_more) mem_hint += " · ";
+            if (todos_more) {
+                mem_hint += "待办 " + std::to_string(todos_scroll + 1) + "–" + std::to_string(todos_scroll + todo_vis) +
+                            "/" + std::to_string(todo_snapshot_.size());
+            }
+            mem_hint += " · 对应栏滚轮翻页";
+        }
+        draw_list_dialog_footer(canvas, panel, mem_hint);
     }
 
 void App::request_recovery_restore(bool all) {
@@ -4370,6 +4415,24 @@ void App::handle_pointer(const PointerEvent &event) {
         }
         if (archive_panel_open_ && !pending_question_ &&
             !approval_command_) {
+            if (event.type == PointerEventType::scroll) {
+                const std::size_t total = archive_sessions_snapshot_.size();
+                const std::size_t max_scroll = total > archive_panel_rows ? total - archive_panel_rows : 0;
+                if (archive_scroll_ > max_scroll) archive_scroll_ = max_scroll;
+                const std::size_t prev_scroll = archive_scroll_;
+                if (event.scroll_y > 0.0f && archive_scroll_ < max_scroll) {
+                    ++archive_scroll_;
+                } else if (event.scroll_y < 0.0f && archive_scroll_ > 0) {
+                    --archive_scroll_;
+                }
+                if (archive_scroll_ != prev_scroll &&
+                    view_state_.focused_control_id.rfind("jing.archive.", 0) == 0) {
+                    view_state_.focused_control_id.clear();
+                    for (auto &kv : button_states_) kv.second.focused = false;
+                }
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 if (contains(archive_close_rect(), event.x, event.y)) {
@@ -4377,14 +4440,14 @@ void App::handle_pointer(const PointerEvent &event) {
                     request_frame();
                     return;
                 }
-                for (std::size_t index = 0;
-                     index < archive_sessions_snapshot_.size() &&
-                     index < archive_panel_rows;
-                     ++index) {
-                    if (contains(archive_open_rect(index),
-                                 event.x, event.y)) {
-                        const std::string id =
-                            archive_sessions_snapshot_[index].id;
+                const std::size_t total = archive_sessions_snapshot_.size();
+                const std::size_t max_scroll = total > archive_panel_rows ? total - archive_panel_rows : 0;
+                if (archive_scroll_ > max_scroll) archive_scroll_ = max_scroll;
+                const std::size_t visible_rows = std::min<std::size_t>(total, archive_panel_rows);
+                for (std::size_t slot = 0; slot < visible_rows; ++slot) {
+                    const std::size_t index = archive_scroll_ + slot;
+                    if (contains(archive_open_rect(slot), event.x, event.y)) {
+                        const std::string id = archive_sessions_snapshot_[index].id;
                         if (open_conversation(id)) {
                             archive_panel_open_ = false;
                             status = "已打开归档会话";
@@ -4398,6 +4461,24 @@ void App::handle_pointer(const PointerEvent &event) {
         }
         if (operations_panel_open_ && !pending_question_ &&
             !approval_command_) {
+            if (event.type == PointerEventType::scroll) {
+                const std::size_t total = operations_snapshot_.size();
+                const std::size_t max_scroll = total > operations_panel_rows ? total - operations_panel_rows : 0;
+                if (operations_scroll_ > max_scroll) operations_scroll_ = max_scroll;
+                const std::size_t prev_scroll = operations_scroll_;
+                if (event.scroll_y > 0.0f && operations_scroll_ < max_scroll) {
+                    ++operations_scroll_;
+                } else if (event.scroll_y < 0.0f && operations_scroll_ > 0) {
+                    --operations_scroll_;
+                }
+                if (operations_scroll_ != prev_scroll &&
+                    view_state_.focused_control_id.rfind("jing.operations.", 0) == 0) {
+                    view_state_.focused_control_id.clear();
+                    for (auto &kv : button_states_) kv.second.focused = false;
+                }
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 if (contains(operations_close_rect(), event.x,
@@ -4406,22 +4487,20 @@ void App::handle_pointer(const PointerEvent &event) {
                     request_frame();
                     return;
                 }
-                for (std::size_t index = 0;
-                     index < operations_snapshot_.size() &&
-                     index < operations_panel_rows;
-                     ++index) {
-                    const jing::Operation &operation =
-                        operations_snapshot_[index];
+                const std::size_t total = operations_snapshot_.size();
+                const std::size_t max_scroll = total > operations_panel_rows ? total - operations_panel_rows : 0;
+                if (operations_scroll_ > max_scroll) operations_scroll_ = max_scroll;
+                const std::size_t visible_rows = std::min<std::size_t>(total, operations_panel_rows);
+                for (std::size_t slot = 0; slot < visible_rows; ++slot) {
+                    const std::size_t index = operations_scroll_ + slot;
+                    const jing::Operation &operation = operations_snapshot_[index];
                     if (operation.tool == "shell" &&
                         jing::shell_command_read_only(operation.command) &&
-                        contains(operations_replay_rect(index),
-                                 event.x, event.y)) {
+                        contains(operations_replay_rect(slot), event.x, event.y)) {
                         if (agent) {
                             const std::string replay =
-                                agent->replay_read_only_command(
-                                    operation.command);
-                            status = "重放只读命令: " +
-                                     ellipsize_utf8(replay, 100);
+                                agent->replay_read_only_command(operation.command);
+                            status = "重放只读命令: " + ellipsize_utf8(replay, 100);
                         }
                         request_frame();
                         return;
@@ -4432,6 +4511,44 @@ void App::handle_pointer(const PointerEvent &event) {
         }
         if (memory_panel_open_ && !pending_question_ &&
             !approval_command_) {
+            if (event.type == PointerEventType::scroll) {
+                const Rect card_a = memory_notes_card_rect();
+                const Rect card_b = memory_todos_card_rect();
+                const float mid_x = (card_a.x + card_a.width + card_b.x) * 0.5f;
+                if (event.x < mid_x) {
+                    const std::size_t total = memory_notes_snapshot_.size();
+                    const std::size_t max_scroll = total > memory_notes_panel_rows ? total - memory_notes_panel_rows : 0;
+                    if (memory_notes_scroll_ > max_scroll) memory_notes_scroll_ = max_scroll;
+                    const std::size_t prev_scroll = memory_notes_scroll_;
+                    if (event.scroll_y > 0.0f && memory_notes_scroll_ < max_scroll) {
+                        ++memory_notes_scroll_;
+                    } else if (event.scroll_y < 0.0f && memory_notes_scroll_ > 0) {
+                        --memory_notes_scroll_;
+                    }
+                    if (memory_notes_scroll_ != prev_scroll &&
+                        view_state_.focused_control_id.rfind("jing.memory.", 0) == 0) {
+                        view_state_.focused_control_id.clear();
+                        for (auto &kv : button_states_) kv.second.focused = false;
+                    }
+                } else {
+                    const std::size_t total = todo_snapshot_.size();
+                    const std::size_t max_scroll = total > memory_todos_panel_rows ? total - memory_todos_panel_rows : 0;
+                    if (memory_todos_scroll_ > max_scroll) memory_todos_scroll_ = max_scroll;
+                    const std::size_t prev_scroll = memory_todos_scroll_;
+                    if (event.scroll_y > 0.0f && memory_todos_scroll_ < max_scroll) {
+                        ++memory_todos_scroll_;
+                    } else if (event.scroll_y < 0.0f && memory_todos_scroll_ > 0) {
+                        --memory_todos_scroll_;
+                    }
+                    if (memory_todos_scroll_ != prev_scroll &&
+                        view_state_.focused_control_id.rfind("jing.todo.", 0) == 0) {
+                        view_state_.focused_control_id.clear();
+                        for (auto &kv : button_states_) kv.second.focused = false;
+                    }
+                }
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 if (contains(memory_close_rect(), event.x, event.y)) {
@@ -4439,47 +4556,44 @@ void App::handle_pointer(const PointerEvent &event) {
                     request_frame();
                     return;
                 }
-                for (std::size_t index = 0;
-                     index < memory_notes_snapshot_.size() &&
-                     index < memory_notes_panel_rows;
-                     ++index) {
-                    if (contains(memory_note_delete_rect(index),
-                                 event.x, event.y)) {
-                        if (session_store &&
-                            session_store->delete_memory_note(
-                                memory_notes_snapshot_[index].id)) {
-                            status = "已删除记忆笔记 #" +
-                                     std::to_string(
-                                         memory_notes_snapshot_[index].id);
-                            refresh_memory_snapshot();
+                {
+                    const std::size_t total = memory_notes_snapshot_.size();
+                    const std::size_t max_scroll = total > memory_notes_panel_rows ? total - memory_notes_panel_rows : 0;
+                    if (memory_notes_scroll_ > max_scroll) memory_notes_scroll_ = max_scroll;
+                    const std::size_t notes_visible = std::min<std::size_t>(total, memory_notes_panel_rows);
+                    for (std::size_t slot = 0; slot < notes_visible; ++slot) {
+                        const std::size_t index = memory_notes_scroll_ + slot;
+                        if (contains(memory_note_delete_rect(slot), event.x, event.y)) {
+                            if (session_store &&
+                                session_store->delete_memory_note(memory_notes_snapshot_[index].id)) {
+                                status = "已删除记忆笔记 #" + std::to_string(memory_notes_snapshot_[index].id);
+                                refresh_memory_snapshot();
+                            }
+                            request_frame();
+                            return;
                         }
-                        request_frame();
-                        return;
                     }
                 }
-                for (std::size_t index = 0;
-                     index < todo_snapshot_.size() &&
-                     index < memory_todos_panel_rows;
-                     ++index) {
-                    if (contains(memory_todo_toggle_rect(index),
-                                 event.x, event.y)) {
-                        if (session_store &&
-                            session_store->has_current()) {
-                            std::vector<jing::SessionTodoItem> todos =
-                                todo_snapshot_;
-                            todos[index].status =
-                                todos[index].status == "completed"
-                                    ? "pending"
-                                    : "completed";
-                            if (session_store->set_session_todos(
-                                    session_store->current_id(),
-                                    todos)) {
-                                refresh_memory_snapshot();
-                                status = "已更新待办状态";
+                {
+                    const std::size_t total = todo_snapshot_.size();
+                    const std::size_t max_scroll = total > memory_todos_panel_rows ? total - memory_todos_panel_rows : 0;
+                    if (memory_todos_scroll_ > max_scroll) memory_todos_scroll_ = max_scroll;
+                    const std::size_t todo_visible = std::min<std::size_t>(total, memory_todos_panel_rows);
+                    for (std::size_t slot = 0; slot < todo_visible; ++slot) {
+                        const std::size_t index = memory_todos_scroll_ + slot;
+                        if (contains(memory_todo_toggle_rect(slot), event.x, event.y)) {
+                            if (session_store && session_store->has_current()) {
+                                std::vector<jing::SessionTodoItem> todos = todo_snapshot_;
+                                todos[index].status =
+                                    todos[index].status == "completed" ? "pending" : "completed";
+                                if (session_store->set_session_todos(session_store->current_id(), todos)) {
+                                    refresh_memory_snapshot();
+                                    status = "已更新待办状态";
+                                }
                             }
+                            request_frame();
+                            return;
                         }
-                        request_frame();
-                        return;
                     }
                 }
             }
@@ -5547,6 +5661,7 @@ void App::handle_pointer(const PointerEvent &event) {
         if (contains(layout.archive, event.x, event.y)) {
             archive_panel_open_ = !archive_panel_open_;
             if (archive_panel_open_) {
+                archive_scroll_ = 0;
                 refresh_archive_snapshot();
                 operations_panel_open_ = false;
                 memory_panel_open_ = false;
@@ -5562,6 +5677,7 @@ void App::handle_pointer(const PointerEvent &event) {
         if (contains(layout.operations, event.x, event.y)) {
             operations_panel_open_ = !operations_panel_open_;
             if (operations_panel_open_) {
+                operations_scroll_ = 0;
                 refresh_operations_snapshot();
                 archive_panel_open_ = false;
                 memory_panel_open_ = false;
@@ -5577,6 +5693,8 @@ void App::handle_pointer(const PointerEvent &event) {
         if (contains(layout.memory, event.x, event.y)) {
             memory_panel_open_ = !memory_panel_open_;
             if (memory_panel_open_) {
+                memory_notes_scroll_ = 0;
+                memory_todos_scroll_ = 0;
                 refresh_memory_snapshot();
                 archive_panel_open_ = false;
                 operations_panel_open_ = false;
@@ -6610,7 +6728,7 @@ void App::draw_tracked_button(libliui::ui::Canvas &canvas,
         } else {
             if (st.hovered) desc.state = desc.state | BS::hovered;
             if (st.pressed) desc.state = desc.state | BS::pressed;
-            if (st.focused || view_state_.focused_control_id == key) {
+            if (view_state_.focused_control_id == key) {
                 desc.state = desc.state | BS::focused;
             }
         }
@@ -6644,7 +6762,7 @@ void App::draw_tracked_menu_button(libliui::ui::Canvas &canvas,
         } else {
             if (st.hovered) desc.state = desc.state | BS::hovered;
             if (st.pressed) desc.state = desc.state | BS::pressed;
-            if (st.focused || view_state_.focused_control_id == key) {
+            if (view_state_.focused_control_id == key) {
                 desc.state = desc.state | BS::focused;
             }
         }
