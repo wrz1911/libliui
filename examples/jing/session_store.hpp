@@ -503,6 +503,18 @@ public:
                               std::string reasoning_effort,
                               std::string permission_mode);
     bool set_prompt_tokens(std::uint64_t tokens);
+    // 按会话持久化的裁剪窗口游标（context_prefix_start 为 history 下标，
+    // context_bytes_per_token 为最近一次校准值，0 表示尚未校准）。
+    bool set_context_window_cursor(std::uint64_t prefix_start,
+                                   double bytes_per_token);
+    [[nodiscard]] std::uint64_t context_prefix_start_setting() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        return context_prefix_start_;
+    }
+    [[nodiscard]] double context_bytes_per_token_setting() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        return context_bytes_per_token_;
+    }
     [[nodiscard]] std::string goal_setting() const;
     bool set_goal(std::string_view goal);
     // Long-term notes (memory_note tool) and the per-session todo list
@@ -624,6 +636,8 @@ private:
     std::string reasoning_effort_;
     std::string permission_mode_;
     std::uint64_t prompt_tokens_ = 0;
+    std::uint64_t context_prefix_start_ = 0;
+    double context_bytes_per_token_ = 0.0;
     std::string goal_;
     std::shared_ptr<std::mutex> goal_mutex_ =
         std::make_shared<std::mutex>();

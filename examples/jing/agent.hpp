@@ -144,13 +144,18 @@ struct AgentSettings {
     std::uint32_t shell_poll_wait_ms = 5000;
     std::string tools_dir;
     // 0 derives the history budget from context_window_tokens
-    // (context_compaction_percent * context_bytes_per_token bytes),
+    // (context_compaction_threshold_percent * effective bytes per token),
     // subtracting the system prompt and filtered tool schema. A positive
     // value sets an explicit history budget in UTF-8 bytes.
     std::size_t context_byte_budget = 0;
-    // 0 derives the kept tail from the compaction target watermark
-    // (context_compaction_target_percent of the window). A positive value
-    // caps the kept recent bytes.
+    // Compaction triggers at context_compaction_threshold_percent of the
+    // window and folds the kept tail toward context_compaction_target_percent
+    // of the window (default 65% -> 25%: lower post-compaction target cuts the
+    // cold-cache rebuild cost and pays back much faster in cache re-reads).
+    std::uint64_t context_compaction_threshold_percent = 65;
+    std::uint64_t context_compaction_target_percent = 25;
+    // 0 derives the kept tail from the compaction target watermark. A
+    // positive value caps the kept recent bytes.
     std::size_t compaction_keep_recent_bytes = 0;
     bool compaction_enabled = true;
     // In workspace_write mode, shell commands that pass
@@ -592,6 +597,17 @@ public:
     }
     [[nodiscard]] std::uint64_t last_prompt_tokens() const noexcept {
         return last_prompt_tokens_;
+    }
+    // 恢复按会话持久化的裁剪窗口起点与字节/token 校准系数（在 set_history
+    // 加载持久化 history 后调用）。起点会归一化到不落在孤儿工具结果上的
+    // 合法位置，越界或 0 则回到完整窗口起点。
+    void restore_context_window_cursor(std::size_t prefix_start,
+                                       double bytes_per_token);
+    [[nodiscard]] std::size_t context_prefix_start() const noexcept {
+        return context_prefix_start_;
+    }
+    [[nodiscard]] double context_bytes_per_token() const noexcept {
+        return context_bytes_per_token_;
     }
     void set_model(std::string model) {
         if (!model.empty()) {

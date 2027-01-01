@@ -493,6 +493,11 @@ export JING_KIMI_CACHE_TTL='1h'        # Kimi 前缀缓存 5m|1h；默认 1h
 export JING_MODEL_FIRST_BYTE_TIMEOUT_MS='600000'   # 模型流首字节前活性等待上限（ms，0 不限；默认 600s）
 export JING_MODEL_STREAM_IDLE_TIMEOUT_MS='300000'  # 模型流相邻字节最大空闲间隔（ms，0 关闭；默认 300s）
 export JING_SUMMARY_MAX_TOKENS='8192'             # 压缩摘要 max_tokens 上限（1024-65536；默认 8192）
+export JING_COMPACTION_THRESHOLD_PERCENT='65'     # 自动压缩触发占窗口百分比（5-95；默认 65）
+export JING_COMPACTION_TARGET_PERCENT='25'        # 压缩后保留目标占窗口百分比（1-90，须小于触发阈值；默认 25）
+export JING_COMPACTION_KEEP_RECENT_BYTES='0'      # 额外封顶保留最近原文字节数（0=按目标比例推导；<=100000000）
+export JING_COMPACTION_ENABLED='1'                # 自动摘要压缩开关（1/true/on 或 0/false/off；手动 /compact 不受限）
+export JING_CONTEXT_BYTE_BUDGET='0'               # 显式历史字节预算（0=按窗口×触发比例自动推导；>0 时直接作为历史字节预算）
 export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
 export JING_FETCH_ENDPOINT='https://api.deepseek.com/v1/tools/fetch' # 可选（web_fetch 工具）
 ./build-jing/libliui_jing
@@ -1048,17 +1053,24 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   步骤或工具执行结束后，作为下一条用户消息进入同一轮 Agent 循环；排队消息
   在被 Agent 消费时才写入聊天历史；若当前回合被中断，未消费的排队消息退回
   输入框，不会留下重复的用户条目。
-- 上下文达到 `context_window_tokens`（默认 1,048,576）的 80%（来自
+- 上下文达到 `context_window_tokens`（默认 1,048,576）的 65%（
+  `context_compaction_threshold_percent`，可用
+  `JING_COMPACTION_THRESHOLD_PERCENT` 在 5–95 间调整；来自
   `usage.prompt_tokens`，该值随会话保存在
   `session_settings.prompt_tokens`，恢复/分支会话后首轮即可预检），或超过
-  字节预算、即将按旧策略裁掉较早消息时，Agent 会把较早历史交给模型生成
-  摘要，以前的摘要、近期消息和摘要后的上下文继续进入下一次请求；原始会话
-  事件仍保留在 SQLite 中，可用 `session_search` 回查。
-  `context_byte_budget` 默认 0 表示从 `context_window_tokens` 自动推导
-  （80% × 按 usage 校准的字节/token；初始 3.0，按 0.35 指数平滑更新并
-  钳制在 1.5..12），并扣除 system prompt 与裁剪后的工具 schema 实际
-  字节；显式非 0 值时按该字节数限制历史。压缩目标为预算的 60%，超限裁剪
-  一次落到 75% 低水位；摘要分段和保留前缀等细节见下文。
+  有效字节预算、即将裁掉较早消息时，Agent 会把较早历史交给模型生成摘要，
+  以前的摘要、近期消息和摘要后的上下文继续进入下一次请求；原始会话事件
+  仍保留在 SQLite 中，可用 `session_search` 回查。
+  `context_byte_budget`（可用 `JING_CONTEXT_BYTE_BUDGET` 设置）默认 0
+  表示从 `context_window_tokens` 自动推导（触发比例 × 按 usage 校准的有效
+  字节/token；初始 3.0，按 0.35 指数平滑更新并钳制在 1.5..12；有效字节
+  不计 `reasoning_content`，因 DeepSeek 服务端不为它计 prompt_tokens），
+  并扣除 system prompt 与裁剪后的工具 schema 实际字节；显式非 0 值时按
+  该字节数限制历史。压缩目标默认压到窗口的 25%
+  （`context_compaction_target_percent`，可用 `JING_COMPACTION_TARGET_PERCENT`
+  在 1–90 间调整且须小于触发比例；`JING_COMPACTION_ENABLED=0` 可关自动
+  摘要压缩、`JING_COMPACTION_KEEP_RECENT_BYTES` 可额外封顶保留字节数），
+  超限硬裁剪一次落到 75% 低水位；摘要分段和保留前缀等细节见下文。
   压缩完成会在右侧系统栏记录“上下文 · 压缩”，底部用量在下一轮响应后下降。
 - 手动压缩：输入框发送 `/compact` 可立即请求压缩当前会话（命令会清空输入框；
   回合进行中会提示“当前回合运行中，完成后再压缩上下文”，不排队）；成功/
@@ -1522,22 +1534,42 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `SessionStore::read_artifact()` 可按范围读回原文；FTS5 索引保存完整正文，
   因此检索和 snippet 不只覆盖预览；
 - Agent 以 `context_byte_budget` 限制模型请求上下文：默认 0 表示从
-  `context_window_tokens` 自动推导（80% × 字节/token，扣除 system prompt
-  与工具 schema 字节），显式非 0 时直接作为历史字节预算。**字节/token 按
-  usage 校准**：每次响应里 `prompt_tokens ≥ 2000` 时用“本次请求字节数 /
-  prompt_tokens”更新（指数平滑 0.35、钳制 1.5..12，初始 3.0）；固定的
-  3 字节/token 低估了中文+JSON 的真实占用，历史会越过压缩阈值继续涨；
-  主触发点仍是 `usage.prompt_tokens` 达到窗口 80%（上次值随会话保存，
-  恢复后首轮即可预检）做摘要压缩，**压缩到目标水位 60%**：保留的近期量
-  = 触发预算 × 60/80（`compaction_keep_recent_bytes` 默认 0 = 按目标水位
-  推导，非 0 时作为保留上限）；超限裁剪**一次落到 75% 低水位**并把起点
-  记在 `context_prefix_start_`，后续步骤保持同一请求前缀（不每条消息滑动
-  一位，保住前缀缓存），起点不会落在孤立的 tool 结果上（跳过前导 tool
-  消息；仅剩 tool 结果时回退到其 assistant `tool_calls` 或从 0 开始）；
-  并附加“较早消息已省略”的系统提示；摘要头写明“已压缩较早的 N 条消息；
-  完整事件记录可用 session_search/session_read 检索”；**摘要请求自身限长**
-  （单次 payload 上限 = max(64 KiB, 预算/2)）：较早历史超过上限时按块
-  分别摘要（map）再逐轮合并（reduce）到一条；**压缩时给保留段里较旧的
+  `context_window_tokens` 自动推导（触发比例 × 有效字节/token，扣除 system
+  prompt 与工具 schema 字节），显式非 0 时直接作为历史字节预算。**字节/token
+  按 usage 校准且只计有效字节**：每次响应里 `prompt_tokens ≥ 2000` 时用
+  “本次请求有效字节数（不含 `reasoning_content`）/ prompt_tokens”更新
+  （指数平滑 0.35、钳制 1.5..12，初始 3.0）——真实 API 实测 DeepSeek
+  `/chat/completions` 服务端不把历史 `reasoning_content` 计入 `prompt_tokens`，
+  把其字节算进预算会让长思考会话在真实占用仅 20–30% 时被水分挤爆预算而
+  假超预算提前压缩；发送的 messages 仍完整携带 `reasoning_content` 不变；
+  主触发点是 `usage.prompt_tokens` 达到窗口 65%（
+  `context_compaction_threshold_percent`，上次值随会话保存，恢复后首轮
+  即可预检）做摘要压缩，**默认压缩到目标水位 25%**（
+  `context_compaction_target_percent`）：保留的近期量 = 触发预算 × 目标比例 /
+  触发比例（默认 25/65；`compaction_keep_recent_bytes` 默认 0 = 按目标水位
+  推导，非 0 时作为保留上限）。相比旧版 80%→60%（压后需约 35–40 次请求才能
+  赚回冷缓存重建成本），65%→25% 把单次压缩回本周期缩短到约 8–10 次请求，
+  同时留出 40% 窗口的增长空间防连续触发；超限裁剪**一次落到 75% 低水位**
+  并把起点记在 `context_prefix_start_`，后续步骤保持同一请求前缀（不每条
+  消息滑动一位，保住前缀缓存），起点不会落在孤立的 tool 结果上（跳过前导
+  tool 消息；仅剩 tool 结果时回退到其 assistant `tool_calls` 或从 0 开始）；
+  **裁剪游标与校准系数按会话持久化**：`context_prefix_start` 与
+  `context_bytes_per_token` 保存在 `session_settings`（随 usage/compaction
+  事件落库），重启或 `switch_to` 切会话后经
+  `Agent::restore_context_window_cursor()` 恢复（自动做越界与孤儿 tool 归一
+  化）；同前缀重设 `set_history` 也保留游标，避免改模型设置或切会话后起点
+  跳回 0 引发全量冷缓存；**“较早消息已省略”的系统提示放在请求尾部**
+  （历史与动态状态 `trailing_messages` 之后），不插入头部 system 与历史之间，
+  提示出现/消失不会截断前缀缓存；摘要头写明“已压缩较早的 N 条消息；完整
+  事件记录可用 session_search/session_read 检索”，压缩指令附带**2000 字以内
+  篇幅目标**（优先保留可复用命令、路径、数值结论与下一步）；**摘要请求自身
+  限长**：显式 `context_byte_budget > 0` 时单次上限为 max(64 KiB, 预算/2)，
+  默认窗口推导模式下放宽到窗口安全容量（扣除摘要 max_tokens 与 24K 余量后
+  乘校准有效字节率的 90%），避免本可单次的预算被 `budget/2` 拆成多块——
+  分块时第 2 块起失去主请求前缀缓存全量 miss 且需额外 merge；超过单次上限
+  时才按块分别摘要（map）再逐轮合并（reduce）到一条；**成功压缩立即清零
+  `last_prompt_tokens_`**（含 `rebuild_messages` 内字节触发的压缩），防止
+  残留旧占用在下一步触发连环二次压缩；**压缩时给保留段里较旧的
   tool 结果瘦身**（只留最近 4 条完整；更早的长结果缩成一行“较早的工具
   结果已省略 … artifact_id=…，需要时用 artifact_read 读取”）；完整历史仍
   在 SQLite/artifact 中；
@@ -1558,7 +1590,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 每一步模型请求在历史消息之后追加一条动态状态 system 消息（不进入
   `history_`）：当前本地时间（含时区与星期，如
   `2026-12-20 19:27:22 CST (UTC+0800) 周日`）、上下文用量（仅当上次 usage
-  有效：prompt_tokens / 窗口 / 百分比，并提示 80% 会自动压缩）、以及当前
+  有效：prompt_tokens / 窗口 / 百分比，并提示当前阈值（默认 65%）会自动压缩）、以及当前
   会话待办清单（非空时列出 `[ ]`/`[~]`/`[x]` 条目）；活跃目标的状态消息
   同样位于历史之后。模型因此仍知道现在几点、离压缩线多远、任务清单进行到
   哪一步，而 system prompt、工具 schema 与历史保持稳定前缀，多步工具调用时
@@ -2103,6 +2135,7 @@ boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作�
 - 右栏终端卡片输出展开/收起 + shell 命令执行统一优先 bash（第 60 批，参照 Warp block collapse/expand 与 VS Code 终端输出折叠设计；bash 优先按用户明确要求）：① **终端卡展开功能**——右栏「终端卡片」此前输出框固定 68px 只显示末尾 2~3 行，超出部分仅写「上方省略 N 行」无展开入口（想看完整输出只能切「实时流」）。现新增默认折叠、按需展开：布局层 `TerminalCardLayout` 增加 `expand`（头部「展开/收起」按钮矩形）、`expand_hint`（折叠提示行热区）、`show_expand`、`expanded` 字段，所有矩形与卡片/输出框高度统一由 `compute_terminal_card_layouts` 与 `terminal_cards_total_height` 共用的 `terminal_card_height_for` 纯函数计算（折叠时 `output=68`、卡片高 `156/116` 与原版逐像素一致；展开后按真实 mono 字宽折行估算行数计算 `out_h = max(68, lines*mono_lh+20)`，卡片向下原地延展，`has_io` 时底部输入框矩形 `l.input` 同步下移）。真实 mono ASCII/CJK 字宽与 `mono_lh` 在 draw 中用 canvas 实测一次缓存为纯数值成员（`term_mono_ascii_w_` 等，仅数值无句柄悬垂风险），之后非 draw 期鼠标命中计算布局只读缓存数值即与实际折行数精确一致，高度严丝合缝无大留白。展开交互：头部状态徽标左侧新增「展开/收起」按钮（命令文本右界 `right_cluster_left` 自动避让不重叠），点击原地展开/收起；折叠时「… 上方省略 N 行」提示行字色由 faint 改为青瓷 accent 提示可点，点击提示行热区同样直接展开；展开时从顶部逐行绘制全部视觉行，由外层右栏 `terminal_scroll` 统一滚动浏览完整内容（无嵌套滚动冲突），展开/收起状态变化自动调整滚动总高。World 新增 `jing.terminal.expand.<key>` 按钮节点（`bounds` 取 `l.expand`）与 `world_action` invoke 分支，统一调用 `App::toggle_terminal_expanded(key)`，支持鼠标、Tab+Enter、外部 `act` 三方同源。② **shell 命令执行优先 bash**：原景 shell 工具三条本地/沙箱路径会落到用户登录 shell（如 fish），而模型生成的命令绝大多数为 bash/POSIX 语法，在 fish 下报 `不支持使用 '='` 等语法错误。现把「用 `-c` 执行脚本命令」的 shell 统一为优先 `bash`（`find_executable("bash")` → `/bin/bash`），检测不到 bash 才回退 `/bin/sh`（覆盖 `src/unix/unix.cpp` 非 PTY `shell_path` 与 PTY `bash_command_shell_path`、380 行环境信息 `shell:` 同步报告实际 bash 路径、`src/unixd/main.cpp` 远端 `-c` 执行、`examples/jing/landlock_sandbox.cpp` 沙箱执行共 4 条路径）；通用交互 PTY 默认程序 `pty_shell_path()` 保持原 `$SHELL` 语义不变，不改公共 C ABI。验证：虚拟 KWin 显式传 `SHELL=/usr/bin/fish` 实测执行含 `i=...` 赋值和 `while` 循环的命令由 `bash 5.3.20`（`$BASH_VERSION`）成功输出完整 20 行；终端卡 6 组交互断言与 ctypes 底层路径断言全过；CTest `unix.shell` Passed；8 项定点回归（render、jobs、process_fold、parallel、contract、smoke、agency(PNG)、atspi）全部 rc=0 零 SKIP。
 - 中栏聊天与 Composer 跨分辨率自适应放宽 + Markdown 表格独立封顶（第 61 批，参照 WCAG SC 1.4.8 行长规范、Claude Code #63813 宽屏可读性反馈与 Roomy 宽表需求）：用户反馈全屏时中间聊天和信息界面没撑起左右两边、两侧浪费空间。审计确认三栏外框本身已把剩余宽度分给中栏，浪费根源在 `conversation_rect_for` 写死消息视口上限 `880px` 居中、`composer_panel_width_for` 写死上限 `912px`（2560×1440 全屏中栏外框宽 1840，消息区仅 880，两侧各空 480px 共浪费 960px；1920×1080 中栏 1200 两侧合计空 320px）。先完成排版风险源码评测：确认放宽不会产生文字重叠/高度错位（measure/draw/hit 共用 `measure_text_runs` 与 `entry_doc_layout_width`、缓存键含 `content_width`）或图片拉伸（`image_extent` scale<=1 只缩不放）；但 Markdown 表格默认带 `TABLE_STRETCH` 且各列等宽权重 `1.0`，直接全宽拉满会把两三列小表拉成超宽变形横幅，且超宽正文一行超百字影响可读性（WCAG 1.4.8 建议 CJK ≤40 字）。据此落地跨分辨率平滑方案：① 新增纯函数 `conversation_max_width_for_center(center_width)`（连续线性无折点：`min(1440, max(1280, center_width*0.5 + 640))`），`conversation_rect_for` 用它替代写死的 880、`composer_panel_width_for` 用 `该上限 + 32` 替代写死的 912（保持输入框相对消息视口左右各 16px 包裹对齐关系）——实现 1366/1440 笔记本与 1920 全屏（center≤1280）吃满中栏（仅留 16px 边距，1920 下消息宽 880→1168），2560 2K 全屏放宽到 1440（两侧空白各由 480 缩至 200），4K 超宽屏封顶 1440 不拉畸形超长行；② 在底层 `src/ui/public/document.cpp` 的 `table_descriptor` 中给 Markdown 表格 `STRETCH` 的 `available_width` 封顶 `1200px`（`STRETCH` 全仓库仅 Markdown 表格使用、现有测试 STRETCH 值均为 300 不受影响，且 measure/draw/hit/offscreen 四处共用该函数保证表格高度测量与绘制严格同源、零 ABI 变更），表格在窄屏完全不变、宽屏最多 1200 不拉变形；代码块外框随消息区放宽便于展示长代码行。验证：通过官方 `--fullscreen` 在 1440×900 / 1920×1080 / 2560×1440 三档虚拟全屏实测 `jing.chat` 宽度精确为 `788.8 / 1168 / 1440`（与公式一致），表格宽度符合封顶且无重叠；4 项 CTest（`jing.markdown`、`ui.document_flow`、`ui.canvas_c`、`ui.canvas_cpp`）全 Passed；8 项定点 Python 测试除 `render` 在批内因服务端 4MiB 输出限流偶发断连外全部一次通过，`render` 单独连跑 2 次均 `rc=0` 零 SKIP。
 - DeepSeek token 回合统计互斥口径修复与真实 API 从头验证（第 62 批，对齐 DSH `packages/llm/llm/src/types.ts` `TokenUsage` 互斥定义）：用户要求排查数据库实测 token 量异常并对照旧 `/home/wrz/Src/dsh-zhcn/` DSH 源码。经真实 API 受控实验与源码核查确认根因：① **口径重叠**：DeepSeek `/chat/completions` 的 `prompt_tokens = prompt_cache_hit_tokens + prompt_cache_miss_tokens`（已含缓存命中），而 UI 直接累加 `prompt_tokens` 显示为「输入 X」再并列「缓存命中 Y」，把缓存命中部分在视觉上重复计入输入（如实测发一句 hi 多请求回合显示「输入 1.28M · 命中 1.26M」，实际未命中净输入只有约 2 万；DSH 明确规定 `inputTokens` 为 uncached only、与 `cacheReadTokens` 互斥，必须扣除命中部分）；现 UI 回合统计改为「未命中输入 X · 缓存命中 Y (Z.Z%) · 输出 W tokens」（未命中优先取 `prompt_cache_miss_tokens` 累计，缺失时回退 `prompt_tokens - 缓存命中`；命中率四舍五入保留 1 位小数，避免 0.8% 被整数除法抹成 0%），`agent.cpp` 的 `usage` JSON 与 `prompt_tokens` 字段保持不动以维持上下文窗口占用逻辑不变。② **16:44 命中率孤立掉 0% 根因查实**：并非缓存或统计故障，而是 16:38 的「shell 优先 bash」修改改了 `environment_text()` 里的 `shell:` 行（`/usr/bin/fish`→`/usr/bin/bash`），该行位于 `build_system_prompt` 末尾拼接的 `environment` 段内，恰好处在第 40/41 个 64-token 缓存块边界（约 2560/2624 tokens，实测 DeepSeek 按 64 块存取、命中数均为 64 倍数），导致 `shell:` 之前命中、之后历史全部断链；同版本后续重启前缀不变故恢复 98%。顺带把 `build_system_prompt` 与 `shell`/`shell_tty` 工具描述里过时的「系统 shell」表述同步为 bash（缺失回退 `/bin/sh`）。③ **标题异步写错会话隐患修复**：`main.cpp` 单实例 `native_title` 回调原来动态调用 `store.current_id()`，回合期间切换会话时异步标题会写到切换后的会话头上（老会话标题曾被写成 `hi`），改为加锁保存当前 agent 归属的固定 `session_id`（`apply_session_settings` 切会话时同步更新），按固定 ID 写库。验证：归档移走原测试 `jing.sqlite3` 后，在默认目录用全新空库连真实 DeepSeek API 从头跑 4 轮（首轮原生标题 `'景的自我介绍'`、两次优雅重启后工具回合与字面 `hi` 命中率分别为 `98.0%`/`98.2%`、未命中输入与缓存命中互斥数值重算自洽、字面 `hi` 正确落库且标题不被覆盖）全部通过；8 项定点 Python 脚本与 CTest `jing.agent`/`jing.markdown` 全部通过。注：上下文窗口常量 `1,048,576` 经核对官方 `/models` 缓存与 DSH `models.ts` `OFFICIAL_CONTEXT_WINDOW = 1_048_576` 确认无误，未改动。
+- 上下文压缩缓存经济性与裁剪游标持久化改进（第 63 批，用户授权删库与真实 DeepSeek API 实测）：聚焦「只算模型 token 账单、不算本地硬件开销」前提下长会话压缩太贵的问题。用公式 `成本 ∝ 0.1·P + 0.9·M`（未命中等价输入）与「压后全量 miss 重建成本 vs 每轮省下的缓存重读底数」回本模型分析后落地：① **有效字节预算剔除 `reasoning_content`**（`history_message_bytes`/`history_bytes_` 统一用剔除 `reasoning_content` 后的序列化字节，实测服务端不计其 token，消除思考链字节水分导致的假超预算提前压缩；`compacted_bytes` 检查同步同口径）；② **省略提示移到请求尾部**（挪到 `trailing_messages` 之后，不再插在头部 system 与历史之间导致省略提示翻转时前缀全断）+ **裁剪游标按会话持久化**（`session_settings` 新增 `context_prefix_start` 与 `context_bytes_per_token` 两列含自动 `ALTER TABLE` 迁移，`SessionStore::set_context_window_cursor` 在 GUI/RPC 两条路径的 usage/compaction 事件落库；`App::apply_session_settings` 与 RPC 启动/设置恢复时调 `Agent::restore_context_window_cursor` 归一化恢复；`set_history` 在同前缀未变时保留游标）；③ **放宽默认模式单次摘要容量**（`context_byte_budget==0` 时 `summary_payload_cap` 由 `budget/2` 改为窗口安全容量，显式 `context_byte_budget>0` 保留原比例以兼容小预算分块语义）+ **摘要篇幅目标**（压缩与 merge 指令均加 2000 字以内约束，防长篇全价输出）；④ **修复连环二次压缩**（`rebuild_messages` 内字节裁剪触发的 `compact_context` 成功后原先漏清 `last_prompt_tokens_`，导致下一步循环看到残留旧 `prompt_tokens` 又压一次，现同步清零）；⑤ **默认压缩参数从 80%→60% 调优为 65%→25%** 并全部开放环境变量调节（`context_compaction_threshold_percent`/`context_compaction_target_percent` 入 `AgentSettings`，新增 `JING_COMPACTION_THRESHOLD_PERCENT`（5–95）、`JING_COMPACTION_TARGET_PERCENT`（1–90 且须小于阈值）、`JING_COMPACTION_KEEP_RECENT_BYTES`、`JING_COMPACTION_ENABLED`、`JING_CONTEXT_BYTE_BUDGET` 五个 env 解析与校验）；⑥ **修复 RPC 模式回合结束用空/旧快照覆盖 `session_state.history` 的严重持久化漏洞**：排查中发现 `SessionStore::history_` 并不随 `append()` 自动构造（只在 `set_agent_history` / `load_current` / CAS 写回时更新），GUI 路径每轮靠 `App::persist_agent_history()` 显式 `set_agent_history(agent->history())` 才正确落库，而 `run_rpc_mode`（`--mode rpc`、`--serve` 远程 RPC 服务共用）从未调用 `set_agent_history`，`turn_finished` 直接 `store.save_agent_history()` 把初始空数组 `[]` 写进 `session_state`——导致 RPC 重启/重连后模型上下文全丢，且因恢复 `history` 无 assistant 触发首轮 `title.enabled=true` 把老会话标题重写成新短消息标题（本轮真实测试复现标题被改写成 `收到`、history `count=0`）。现于 `turn_finished`、`turn_cancelled`、`compact` 命令成功与 `stop_worker` 清理四处保存前先 `set_agent_history(agent->history())`；并在 `tests/jing/test_jing_rpc_headless.py` 补充解压校验持久化 `history` 含 user/assistant 消息的防回归断言。验证：CTest `jing.agent`/`jing.markdown` Passed；9 项 Python 定点（render/observability/contract/smoke/jobs/process_fold/agency(PNG)/atspi/rpc_headless）在独立虚拟 KWin 下全部 `rc=0`；清空旧库后全新库真实 DeepSeek API 三阶段实测（`--mode rpc`）全过——基线重启命中率 98.14% 且标题 `景自我介绍` 不被覆盖；裁剪态游标 `start=2` 持久化后重启命中率 97.72%、切走再切回命中率 97.51%；真实摘要单次压缩生成 646 字摘要保留全部 3/3 关键档案字段，压后追问准确答出代号与口令、零二次连环压缩、压后命中率 98.97%/98.72%；非法 `JING_COMPACTION_TARGET_PERCENT` 配置正确以退出码 2 拒绝。旧测试库归档备份已彻底删除。
   command（如 `approval.allow`）；右栏与对话流中的 shell/工具执行条目以圆角描边卡片展示，卡片头含命令/工具摘要、
   右上角状态 `Badge`（`运行中`/`exit 0`/`exit N`/`工具` 等）与折叠 `chevron`，点击头部展开/收起详情；工具、shell 与附件展开状态统一存于 `card_expanded_map`；
 - `fs_edit`：对 UTF-8 文本做精确字符串替换：`old_string` 必须恰好匹配一次

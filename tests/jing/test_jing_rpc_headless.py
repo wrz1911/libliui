@@ -31,6 +31,8 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ctypes
+import sqlite3
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -358,6 +360,42 @@ def main() -> int:
                 + "".join(server_out)[-500:])
         if os.path.exists(socket_path):
             raise RuntimeError("socket file left behind after SIGTERM")
+
+        # RPC 路径回合结束时必须把 Agent 完整模型历史写入 session_state.history
+        #（回归：曾只调 store.save_agent_history() 而未同步 agent->history()，
+        #  导致 session_state.history 被空数组覆盖、重启后模型失忆且标题被重写）。
+        db_path = os.path.join(state.name, "jing.sqlite3")
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        row = conn.execute(
+            "SELECT history FROM session_state ORDER BY history_version DESC LIMIT 1"
+        ).fetchone()
+        conn.close()
+        if not row or row[0] is None:
+            raise RuntimeError("session_state.history row missing after RPC turns")
+        blob = bytes(row[0])
+        zpos = blob.find(bytes([0x28, 0xb5, 0x2f, 0xfd]))
+        if zpos >= 0:
+            lib = ctypes.CDLL("libzstd.so.1")
+            lib.ZSTD_getFrameContentSize.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+            lib.ZSTD_getFrameContentSize.restype = ctypes.c_ulonglong
+            lib.ZSTD_decompress.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t]
+            lib.ZSTD_decompress.restype = ctypes.c_size_t
+            frame = blob[zpos:]
+            fsize = lib.ZSTD_getFrameContentSize(frame, len(frame))
+            if fsize == 0 or fsize > 64 * 1024 * 1024:
+                raise RuntimeError(f"unexpected zstd frame size {fsize}")
+            buf = ctypes.create_string_buffer(fsize + 64)
+            n = lib.ZSTD_decompress(buf, len(buf), frame, len(frame))
+            raw_json = buf.raw[:n].decode("utf-8")
+        else:
+            raw_json = blob.decode("utf-8")
+        saved_hist = json.loads(raw_json)
+        roles = [m.get("role") for m in saved_hist] if isinstance(saved_hist, list) else []
+        if not isinstance(saved_hist, list) or len(saved_hist) < 2 or "assistant" not in roles:
+            raise RuntimeError(
+                f"session_state.history was not persisted with assistant turns: count={len(saved_hist) if isinstance(saved_hist, list) else 'n/a'} roles={roles}"
+            )
+        print(f"PASS: persisted session_state.history has {len(saved_hist)} messages (roles={sorted(set(roles))})")
     except Exception as error:
         print(f"rpc headless test failed: {error}", file=sys.stderr)
         try:

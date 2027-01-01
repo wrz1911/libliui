@@ -240,6 +240,9 @@ int main() {
               "watermark");
         check(defaults.context_window_tokens == 1048576,
               "default context window is 1M tokens");
+        check(defaults.context_compaction_threshold_percent == 65 &&
+                  defaults.context_compaction_target_percent == 25,
+              "default compaction threshold/target is 65% -> 25%");
         check(defaults.shell_timeout_ms == 0,
               "default shell timeout is unlimited");
         check(defaults.shell_observe_ms == 2000,
@@ -1314,6 +1317,276 @@ int main() {
               "system prompt budget turn completes");
         check(sys_truncated,
               "system prompt bytes count against the derived budget");
+    }
+
+    {
+        // reasoning_content 字节不计入上下文预算（服务端不为其计 token），
+        // 但发送给模型的 messages 仍完整保留 reasoning_content。
+        jing::AgentSettings rsettings = settings;
+        rsettings.context_byte_budget = 0;
+        rsettings.compaction_enabled = false;
+        rsettings.context_window_tokens = 100000;
+        rsettings.system_prompt = "sys";
+        bool saw_omission = false;
+        bool saw_all_history = true;
+        bool kept_reasoning_on_wire = false;
+        auto rmodel = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            int found = 0;
+            for (const auto &m : request.at("messages")) {
+                const std::string c = m.value("content", std::string{});
+                if (c.find("较早的消息已从当前模型上下文中省略") !=
+                    std::string::npos) {
+                    saw_omission = true;
+                }
+                if (m.contains("reasoning_content")) {
+                    kept_reasoning_on_wire = true;
+                }
+                if (c.rfind("short-turn-", 0) == 0) {
+                    ++found;
+                }
+            }
+            if (found != 8) {
+                saw_all_history = false;
+            }
+            return assistant_text_response("ok");
+        };
+        jing::Agent ragent(rsettings, rmodel, approval,
+                           [](const jing::AgentEvent &) {});
+        nlohmann::json rhist = nlohmann::json::array();
+        for (int i = 0; i < 8; ++i) {
+            if (i % 2 == 0) {
+                rhist.push_back({{"role", "user"},
+                                 {"content", "short-turn-" + std::to_string(i)}});
+            } else {
+                rhist.push_back(
+                    {{"role", "assistant"},
+                     {"content", "short-turn-" + std::to_string(i)},
+                     {"reasoning_content", std::string(50000, 'r')}});
+            }
+        }
+        check(ragent.set_history(rhist), "reasoning budget history set");
+        check(ragent.run_turn("继续"), "reasoning budget turn completes");
+        check(saw_all_history && !saw_omission,
+              "reasoning_content bytes do not cause false budget truncation");
+        check(kept_reasoning_on_wire,
+              "reasoning_content is still sent verbatim on wire");
+    }
+
+    {
+        // 省略提示位于尾部而非头部；同前缀重设 set_history 保留裁剪起点，
+        // restore_context_window_cursor 能跨实例恢复并归一化非法起点。
+        jing::AgentSettings tsettings = settings;
+        tsettings.context_byte_budget = 1200;
+        tsettings.compaction_enabled = false;
+        tsettings.system_prompt = "sys";
+        nlohmann::json captured_request;
+        auto tmodel = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            captured_request = request;
+            return assistant_text_response("ok");
+        };
+        jing::Agent tagent(tsettings, tmodel, approval,
+                           [](const jing::AgentEvent &) {});
+        nlohmann::json thist = nlohmann::json::array();
+        for (int i = 0; i < 30; ++i) {
+            thist.push_back(
+                {{"role", i % 2 == 0 ? "user" : "assistant"},
+                 {"content", "turn-" + std::to_string(i) + "-" +
+                                 std::string(120, static_cast<char>('a' + i % 26))}});
+        }
+        check(tagent.set_history(thist) && tagent.run_turn("开始"),
+              "trimming turn for cursor tests completes");
+        const std::size_t saved_start = tagent.context_prefix_start();
+        check(saved_start > 0, "byte budget trimming establishes cursor");
+        bool omit_in_tail = false;
+        int omit_idx = -1;
+        int last_turn_idx = -1;
+        const auto &msgs = captured_request.at("messages");
+        for (std::size_t i = 0; i < msgs.size(); ++i) {
+            const std::string role = msgs[i].value("role", std::string{});
+            const std::string c = msgs[i].value("content", std::string{});
+            if (role == "user" || role == "assistant") {
+                last_turn_idx = static_cast<int>(i);
+            }
+            if (c.find("较早的消息已从当前模型上下文中省略") !=
+                std::string::npos) {
+                omit_idx = static_cast<int>(i);
+            }
+        }
+        omit_in_tail = omit_idx > 1 && omit_idx > last_turn_idx &&
+                       msgs[1].value("content", std::string{}).find(
+                           "较早的消息已从当前模型上下文中省略") ==
+                           std::string::npos;
+        check(omit_in_tail,
+              "omission notice sits after history at request tail");
+
+        check(tagent.set_history(tagent.history()) &&
+                  tagent.context_prefix_start() == saved_start,
+              "re-setting unchanged history keeps prefix cursor");
+        nlohmann::json other_hist = nlohmann::json::array();
+        other_hist.push_back({{"role", "user"}, {"content", "different"}});
+        check(tagent.set_history(other_hist) &&
+                  tagent.context_prefix_start() == 0,
+              "changing history prefix resets cursor");
+
+        // 新实例从持久化 history + 游标恢复：请求窗口起点与裁剪态一致
+        nlohmann::json full_hist = thist;
+        jing::Agent restored_agent(tsettings, tmodel, approval,
+                                   [](const jing::AgentEvent &) {});
+        check(restored_agent.set_history(full_hist),
+              "restored agent history installed");
+        restored_agent.restore_context_window_cursor(saved_start, 4.25);
+        check(restored_agent.context_prefix_start() == saved_start &&
+                  restored_agent.context_bytes_per_token() == 4.25,
+              "restore_context_window_cursor restores start and bpt");
+        restored_agent.restore_context_window_cursor(999999, 4.25);
+        check(restored_agent.context_prefix_start() == 0,
+              "out-of-range cursor start falls back to 0");
+
+        // 落在孤儿 tool 上的起点回退到配对的带 tool_calls 的 assistant
+        nlohmann::json tool_hist = nlohmann::json::array();
+        tool_hist.push_back({{"role", "user"}, {"content", "u0"}});
+        tool_hist.push_back(
+            {{"role", "assistant"},
+             {"content", ""},
+             {"tool_calls",
+              nlohmann::json::array(
+                  {{{"id", "tc1"},
+                    {"type", "function"},
+                    {"function", {{"name", "shell"}, {"arguments", "{}"}}}}})}});
+        tool_hist.push_back(
+            {{"role", "tool"}, {"tool_call_id", "tc1"}, {"content", "out"}});
+        tool_hist.push_back({{"role", "user"}, {"content", "u1"}});
+        check(restored_agent.set_history(tool_hist),
+              "tool cursor history set");
+        restored_agent.restore_context_window_cursor(2, 0);
+        check(restored_agent.context_prefix_start() == 1,
+              "cursor pointing at tool rolls back to assistant tool_calls");
+    }
+
+    {
+        // 新默认 65% token 阈值（66% 触发，旧 80% 不触发）+ 显式比例覆盖
+        jing::AgentSettings csettings = settings;
+        csettings.context_byte_budget = 200000;
+        csettings.context_window_tokens = 100000;
+        int summaries = 0;
+        csettings.summarize =
+            [&](const nlohmann::json &req) -> std::expected<std::string, std::string> {
+            ++summaries;
+            check(req.dump().find("2000") != std::string::npos,
+                  "summary instruction includes length budget hint");
+            return "65阈值压缩摘要";
+        };
+        bool summary_in_turn = false;
+        int calls = 0;
+        auto cmodel = [&](const nlohmann::json &req)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            for (const auto &m : req.at("messages")) {
+                if (m.value("content", std::string{}).find("【较早对话摘要】") !=
+                    std::string::npos) {
+                    summary_in_turn = true;
+                }
+            }
+            if (calls == 1) {
+                nlohmann::json resp = assistant_tool_response(
+                    "call-c65", "shell", nlohmann::json{{"command", "printf x"}});
+                resp["usage"] = {{"prompt_tokens", 66000},
+                                 {"completion_tokens", 20},
+                                 {"total_tokens", 66020}};
+                return resp;
+            }
+            return assistant_text_response("done");
+        };
+        jing::Agent cagent(csettings, cmodel, approval,
+                           [](const jing::AgentEvent &) {});
+        nlohmann::json chist = nlohmann::json::array();
+        for (int i = 0; i < 40; ++i) {
+            chist.push_back({{"role", i % 2 == 0 ? "user" : "assistant"},
+                             {"content", std::string(4000, static_cast<char>('a' + i % 26))}});
+        }
+        check(cagent.set_history(chist) && cagent.run_turn("跑工具"),
+              "default 65% threshold compaction turn completes");
+        check(summaries == 1 && summary_in_turn,
+              "66% prompt usage triggers new default 65% compaction once");
+
+        jing::AgentSettings osettings = csettings;
+        osettings.context_compaction_threshold_percent = 80;
+        osettings.context_compaction_target_percent = 60;
+        int old_summaries = 0;
+        osettings.summarize =
+            [&](const nlohmann::json &) -> std::expected<std::string, std::string> {
+            ++old_summaries;
+            return "不应触发";
+        };
+        int ocalls = 0;
+        auto omodel = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++ocalls;
+            if (ocalls == 1) {
+                nlohmann::json resp = assistant_tool_response(
+                    "call-o80", "shell", nlohmann::json{{"command", "printf y"}});
+                resp["usage"] = {{"prompt_tokens", 66000},
+                                 {"completion_tokens", 20},
+                                 {"total_tokens", 66020}};
+                return resp;
+            }
+            return assistant_text_response("done");
+        };
+        jing::Agent oagent(osettings, omodel, approval,
+                           [](const jing::AgentEvent &) {});
+        check(oagent.set_history(chist) && oagent.run_turn("跑工具"),
+              "custom 80% threshold turn completes");
+        check(old_summaries == 0,
+              "explicit 80% threshold is not triggered at 66% usage");
+    }
+
+    {
+        // 默认窗口推导（context_byte_budget=0）下，约 180KB 待压缩历史在
+        // 10 万 token 窗口内一次摘要完成，不再因 budget/2 拆成多块与 merge。
+        jing::AgentSettings wsettings = settings;
+        wsettings.context_byte_budget = 0;
+        wsettings.context_window_tokens = 100000;
+        wsettings.compaction_keep_recent_bytes = 0;
+        int wsummaries = 0;
+        wsettings.summarize =
+            [&](const nlohmann::json &) -> std::expected<std::string, std::string> {
+            ++wsummaries;
+            return "整段一次摘要";
+        };
+        int wcalls = 0;
+        bool wsummary_seen = false;
+        auto wmodel = [&](const nlohmann::json &req)
+            -> std::expected<nlohmann::json, std::string> {
+            ++wcalls;
+            for (const auto &m : req.at("messages")) {
+                if (m.value("content", std::string{}).find("【较早对话摘要】") !=
+                    std::string::npos) {
+                    wsummary_seen = true;
+                }
+            }
+            if (wcalls == 1) {
+                nlohmann::json resp = assistant_tool_response(
+                    "call-wcap", "shell", nlohmann::json{{"command", "printf z"}});
+                resp["usage"] = {{"prompt_tokens", 16000},
+                                 {"completion_tokens", 20},
+                                 {"total_tokens", 16020}};
+                return resp;
+            }
+            return assistant_text_response("done");
+        };
+        jing::Agent wagent(wsettings, wmodel, approval,
+                           [](const jing::AgentEvent &) {});
+        nlohmann::json whist = nlohmann::json::array();
+        for (int i = 0; i < 36; ++i) {
+            whist.push_back({{"role", i % 2 == 0 ? "user" : "assistant"},
+                             {"content", std::string(5000, static_cast<char>('a' + i % 26))}});
+        }
+        check(wagent.set_history(whist) && wagent.run_turn("窗口预算摘要"),
+              "single-shot summary turn completes");
+        check(wsummaries == 1 && wsummary_seen,
+              "window-derived summary cap avoids budget/2 chunk splitting");
     }
 
     {

@@ -55,11 +55,11 @@ namespace jing {
 namespace {
 
 constexpr std::size_t max_tool_output_chars = 24000;
-constexpr std::uint64_t context_compaction_percent = 80;
-// Compaction folds the history down to this share of the window so the next
-// compaction is not triggered immediately (60% after an 80% trigger).
-constexpr std::uint64_t context_compaction_target_percent = 60;
-constexpr std::size_t context_bytes_per_token = 3;
+// Default compaction trigger/target percentages live in AgentSettings
+// (context_compaction_threshold_percent=65, context_compaction_target_percent=25)
+// and can be overridden via JING_COMPACTION_THRESHOLD_PERCENT /
+// JING_COMPACTION_TARGET_PERCENT.
+constexpr std::size_t default_context_bytes_per_token = 3;
 constexpr std::size_t fallback_context_byte_budget = 3000000;
 
 
@@ -3995,7 +3995,7 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
                          ? settings_.file_provider
                          : std::make_shared<LocalFileProvider>()) {
     context_bytes_per_token_ =
-        static_cast<double>(context_bytes_per_token);
+        static_cast<double>(default_context_bytes_per_token);
     if (!settings_.tools_dir.empty()) {
         auto store = ToolStore::open(settings_.tools_dir);
         if (store) {
@@ -4071,29 +4071,100 @@ void Agent::emit(AgentEventKind kind, std::string title,
                       std::move(history), std::move(call_id)});
 }
 
+namespace {
+// DeepSeek /chat/completions 服务端实测不把历史 reasoning_content 计入
+// prompt_tokens（真实 API 删除前后 prompt_tokens 与缓存命中完全不变），
+// 因此上下文窗口预算与 bytes/token 校准使用剔除该字段后的有效字节，
+// 避免长思考链的字节水分挤占预算造成假超预算、提前压缩。
+// 注意：history_ 本体与发送的 messages 仍完整保留 reasoning_content。
+std::size_t model_visible_message_bytes(const nlohmann::json &message) {
+    if (message.is_object() && message.contains("reasoning_content")) {
+        nlohmann::json stripped = message;
+        stripped.erase("reasoning_content");
+        return safe_dump(stripped).size() + 8;
+    }
+    return safe_dump(message).size() + 8;
+}
+} // namespace
+
 bool Agent::set_history(const nlohmann::json &history) {
     if (!history.is_array()) {
         return false;
+    }
+    // 若新 history 的前 start 条与当前窗口起点前缀完全一致（例如
+    // apply_session_settings 在改模型/权限或 CAS 合并追加时重设 history），
+    // 保留已建立的裁剪窗口起点，避免把已缓存前缀起点拉回 0 造成全量冷缓存。
+    bool keep_cursor = false;
+    if (context_prefix_start_ > 0 &&
+        context_prefix_start_ < history.size() &&
+        context_prefix_start_ < history_.size()) {
+        keep_cursor = true;
+        for (std::size_t i = 0; i <= context_prefix_start_; ++i) {
+            if (history[i] != history_[i]) {
+                keep_cursor = false;
+                break;
+            }
+        }
     }
     nlohmann::json sanitized = history;
     sanitize_json_strings(sanitized);
     history_ = std::move(sanitized);
     refresh_history_bytes();
-    context_prefix_start_ = 0;
+    if (!keep_cursor) {
+        context_prefix_start_ = 0;
+    }
     last_prompt_tokens_ = 0;
     return true;
+}
+
+void Agent::restore_context_window_cursor(std::size_t prefix_start,
+                                          double bytes_per_token) {
+    // NaN 与任何数值比较均为 false，下面的区间判断同时排除 NaN。
+    if (bytes_per_token >= 1.5 && bytes_per_token <= 12.0) {
+        context_bytes_per_token_ = bytes_per_token;
+    }
+    const std::size_t count = history_.size();
+    std::size_t start = prefix_start;
+    if (start == 0 || start >= count) {
+        context_prefix_start_ = 0;
+        return;
+    }
+    if (history_[start].value("role", "") == "tool") {
+        bool found = false;
+        std::size_t index = start;
+        while (index > 0) {
+            --index;
+            if (history_[index].value("role", "") == "assistant" &&
+                history_[index].contains("tool_calls")) {
+                start = index;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            start = 0;
+        }
+    }
+    while (start < count &&
+           (history_[start].value("role", "") == "tool" ||
+            (history_[start].value("role", "") == "latest_reminder" &&
+             (start + 1 >= count ||
+              history_[start + 1].value("role", "") != "user")))) {
+        ++start;
+    }
+    context_prefix_start_ = start < count ? start : 0;
 }
 
 void Agent::refresh_history_bytes() {
     history_bytes_.clear();
     history_bytes_.reserve(history_.size());
     for (const auto &message : history_) {
-        history_bytes_.push_back(safe_dump(message).size() + 8);
+        history_bytes_.push_back(model_visible_message_bytes(message));
     }
 }
 
 void Agent::append_history_message(nlohmann::json message) {
-    history_bytes_.push_back(safe_dump(message).size() + 8);
+    history_bytes_.push_back(model_visible_message_bytes(message));
     history_.push_back(std::move(message));
 }
 
@@ -6813,14 +6884,16 @@ bool Agent::compact_context(std::size_t budget,
         history_.size() < 2) {
         return false;
     }
-    // Compaction triggers at context_compaction_percent of the window and
-    // folds the history down to context_compaction_target_percent, so the
-    // next compaction is not triggered immediately. A positive
-    // compaction_keep_recent_bytes caps the kept bytes.
+    // Compaction triggers at context_compaction_threshold_percent of the
+    // window and folds the history toward context_compaction_target_percent.
+    // A positive compaction_keep_recent_bytes caps the kept bytes.
+    const std::uint64_t trigger_pct = std::clamp<std::uint64_t>(
+        settings_.context_compaction_threshold_percent, 2, 100);
+    const std::uint64_t target_pct = std::min<std::uint64_t>(
+        settings_.context_compaction_target_percent, trigger_pct - 1);
     std::size_t keep_chars = static_cast<std::size_t>(
-        static_cast<double>(budget) *
-        static_cast<double>(context_compaction_target_percent) /
-        static_cast<double>(context_compaction_percent));
+        static_cast<double>(budget) * static_cast<double>(target_pct) /
+        static_cast<double>(trigger_pct));
     if (settings_.compaction_keep_recent_bytes > 0) {
         keep_chars =
             std::min(settings_.compaction_keep_recent_bytes, keep_chars);
@@ -6937,12 +7010,12 @@ bool Agent::compact_context(std::size_t budget,
                     "模型阅读的紧凑摘要。保留：用户目标与约束、已确认的决定、"
                     "重要事实、文件和路径、执行的命令与关键结果、未完成的"
                     "步骤和错误。不要编造，不要输出寒暄；只输出摘要正文，"
-                    "不要调用工具。"
+                    "不要调用工具。合并后全文控制在 2000 字以内，去掉重复内容。"
                   : "你正在压缩一段正在进行的 Agent 对话。请用对话使用的语言，"
                     "写一份给后续模型阅读的紧凑摘要。保留：用户目标与约束、"
                     "已确认的决定、重要事实、文件和路径、执行的命令与关键结果、"
                     "未完成的步骤和错误。不要编造，不要输出寒暄；只输出摘要"
-                    "正文，不要调用工具。"}});
+                    "正文，不要调用工具。全文控制在 2000 字以内，优先保留可直接复用的命令、文件路径、数字结论与下一步，合并重复叙述。"}});
         const std::string sum_model =
             model.empty() ? settings_.model : model;
         const auto sum_route =
@@ -6984,8 +7057,30 @@ bool Agent::compact_context(std::size_t budget,
         return summary_response_text(*response);
     };
 
-    const std::size_t summary_payload_cap = std::max<std::size_t>(
-        64u * 1024u, budget / 2);
+    std::size_t summary_payload_cap = 0;
+    if (settings_.context_byte_budget > 0) {
+        // 显式指定历史字节预算（测试或自定义小预算）时沿用预算比例分块，
+        // 保持小预算下分块/合并路径可预期。
+        summary_payload_cap =
+            std::max<std::size_t>(64u * 1024u, budget / 2);
+    } else if (effective_context_window() > 0) {
+        // 默认按窗口推导预算时，单块容量取窗口安全容量（扣除摘要输出上限
+        // 与 system/tools 余量后的 90% 有效字节），避免 budget/2 把本可一次
+        // 装下的历史切成多块：第 2 块起失去主请求前缀缓存全量 miss，还会
+        // 触发额外的递归 merge 全价输入与输出。
+        const double bpt = std::clamp(context_bytes_per_token_, 1.5, 12.0);
+        const std::uint64_t reserve_tokens =
+            static_cast<std::uint64_t>(settings_.summary_max_tokens) + 24576u;
+        const std::uint64_t win = effective_context_window();
+        const std::uint64_t usable_tokens =
+            win > reserve_tokens ? win - reserve_tokens : win / 2;
+        const std::size_t usable_bytes = static_cast<std::size_t>(
+            static_cast<double>(usable_tokens) * bpt * 0.9);
+        summary_payload_cap =
+            std::max<std::size_t>(64u * 1024u, usable_bytes);
+    } else {
+        summary_payload_cap = std::max<std::size_t>(64u * 1024u, budget);
+    }
     std::string summary_text;
     if (safe_dump(earlier).size() <= summary_payload_cap) {
         auto summary = request_summary(earlier, false);
@@ -7119,7 +7214,7 @@ bool Agent::compact_context(std::size_t budget,
     // would only make the next request larger.
     std::size_t compacted_bytes = 0;
     for (const auto &message : compacted) {
-        compacted_bytes += safe_dump(message).size() + 8;
+        compacted_bytes += model_visible_message_bytes(message);
     }
     std::size_t previous_bytes = 0;
     for (const std::size_t bytes : history_bytes_) {
@@ -7141,9 +7236,11 @@ bool Agent::compact_now() {
         if (effective_context_window() > 0) {
             const double bytes_per_token =
                 std::clamp(context_bytes_per_token_, 1.5, 12.0);
+            const std::uint64_t trigger_pct = std::clamp<std::uint64_t>(
+                settings_.context_compaction_threshold_percent, 2, 100);
             budget = static_cast<std::size_t>(
                 static_cast<double>(effective_context_window()) *
-                static_cast<double>(context_compaction_percent) / 100.0 *
+                static_cast<double>(trigger_pct) / 100.0 *
                 bytes_per_token);
         } else {
             budget = fallback_context_byte_budget;
@@ -10637,7 +10734,8 @@ bool Agent::run_turn_impl(std::string_view wish,
                          std::to_string(last_prompt_tokens_) + " / 窗口 " +
                          std::to_string(window) + "（" +
                          std::to_string(percent) + "%）；达到 " +
-                         std::to_string(context_compaction_percent) +
+                         std::to_string(
+                             settings_.context_compaction_threshold_percent) +
                          "% 会自动压缩较早历史，完整事件可用 "
                          "session_search/session_read 检索。";
             }
@@ -10687,9 +10785,11 @@ bool Agent::run_turn_impl(std::string_view wish,
                 // history grow past the compaction threshold.
                 const double bytes_per_token =
                     std::clamp(context_bytes_per_token_, 1.5, 12.0);
+                const std::uint64_t trigger_pct = std::clamp<std::uint64_t>(
+                    settings_.context_compaction_threshold_percent, 2, 100);
                 const std::size_t total = static_cast<std::size_t>(
                     static_cast<double>(effective_context_window()) *
-                    static_cast<double>(context_compaction_percent) /
+                    static_cast<double>(trigger_pct) /
                     100.0 * bytes_per_token);
                 history_budget =
                     total > fixed_bytes ? total - fixed_bytes : 1;
@@ -10701,7 +10801,9 @@ bool Agent::run_turn_impl(std::string_view wish,
             effective_context_window() > 0 &&
             last_prompt_tokens_ * 100 >=
                 effective_context_window() *
-                    context_compaction_percent) {
+                    std::clamp<std::uint64_t>(
+                        settings_.context_compaction_threshold_percent,
+                        2, 100)) {
             if (compact_context(history_budget, active_model)) {
                 last_prompt_tokens_ = 0;
             }
@@ -10722,20 +10824,15 @@ bool Agent::run_turn_impl(std::string_view wish,
             if (context_truncated && allow_compact &&
                 settings_.compaction_enabled) {
                 if (compact_context(effective_budget, active_model)) {
+                    // 压缩成功后旧的 prompt_tokens 占用即失效，避免下一步
+                    // 循环因残留旧值未达清零而立刻对刚压好的历史二次压缩。
+                    last_prompt_tokens_ = 0;
                     context = context_history(
                         context_truncated, effective_budget,
                         &context_bytes);
                 }
             }
             nlohmann::json rebuilt = base_messages;
-            if (context_truncated) {
-                rebuilt.push_back(
-                    {{"role", "system"},
-                     {"content",
-                      "较早的消息已从当前模型上下文中省略以控制上下文长度；"
-                      "完整事件日志保存在本机会话存储中，可用 session_search、"
-                      "session_read 和 artifact_read 按需检索。"}});
-            }
             for (std::size_t i = 0; i < context.size(); ++i) {
                 const auto &message = context[i];
                 if (message.is_object() &&
@@ -10754,6 +10851,17 @@ bool Agent::run_turn_impl(std::string_view wish,
             }
             for (const auto &message : trailing_messages) {
                 rebuilt.push_back(message);
+            }
+            if (context_truncated) {
+                // 省略提示放在历史与实时状态之后（请求尾部），不插入头部
+                // system 与历史之间：它的出现/消失或位置变化只影响末尾少量
+                // token，不会截断 DeepSeek 前缀缓存对整段历史的连续命中。
+                rebuilt.push_back(
+                    {{"role", "system"},
+                     {"content",
+                      "较早的消息已从当前模型上下文中省略以控制上下文长度；"
+                      "完整事件日志保存在本机会话存储中，可用 session_search、"
+                      "session_read 和 artifact_read 按需检索。"}});
             }
             // 主请求携带 tools：DeepSeek 与 Kimi 的多轮契约都要求完整回传
             // 历史 reasoning_content，这里不再按 provider 剥离（仅纯文本摘要

@@ -48,6 +48,9 @@ void App::apply_session_settings() {
                 jing::PermissionMode::workspace_write));
         agent->set_last_prompt_tokens(
             session_store->prompt_tokens_setting());
+        agent->restore_context_window_cursor(
+            session_store->context_prefix_start_setting(),
+            session_store->context_bytes_per_token_setting());
     }
 
 std::string App::host_input_text() const {

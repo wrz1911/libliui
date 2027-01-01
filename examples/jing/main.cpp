@@ -950,6 +950,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::process,
                                        "控制 · 停止", value.text);
+                    if (agent) {
+                        (void)store.set_agent_history(agent->history());
+                        (void)store.save_agent_history();
+                    }
                     break;
                 case jing::AgentEventKind::server_tool:
                     (void)store.append(jing::Entry::Channel::system,
@@ -973,6 +977,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                                        jing::Entry::Kind::process,
                                        "上下文 · 压缩", value.text);
                     (void)store.set_prompt_tokens(0);
+                    (void)store.set_context_window_cursor(
+                        0, agent ? agent->context_bytes_per_token() : 0.0);
                     break;
                 case jing::AgentEventKind::usage:
                 {
@@ -988,6 +994,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                             if (prompt >= 0) {
                                 (void)store.set_prompt_tokens(
                                     static_cast<std::uint64_t>(prompt));
+                                if (agent) {
+                                    (void)store.set_context_window_cursor(
+                                        agent->context_prefix_start(),
+                                        agent->context_bytes_per_token());
+                                }
                             }
                         }
                     } catch (...) {
@@ -1000,6 +1011,12 @@ int run_rpc_mode(jing::AgentSettings settings,
                                        "模型 · 重试", value.text);
                     break;
                 case jing::AgentEventKind::turn_finished:
+                    // SessionStore::history_ 不随 append 自动更新，必须先
+                    // 把 Agent 当前完整模型历史同步进 store 再落库；否则
+                    // RPC 路径会把空/旧 history_ 写回 session_state 覆盖真实对话。
+                    if (agent) {
+                        (void)store.set_agent_history(agent->history());
+                    }
                     (void)store.save_agent_history();
                     (void)store.archive_idle_sessions();
                     (void)store.archive_idle_sessions(0, true);
@@ -1069,6 +1086,9 @@ int run_rpc_mode(jing::AgentSettings settings,
     agent = std::make_unique<jing::Agent>(
         settings, model, approval, event, current_shell, question);
     (void)agent->set_history(store.agent_history());
+    agent->restore_context_window_cursor(
+        store.context_prefix_start_setting(),
+        store.context_bytes_per_token_setting());
     auto apply_session_settings = [&]() {
         std::string model_name = store.model_setting();
         if (model_name.empty()) {
@@ -1092,6 +1112,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         agent->set_kimi_api_key(settings.kimi_api_key);
         agent->set_permission_mode(settings.permission_mode);
         agent->set_history(store.agent_history());
+        agent->restore_context_window_cursor(
+            store.context_prefix_start_setting(),
+            store.context_bytes_per_token_setting());
         {
             std::lock_guard<std::mutex> lock(title_target->mutex);
             title_target->session_id = store.current_id();
@@ -1135,6 +1158,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         if (worker.joinable()) {
             worker.join();
+        }
+        if (agent) {
+            (void)store.set_agent_history(agent->history());
         }
         (void)store.save_agent_history();
     };
@@ -1889,6 +1915,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "没有可压缩的历史（需要至少两条消息且能缩小体积）");
                 continue;
             }
+            (void)store.set_agent_history(agent->history());
             (void)store.save_agent_history();
             response(id, true, {{"compacted", true}});
             continue;
@@ -3082,6 +3109,78 @@ int main(int argc, char **argv) {
             return 2;
         }
         settings.summary_max_tokens = static_cast<std::uint32_t>(parsed);
+    }
+    if (const std::string value =
+            env_or("JING_COMPACTION_THRESHOLD_PERCENT");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) || parsed < 5 ||
+            parsed > 95) {
+            std::fprintf(
+                stderr,
+                "invalid JING_COMPACTION_THRESHOLD_PERCENT value\n");
+            return 2;
+        }
+        settings.context_compaction_threshold_percent =
+            static_cast<std::uint64_t>(parsed);
+    }
+    if (const std::string value =
+            env_or("JING_COMPACTION_TARGET_PERCENT");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) || parsed < 1 ||
+            parsed > 90) {
+            std::fprintf(
+                stderr, "invalid JING_COMPACTION_TARGET_PERCENT value\n");
+            return 2;
+        }
+        settings.context_compaction_target_percent =
+            static_cast<std::uint64_t>(parsed);
+    }
+    if (settings.context_compaction_target_percent >=
+        settings.context_compaction_threshold_percent) {
+        std::fprintf(
+            stderr,
+            "JING_COMPACTION_TARGET_PERCENT must be smaller than "
+            "JING_COMPACTION_THRESHOLD_PERCENT\n");
+        return 2;
+    }
+    if (const std::string value =
+            env_or("JING_COMPACTION_KEEP_RECENT_BYTES");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) ||
+            parsed > 100000000ULL) {
+            std::fprintf(
+                stderr,
+                "invalid JING_COMPACTION_KEEP_RECENT_BYTES value\n");
+            return 2;
+        }
+        settings.compaction_keep_recent_bytes =
+            static_cast<std::size_t>(parsed);
+    }
+    if (const std::string value = env_or("JING_COMPACTION_ENABLED");
+        !value.empty()) {
+        if (value == "0" || value == "false" || value == "off") {
+            settings.compaction_enabled = false;
+        } else if (value == "1" || value == "true" || value == "on") {
+            settings.compaction_enabled = true;
+        } else {
+            std::fprintf(
+                stderr, "invalid JING_COMPACTION_ENABLED value\n");
+            return 2;
+        }
+    }
+    if (const std::string value = env_or("JING_CONTEXT_BYTE_BUDGET");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) ||
+            parsed > 200000000ULL) {
+            std::fprintf(
+                stderr, "invalid JING_CONTEXT_BYTE_BUDGET value\n");
+            return 2;
+        }
+        settings.context_byte_budget = static_cast<std::size_t>(parsed);
     }
     if (const std::string value = env_or("JING_FALLBACK_MODELS");
         !value.empty()) {

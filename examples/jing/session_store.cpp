@@ -1047,7 +1047,9 @@ bool SessionStore::ensure_schema() {
             reasoning_effort TEXT NOT NULL,
             permission_mode TEXT NOT NULL DEFAULT 'workspace_write',
             goal TEXT NOT NULL DEFAULT '',
-            prompt_tokens INTEGER NOT NULL DEFAULT 0
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            context_prefix_start INTEGER NOT NULL DEFAULT 0,
+            context_bytes_per_token REAL NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS archived_sessions(
             session_id TEXT PRIMARY KEY,
@@ -1355,6 +1357,39 @@ bool SessionStore::ensure_schema() {
                 db_,
                 "ALTER TABLE session_settings ADD COLUMN prompt_tokens "
                 "INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+    }
+    {
+        Statement cursor_columns(db_, "PRAGMA table_info(session_settings)");
+        if (!cursor_columns) {
+            return false;
+        }
+        bool has_context_prefix_start = false;
+        bool has_context_bytes_per_token = false;
+        while (cursor_columns.step_row()) {
+            const std::string name =
+                column_text(cursor_columns.get(), 1);
+            if (name == "context_prefix_start") {
+                has_context_prefix_start = true;
+            } else if (name == "context_bytes_per_token") {
+                has_context_bytes_per_token = true;
+            }
+        }
+        if (!has_context_prefix_start &&
+            !exec_sql(
+                db_,
+                "ALTER TABLE session_settings ADD COLUMN "
+                "context_prefix_start INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+        if (!has_context_bytes_per_token &&
+            !exec_sql(
+                db_,
+                "ALTER TABLE session_settings ADD COLUMN "
+                "context_bytes_per_token REAL NOT NULL DEFAULT 0;",
                 &error)) {
             return false;
         }
@@ -1873,6 +1908,8 @@ bool SessionStore::create_new() {
     reasoning_effort_.clear();
     permission_mode_.clear();
     prompt_tokens_ = 0;
+    context_prefix_start_ = 0;
+    context_bytes_per_token_ = 0.0;
     {
         std::lock_guard lock(*goal_mutex_);
         goal_.clear();
@@ -1909,6 +1946,9 @@ bool SessionStore::fork_current() {
     const std::string source_effort = reasoning_effort_;
     const std::string source_permission = permission_mode_;
     const std::uint64_t source_prompt_tokens = prompt_tokens_;
+    const std::uint64_t source_context_prefix_start = context_prefix_start_;
+    const double source_context_bytes_per_token =
+        context_bytes_per_token_;
     const nlohmann::json source_history = history_;
     std::map<std::uint64_t, std::string> source_checkpoints;
     {
@@ -1989,6 +2029,11 @@ bool SessionStore::fork_current() {
     }
     if (source_prompt_tokens != 0) {
         (void)set_prompt_tokens(source_prompt_tokens);
+    }
+    if (source_context_prefix_start != 0 ||
+        source_context_bytes_per_token > 0) {
+        (void)set_context_window_cursor(source_context_prefix_start,
+                                        source_context_bytes_per_token);
     }
     const std::string title =
         source_title.empty() ? "新对话 · 分支"
@@ -4286,6 +4331,8 @@ bool SessionStore::load_current(std::string_view id,
     reasoning_effort_.clear();
     permission_mode_.clear();
     prompt_tokens_ = 0;
+    context_prefix_start_ = 0;
+    context_bytes_per_token_ = 0.0;
     {
         std::lock_guard lock(*goal_mutex_);
         goal_.clear();
@@ -4294,7 +4341,7 @@ bool SessionStore::load_current(std::string_view id,
         Statement settings(
             db_,
             "SELECT model, reasoning_effort, permission_mode, goal, "
-            "prompt_tokens "
+            "prompt_tokens, context_prefix_start, context_bytes_per_token "
             "FROM session_settings "
             "WHERE session_id = ?");
         if (settings) {
@@ -4311,6 +4358,16 @@ bool SessionStore::load_current(std::string_view id,
                     sqlite3_column_int64(settings.get(), 4);
                 prompt_tokens_ =
                     tokens > 0 ? static_cast<std::uint64_t>(tokens) : 0;
+                const std::int64_t prefix_start =
+                    sqlite3_column_int64(settings.get(), 5);
+                context_prefix_start_ =
+                    prefix_start > 0
+                        ? static_cast<std::uint64_t>(prefix_start)
+                        : 0;
+                const double bpt =
+                    sqlite3_column_double(settings.get(), 6);
+                context_bytes_per_token_ =
+                    (bpt >= 1.5 && bpt <= 12.0) ? bpt : 0.0;
             }
         }
     }
@@ -5027,6 +5084,56 @@ bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
         return false;
     }
     prompt_tokens_ = tokens;
+    return true;
+}
+
+bool SessionStore::set_context_window_cursor(std::uint64_t prefix_start,
+                                             double bytes_per_token) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || current_id_.empty()) {
+        return false;
+    }
+    if (!(bytes_per_token >= 1.5 && bytes_per_token <= 12.0)) {
+        bytes_per_token = 0.0;
+    }
+    const std::string model =
+        model_.empty() ? "deepseek-flash" : model_;
+    const std::string effort =
+        reasoning_effort_.empty() ? "high" : reasoning_effort_;
+    const std::string permission =
+        permission_mode_.empty() ? "workspace_write"
+                                 : permission_mode_;
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_settings(session_id, model, "
+            "reasoning_effort, permission_mode, context_prefix_start, "
+            "context_bytes_per_token) "
+            "VALUES(?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET "
+            "context_prefix_start = excluded.context_prefix_start, "
+            "context_bytes_per_token = excluded.context_bytes_per_token");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_text(2, model);
+        statement.bind_text(3, effort);
+        statement.bind_text(4, permission);
+        statement.bind_int64(
+            5, static_cast<std::int64_t>(prefix_start));
+        if (sqlite3_bind_double(statement.get(), 6, bytes_per_token) !=
+            SQLITE_OK) {
+            return false;
+        }
+        if (!statement.step_done()) {
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
+    context_prefix_start_ = prefix_start;
+    context_bytes_per_token_ = bytes_per_token;
     return true;
 }
 

@@ -10066,6 +10066,13 @@ void App::drain_events() {
                                     (void)session_store->set_prompt_tokens(
                                         static_cast<std::uint64_t>(
                                             prompt));
+                                    if (agent) {
+                                        (void)session_store
+                                            ->set_context_window_cursor(
+                                                agent->context_prefix_start(),
+                                                agent
+                                                    ->context_bytes_per_token());
+                                    }
                                 }
                             }
                         }
@@ -10082,6 +10089,9 @@ void App::drain_events() {
                                  event.text);
                     if (session_store && session_store->has_current()) {
                         (void)session_store->set_prompt_tokens(0);
+                        (void)session_store->set_context_window_cursor(
+                            0, agent ? agent->context_bytes_per_token()
+                                     : 0.0);
                     }
                     system_scroll_to_bottom_ = true;
                     request_frame();
