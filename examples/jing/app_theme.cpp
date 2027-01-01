@@ -96,6 +96,8 @@ libliui::ui::Theme build_jing_theme(bool dark) {
                    dark ? hex_color(0x193633) : hex_color(0xE0F2EF));
     t = put_custom(std::move(t), "danger_soft",
                    dark ? hex_color(0x382526) : hex_color(0xF9E8E7));
+    t = put_custom(std::move(t), "inline_code_bg",
+                   dark ? hex_color(0x2E3C48) : hex_color(0xD8E4EA));
     t = put_custom(std::move(t), "code_bg",
                    dark ? hex_color(0x131B22) : hex_color(0xF0F4F6));
     return t;

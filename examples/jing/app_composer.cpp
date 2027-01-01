@@ -496,11 +496,18 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 const float tx = view.x + (view.width - (tw ? *tw : 120.0f)) * 0.5f;
                 (void)canvas.draw_text(tx, baseline, s, role, color);
             };
-            const float cy = view.y + std::max(80.0f, view.height * 0.28f);
-            draw_centered(cy, "暂无终端作业", TextRole::label, ThemeColor::text_dim);
-            draw_centered(cy + 28.0f, "运行 shell 命令后会按作业生成分组卡片",
-                          TextRole::caption, ThemeColor::faint);
-            draw_centered(cy + 50.0f, "也可切换到上方「实时流」查看原始事件",
+            const float cx = view.x + view.width * 0.5f;
+            const float badge_top = view.y + std::max(56.0f, view.height * 0.22f);
+            const Rect badge{cx - 22.0f, badge_top, 44.0f, 44.0f};
+            (void)canvas.fill(badge, 12.0f, ThemeColor::fill);
+            (void)canvas.draw_icon("keyboard",
+                                   {cx - 10.0f, badge_top + 12.0f, 20.0f, 20.0f},
+                                   ThemeColor::accent);
+            const float cy = badge_top + 44.0f + 28.0f;
+            draw_centered(cy, "暂无终端作业", TextRole::label, ThemeColor::text);
+            draw_centered(cy + 25.0f, "运行 shell 命令后会按作业生成分组卡片",
+                          TextRole::caption, ThemeColor::text_dim);
+            draw_centered(cy + 47.0f, "也可切换到上方「实时流」查看原始事件",
                           TextRole::caption, ThemeColor::faint);
             (void)canvas.base().pop_clip();
             return;

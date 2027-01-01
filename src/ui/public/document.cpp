@@ -38,8 +38,9 @@ constexpr std::uint32_t known_block_styles =
     LIBLIUI_UI_DOCUMENT_BLOCK_RULE | LIBLIUI_UI_DOCUMENT_BLOCK_TABLE |
     LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE;
 constexpr float document_code_radius = 6.0f;
-constexpr float document_inline_code_radius = 3.0f;
-constexpr float document_inline_code_pad_x = 2.0f;
+constexpr float document_inline_code_radius = 4.0f;
+constexpr float document_inline_code_pad_x = 4.0f;
+constexpr float document_inline_code_pad_y = 1.5f;
 constexpr float document_quote_bar = 3.0f;
 constexpr float document_quote_gap = 9.0f;
 constexpr float document_rule_height = 1.0f;
@@ -583,8 +584,9 @@ void fill_inline_code_rect(void *userdata, libliui_rect rect) {
         return;
     }
     rect.x += context->dx - document_inline_code_pad_x;
-    rect.y += context->dy;
+    rect.y += context->dy - document_inline_code_pad_y;
     rect.width += 2.0f * document_inline_code_pad_x;
+    rect.height += 2.0f * document_inline_code_pad_y;
     if (rect.width <= 0.0f || rect.height <= 0.0f) {
         return;
     }
@@ -605,10 +607,17 @@ libliui_result draw_inline_code_backgrounds(
         return LIBLIUI_RESULT_OK;
     }
     libliui_color fill{};
-    libliui_result result = libliui_ui_theme_color(
-        canvas->theme, LIBLIUI_UI_THEME_COLOR_FILL, &fill);
+    // 优先主题自定义 inline_code_bg（景为行内代码提供与 surface/fill 都拉开对比的底色）；
+    // 未提供该 token 的默认主题保持原 FILL 行为不变（不影响排版测量）。
+    libliui_result result = libliui_ui_theme_custom_color(
+        canvas->theme, "inline_code_bg",
+        static_cast<std::uint32_t>(sizeof("inline_code_bg") - 1u), &fill);
     if (result != LIBLIUI_RESULT_OK) {
-        return result;
+        result = libliui_ui_theme_color(
+            canvas->theme, LIBLIUI_UI_THEME_COLOR_FILL, &fill);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
     }
     std::uint32_t offset = 0;
     for (std::uint32_t i = 0; i < block.run_count; ++i) {

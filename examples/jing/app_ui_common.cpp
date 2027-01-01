@@ -4271,6 +4271,132 @@ std::string file_tool_label(std::string_view name) {
     return {};
 }
 
+namespace {
+
+std::string fit_text_to_px(libliui::ui::Canvas &canvas, std::string_view text,
+                           TextRole role, ThemeColor color, float max_w) {
+    const auto w0 = canvas.measure_text(text, role, color);
+    if (!w0 || *w0 <= max_w) {
+        return std::string(text);
+    }
+    std::string out;
+    float acc = 0.0f;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char ch = static_cast<unsigned char>(text[i]);
+        const std::size_t step =
+            ch < 0x80u ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
+        if (i + step > text.size()) {
+            break;
+        }
+        const std::string piece = out + std::string(text.substr(i, step)) + "…";
+        const auto pw = canvas.measure_text(piece, role, color);
+        const float add_w = pw ? *pw : acc + 12.0f;
+        if (add_w > max_w) {
+            break;
+        }
+        acc = add_w;
+        out.append(text.substr(i, step));
+        i += step;
+    }
+    return out.empty() ? std::string(text.substr(0, 1)) + "…" : out + "…";
+}
+
+void draw_centered_text(libliui::ui::Canvas &canvas, float cx, float baseline,
+                        std::string_view text, TextRole role,
+                        ThemeColor color, float max_w) {
+    const std::string fitted = fit_text_to_px(canvas, text, role, color, max_w);
+    const auto tw = canvas.measure_text(fitted, role, color);
+    const float tx = cx - (tw ? *tw : 120.0f) * 0.5f;
+    (void)canvas.draw_text(tx, baseline, fitted, role, color);
+}
+
+// 空态统一绘制：中栏会话为带品牌徽章与能力提示块的引导区，实时流为居中空态图标与说明。
+void draw_empty_state(libliui::ui::Canvas &canvas, const Rect &viewport,
+                      Entry::Channel channel, std::string_view empty_text) {
+    const float cx = viewport.x + viewport.width * 0.5f;
+    const float text_max_w = std::max(80.0f, viewport.width - 48.0f);
+    if (channel != Entry::Channel::conversation) {
+        const float top = viewport.y + viewport.height * 0.30f;
+        const Rect badge{cx - 22.0f, top, 44.0f, 44.0f};
+        (void)canvas.fill(badge, 12.0f, ThemeColor::fill);
+        libliui::ui::IconDesc ic;
+        ic.name = "list-ordered";
+        ic.color = ThemeColor::text_dim;
+        ic.size = 20.0f;
+        (void)libliui::ui::draw_icon(
+            canvas, {cx - 10.0f, top + 12.0f, 20.0f, 20.0f}, ic);
+        draw_centered_text(canvas, cx, top + 44.0f + 28.0f, empty_text,
+                           TextRole::caption, ThemeColor::text_dim, text_max_w);
+        return;
+    }
+
+    const bool roomy = viewport.width >= 540.0f && viewport.height >= 360.0f;
+    const float group_h = roomy ? 240.0f : 142.0f;
+    const float top = std::clamp(
+        viewport.y + (viewport.height - group_h) * 0.42f,
+        viewport.y + 16.0f,
+        std::max(viewport.y + 16.0f,
+                 viewport.y + viewport.height - group_h - 16.0f));
+
+    // 品牌微标：accent_soft 圆角方徽 + 青瓷 sparkles 图标。
+    const Rect badge{cx - 26.0f, top, 52.0f, 52.0f};
+    // 用主题自定义色 accent_soft 画徽章底色（与左栏选中态同源）。
+    libliui_color soft{};
+    if (libliui_ui_theme_custom_color(
+            canvas.native_handle()->theme, "accent_soft",
+            static_cast<std::uint32_t>(sizeof("accent_soft") - 1u),
+            &soft) == LIBLIUI_RESULT_OK) {
+        (void)canvas.base().fill_rect(
+            badge, libliui::core::Color{soft.r, soft.g, soft.b, 1.0f}, 14.0f);
+    } else {
+        (void)canvas.fill(badge, 14.0f, ThemeColor::fill);
+    }
+    libliui::ui::IconDesc logo;
+    logo.name = "sparkles";
+    logo.color = ThemeColor::accent;
+    logo.size = 24.0f;
+    (void)libliui::ui::draw_icon(canvas, {cx - 12.0f, top + 14.0f, 24.0f, 24.0f},
+                                 logo);
+
+    const float title_baseline = top + 52.0f + 34.0f;
+    draw_centered_text(canvas, cx, title_baseline, "今天想做点什么？",
+                       TextRole::title, ThemeColor::text, text_max_w);
+    draw_centered_text(canvas, cx, title_baseline + 26.0f, empty_text,
+                       TextRole::body, ThemeColor::text_dim, text_max_w);
+
+    if (roomy) {
+        const float gap = 12.0f;
+        const float cw = std::min(172.0f, (viewport.width - 56.0f - 2.0f * gap) / 3.0f);
+        const float cards_w = 3.0f * cw + 2.0f * gap;
+        const float start_x = cx - cards_w * 0.5f;
+        const float cards_y = title_baseline + 26.0f + 30.0f;
+        static const char *icons[3] = {"square-pen", "keyboard", "search"};
+        static const char *titles[3] = {"编写与修改", "执行与调试", "检索与阅读"};
+        static const char *subs[3] = {"写代码、改缺陷", "跑命令、看日志", "查资料、读文件"};
+        for (int i = 0; i < 3; ++i) {
+            const Rect card{start_x + i * (cw + gap), cards_y, cw, 86.0f};
+            // fill 扁平浅灰信息块（非按钮描边，不误导点击）。
+            (void)canvas.fill(card, 8.0f, ThemeColor::fill);
+            libliui::ui::IconDesc ic;
+            ic.name = icons[i];
+            ic.color = ThemeColor::accent;
+            ic.size = 18.0f;
+            (void)libliui::ui::draw_icon(
+                canvas, {card.x + (card.width - 18.0f) * 0.5f, card.y + 12.0f,
+                         18.0f, 18.0f}, ic);
+            draw_centered_text(canvas, card.x + card.width * 0.5f,
+                               card.y + 49.0f, titles[i], TextRole::label,
+                               ThemeColor::text, card.width - 16.0f);
+            draw_centered_text(canvas, card.x + card.width * 0.5f,
+                               card.y + 69.0f, subs[i], TextRole::caption,
+                               ThemeColor::text_dim, card.width - 14.0f);
+        }
+    }
+}
+
+} // namespace
+
 void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const std::vector<Entry>> &entries, EntryViewCache &cache, libliui::ui::DocumentHitTester *tester, Entry::Channel channel, Rect viewport, std::string_view empty_text, float &scroll, bool &scroll_to_bottom, std::string_view session_id, 
                        const TextSelection *selection, 
                        float *scroll_target, 
@@ -4311,18 +4437,10 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
             }
         }
     }
-    DocumentBuilder builder;
-    builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
-    std::vector<libliui::ui::DocumentBlock> empty_blocks;
-    const libliui::ui::DocumentDesc empty_document =
-        builder.make(empty_blocks);
-    const auto empty_layout = libliui::ui::measure_document(
-        canvas, empty_document, content_width);
     const bool no_entries = cache.entry_count() == 0;
     const float height =
         no_entries
-            ? std::max(1.0f,
-                       empty_layout ? empty_layout->height : 1.0f)
+            ? std::max(1.0f, viewport.height)
             : std::max(1.0f, cache.total_height());
     const float max_scroll = std::max(0.0f, height - viewport.height);
     cache.last_content_height = height;
@@ -4359,11 +4477,7 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
             }
         }
         if (no_entries) {
-            (void)libliui::ui::draw_document(
-                content_canvas,
-                Rect{content_rect.x, content_rect.y, content_rect.width,
-                     height},
-                empty_document);
+            draw_empty_state(canvas, viewport, channel, empty_text);
             return;
         }
         const std::size_t count = cache.entry_count();
@@ -4639,6 +4753,16 @@ bool tool_card_badge(const Entry &entry, std::string &label,
 
 void polish_entry_code_headers(
     std::vector<libliui::ui::DocumentBlock> &blocks) {
+    // 行内代码 chip：青瓷 accent 字色 + 无下划线（仅原地改 color/underline，不碰 mono/inline_code 标志与排版宽度）。
+    for (libliui::ui::DocumentBlock &block : blocks) {
+        for (const DocumentRun &run : block.runs) {
+            if (run.inline_code && !run.text.empty()) {
+                DocumentRun &mut = const_cast<DocumentRun &>(run);
+                mut.color = ThemeColor::accent;
+                mut.underline = false;
+            }
+        }
+    }
     // 识别公共 markdown::end_code 产出的“语言+copy link 行 + 紧跟 CODE 块”，
     // 把头部行变成同底色圆角头部栏（仅原地改字段，不增删 blocks 元素）。
     for (std::size_t i = 1; i < blocks.size(); ++i) {
