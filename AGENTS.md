@@ -887,6 +887,11 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
 
+- **UI 精致化长期目标第 42 批调研与踩坑（工具 JSON 键序保留与 system/conversation 通道差异）**：
+  - 前人经验来源：Lody《An expanded tool step is one sheet》（第 27 批已读：`formatToolCommand` 保留命令语义、JSON 结果原样以 mono 呈现、文本结果紧凑 Markdown，不为了好看把 JSON 语法拆坏）+ VS Code / DSH 工具参数展示惯例（保留调用者传入的字段顺序，`path`/`command` 等主参数通常在首，不应被按字母序重排）。
+  - **景工具条目的两个展示位置（预造数据时别再搞错）**：`channel='system'` 的 `kind='tool'` 条目显示在**右栏「实时流」**（折叠胶囊 `读取 …/app_theme.cpp > [工具]`，切实时流可点右上角 `(1090,76)`）；而中栏对话流展示的是聚合后的 **`kind='process'`（`channel='conversation'`）思考/过程折叠卡**（展开后是第 29 批分层排版的 `[工具]`/`[结果]` 行）。预造几条 `channel='system'` 工具数据在中栏找它们是找不到的（只显示 assistant 消息）。
+  - **`nlohmann::json` 默认按字母重排 key 的隐藏坑**：`display_pretty_json` 用 `nlohmann::json::parse` 会把字段按字母排序（`bytes` < `content` < `path`），导致 JSON 参数里排第一的 `path` 被挤到长文本 `content` 后面，展开后半天看不到文件路径。改成 **`nlohmann::ordered_json::parse(trimmed)`**（底层 `std::vector` 保留插入顺序，`src/core/detail/agency/world.hpp` 已有 `using Json = nlohmann::ordered_json` 证明工具链支持）后保留原始键序，配合 `.dump(2, ' ', false)` 中文原文，展开首行即 `path`。`tests/` 对 `display_pretty_json` 键序零断言，安全。
+  - **第 42 批验证**：增量编译零新增警告，`libliui_jing` 重链，`jing.markdown` CTest Passed；虚拟 KWin 同数据对比实拍确认展开首行为 `path`、头行「文件 · 读取 · 点击收起」中点分隔清晰；6 项 Python 定点脚本（contract、agency(PNG)、render、process_fold、smoke、atspi）在虚拟 KWin 下全部 rc=0 零 SKIP。
 - **UI 精致化长期目标第 41 批调研与踩坑（Goal 目标条与工具参数中文 \uXXXX 乱码根治）**：
   - 前人经验来源：① CherryHQ/cherry-studio #25785《目标模式缺少状态可视化——看不到目标内容、执行进度和预算》（`https://github.com/CherryHQ/cherry-studio/issues/25785`）：用户必须能看到完整 objective、当前轮次/总预算与状态（active/paused/blocked/complete）。② hermes-agent PR #72244 persistent /goal indicator（`https://github.com/NousResearch/hermes-agent/pull/72244`）与 DSH 官方 composer 目标上下文栈规范（`https://github.com/deepseek-ai/deepseek-harness/commit/d0e387dfdc554b5f9eff88cd04a88174ec883d29`）：目标条承载于输入区上下文中，长目标悬停显示全文、状态徽标与预算清晰。
   - **重大顺带发现：工具参数 JSON 中文全部变 \uXXXX 乱码**：实拍 Goal「处理目标」工具卡时发现参数区显示 `{"objective": "\u957f\u671f..."}` 满屏转义天书，而同卡结果区中文正常！根因是景层 `display_pretty_json`（`app_ui_common.cpp:2759`）调用 `parsed.dump(2)`（nlohmann::json 默认 `ensure_ascii=true`），它用于 `add_entry_blocks` 展开工具参数（`entry.text`）的格式化。改为 **`parsed.dump(2, ' ', false)`**（保持 2 空格缩进，第三参 `ensure_ascii=false` 输出 UTF-8 原文）后所有工具参数中文（写文件内容、提问、目标等）全部恢复可读。`tests/` 零 `display_pretty_json` 转义断言，安全通过。

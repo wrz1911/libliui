@@ -2755,8 +2755,9 @@ std::optional<std::string> display_pretty_json(std::string_view text) {
         return std::nullopt;
     }
     try {
-        const nlohmann::json parsed = nlohmann::json::parse(trimmed);
-        // ensure_ascii=false：保留 2 空格缩进美化但中文按 UTF-8 原文输出，避免工具参数满屏 \uXXXX。
+        // ordered_json 保留工具参数原始字段顺序（如 path 在前而非被 std::map 按字母序排到长文本后），
+        // ensure_ascii=false 保留中文 UTF-8 原文。
+        const nlohmann::ordered_json parsed = nlohmann::ordered_json::parse(trimmed);
         return parsed.dump(2, ' ', false);
     } catch (...) {
         return std::nullopt;
@@ -4227,7 +4228,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         runs.push_back(title_run);
         if (tool_is_expanded) {
             DocumentRun hint;
-            hint.text = "（点击收起）";
+            hint.text = "  ·  点击收起";
             hint.role = TextRole::caption;
             hint.color = ThemeColor::faint;
             runs.push_back(hint);
@@ -4269,7 +4270,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         }
         if (tool_is_expanded) {
             DocumentRun hint;
-            hint.text = "（点击收起）";
+            hint.text = "  ·  点击收起";
             hint.role = TextRole::caption;
             hint.color = ThemeColor::faint;
             runs.push_back(hint);
