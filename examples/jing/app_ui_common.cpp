@@ -3577,6 +3577,94 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         return;
     }
 
+    if (is_shell_stream_entry(entry)) {
+        // 实时流 shell stdout/stderr 流块：紧凑等宽网格排版（Monoscope 仪表流风格），
+        // 消除比例字错位与标题重复，不改动任何点击折叠状态或 tool 胶囊几何。
+        const bool is_err = entry.title == "shell · stderr";
+        std::vector<DocumentRun> head;
+        DocumentRun tag;
+        tag.text = is_err ? "stderr" : "stdout";
+        tag.role = TextRole::caption;
+        tag.color = is_err ? ThemeColor::danger : ThemeColor::text_dim;
+        head.push_back(std::move(tag));
+        std::string st_s;
+        if (entry.timestamp > 0) {
+            const std::string full_t(entry_time_label(entry.timestamp));
+            const std::string hhmmss =
+                full_t.size() >= 8 ? full_t.substr(full_t.size() - 8) : full_t;
+            st_s = "  " + hhmmss;
+            DocumentRun tm;
+            tm.text = st_s;
+            tm.role = TextRole::caption;
+            tm.color = ThemeColor::faint;
+            head.push_back(std::move(tm));
+        }
+        builder.add_owned_runs(std::move(head), 10.0f, 3.0f, 12.0f);
+
+        std::string raw_clean = display_clean_text(entry.text);
+        while (!raw_clean.empty() &&
+               (raw_clean.back() == '\n' || raw_clean.back() == '\r')) {
+            raw_clean.pop_back();
+        }
+        bool long_stream = false;
+        bool expanded_stream = false;
+        std::string folded_text;
+        if (!live && entry.id != 0) {
+            long_stream =
+                entry.text.size() > shell_display_max_bytes ||
+                text_line_count(raw_clean) > shell_display_max_lines;
+            expanded_stream =
+                context != nullptr &&
+                card_expanded_lookup(context->card_expanded,
+                                     context->expanded_shell, entry.id);
+        }
+        const std::string_view show_body =
+            (long_stream && !expanded_stream)
+                ? (folded_text = fold_process_display(
+                       raw_clean, shell_display_max_bytes,
+                       shell_display_max_lines, shell_display_head_bytes,
+                       shell_display_tail_bytes, shell_display_head_lines,
+                       shell_display_tail_lines, "；点击展开完整输出"),
+                   std::string_view(folded_text))
+                : std::string_view(raw_clean);
+
+        if (!show_body.empty()) {
+            std::string owned_body(show_body);
+            DocumentRun run;
+            run.text = std::string_view(owned_body.data(), owned_body.size());
+            run.role = TextRole::caption;
+            run.color = ThemeColor::text;
+            run.mono = true;
+            std::vector<DocumentRun> runs;
+            runs.push_back(std::move(run));
+            builder.add_owned_runs(std::move(runs), 0.0f, 10.0f, 12.0f);
+        }
+        if (long_stream && entry.id != 0 && !live) {
+            const std::string link =
+                "jing-toggle-shell:" + std::to_string(entry.id);
+            DocumentRun toggle;
+            toggle.text = expanded_stream ? "▾ 收起完整输出" : "▸ 展开完整输出";
+            toggle.role = TextRole::caption;
+            toggle.color = ThemeColor::accent;
+            toggle.underline = false;
+            toggle.link = link;
+            std::vector<DocumentRun> ops;
+            ops.push_back(std::move(toggle));
+            builder.add_owned_runs(std::move(ops), 0.0f, 8.0f, 12.0f);
+        }
+        if (has_artifact) {
+            std::vector<DocumentRun> ar;
+            DocumentRun t;
+            t.text = artifact_is_expanded ? "▾ 收起全文" : "▸ 展开全文";
+            t.role = TextRole::caption;
+            t.color = ThemeColor::accent;
+            t.underline = false;
+            ar.push_back(std::move(t));
+            builder.add_owned_runs(std::move(ar), 2.0f, 8.0f, 12.0f);
+        }
+        return;
+    }
+
     // Tool calls, file operations and their results in the control stream
     // collapse to a single summary line by default; clicking toggles the
     // full content (JSON coloring, shell output, screenshot thumbnail ...).
@@ -3973,7 +4061,12 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
             body_text = folded_stream;
         }
     }
-    add_display_text(builder, body_text, TextRole::body, body_color,
+    // 实时流中的非工具系统说明（如上下文压缩、控制事件）用灰阶 caption 小字退后一层，突出工具命令与输出。
+    const bool sys_note = channel == Entry::Channel::system &&
+                          entry.kind != Entry::Kind::tool;
+    add_display_text(builder, body_text,
+                     sys_note ? TextRole::caption : TextRole::body,
+                     sys_note ? ThemeColor::text_dim : body_color,
                      0.0f, code_blocks,
                      stream_continuation ? 2.0f : 8.0f);
     if (stream_long) {
