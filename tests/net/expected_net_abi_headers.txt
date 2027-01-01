@@ -4,7 +4,22 @@ headers:
   libliui/net/export.h
   libliui/net/http.h
 header libliui/net/http.h
-  struct libliui_net_request size=96 align=8
+  struct libliui_net_async_event size=80 align=8
+    field struct_size : uint32_t @byte=0
+    field type : uint32_t @byte=4
+    field status_code : uint32_t @byte=8
+    field data_length : uint32_t @byte=12
+    field cancelled : uint32_t @byte=16
+    field result : uint32_t @byte=20
+    field data : const void * @byte=24
+    field namelookup_us : uint64_t @byte=32
+    field connect_us : uint64_t @byte=40
+    field tls_us : uint64_t @byte=48
+    field ttfb_us : uint64_t @byte=56
+    field num_connects : uint64_t @byte=64
+    field total_us : uint64_t @byte=72
+  struct libliui_net_async_handle incomplete
+  struct libliui_net_request size=128 align=8
     field struct_size : uint32_t @byte=0
     field method : const char * @byte=8
     field method_length : uint32_t @byte=16
@@ -18,23 +33,42 @@ header libliui/net/http.h
     field follow_redirects : _Bool @byte=72
     field cancel : libliui_net_cancel_fn @byte=80
     field cancel_userdata : void * @byte=88
-  struct libliui_net_response size=40 align=8
+    field connect_timeout_ms : uint32_t @byte=96
+    field idle_timeout_ms : uint32_t @byte=100
+    field capture_body : _Bool @byte=104
+    field on_headers : libliui_net_header_fn @byte=112
+    field header_userdata : void * @byte=120
+  struct libliui_net_response size=88 align=8
     field struct_size : uint32_t @byte=0
     field status_code : uint32_t @byte=4
     field body : void * @byte=8
     field body_length : uint32_t @byte=16
     field headers : void * @byte=24
     field headers_length : uint32_t @byte=32
+    field namelookup_us : uint64_t @byte=40
+    field connect_us : uint64_t @byte=48
+    field tls_us : uint64_t @byte=56
+    field ttfb_us : uint64_t @byte=64
+    field num_connects : uint64_t @byte=72
+    field total_us : uint64_t @byte=80
   struct libliui_net_stream_request size=32 align=8
     field struct_size : uint32_t @byte=0
     field request : const libliui_net_request * @byte=8
     field on_chunk : libliui_net_chunk_fn @byte=16
     field userdata : void * @byte=24
+  typedef libliui_net_async_event = struct libliui_net_async_event
+  typedef libliui_net_async_handle = struct libliui_net_async_handle
   typedef libliui_net_cancel_fn = _Bool (*)(void *)
   typedef libliui_net_chunk_fn = _Bool (*)(void *, const void *, uint32_t)
+  typedef libliui_net_header_fn = _Bool (*)(void *, const char *, uint32_t)
   typedef libliui_net_request = struct libliui_net_request
   typedef libliui_net_response = struct libliui_net_response
   typedef libliui_net_stream_request = struct libliui_net_stream_request
+  function libliui_net_async_cancel : void (libliui_net_async_handle *)
+  function libliui_net_async_destroy : void (libliui_net_async_handle *)
+  function libliui_net_async_event_fd : int (libliui_net_async_handle *)
+  function libliui_net_async_read_event : libliui_result (libliui_net_async_handle *, libliui_net_async_event *)
+  function libliui_net_async_start : libliui_result (const libliui_net_stream_request *, libliui_net_async_handle **)
   function libliui_net_http_perform : libliui_result (const libliui_net_request *, libliui_net_response *)
   function libliui_net_http_stream : libliui_result (const libliui_net_stream_request *, libliui_net_response *)
   function libliui_net_response_destroy : void (libliui_net_response *)

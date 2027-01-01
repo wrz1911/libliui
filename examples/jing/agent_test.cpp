@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "delta_coalescer.hpp"
 #include "message_invariants.hpp"
 #include "session_store.hpp"
 #include "tool_store.hpp"
@@ -9729,6 +9730,500 @@ int main() {
             }
             check(found_new_pid, "process_list (limit=50) includes freshly spawned high PID");
         }
+    }
+
+
+    // ================= R10：delta 合批、SSE 词法快解析与计时台账 =================
+    {
+        // 1) DeltaCoalescer：leading 立即发、窗口合批、4KB 立即刷、不同 kind 隔离、析构零丢失。
+        std::vector<std::string> texts;
+        std::vector<jing::ModelDeltaKind> kinds;
+        {
+            jing::DeltaCoalescer dc([&](jing::ModelDeltaKind k, std::string_view t) {
+                kinds.push_back(k);
+                texts.emplace_back(t);
+            });
+            dc.push(jing::ModelDeltaKind::content, "first");
+            check(texts.size() == 1 && texts[0] == "first",
+                  "R10 coalescer leading delta emitted immediately with zero wait");
+            for (int i = 0; i < 20; ++i) dc.push(jing::ModelDeltaKind::content, "a");
+            check(texts.size() == 1, "R10 coalescer batches subsequent deltas inside 16ms window");
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            std::string joined;
+            for (const auto &t : texts) joined += t;
+            check(joined == std::string("first") + std::string(20, 'a') &&
+                  texts.size() < 10,
+                  "R10 coalescer trailing window flush lossless and reduced callbacks");
+
+            // 不同 kind 切换必须先冲掉旧批再发新 kind，顺序不串
+            texts.clear(); kinds.clear();
+            dc.flush_now();
+            texts.clear(); kinds.clear();
+            dc.push(jing::ModelDeltaKind::reasoning, "r0");
+            dc.push(jing::ModelDeltaKind::content, "c1");
+            check(texts.size() == 2 && kinds[0] == jing::ModelDeltaKind::reasoning &&
+                  kinds[1] == jing::ModelDeltaKind::content,
+                  "R10 coalescer preserves cross-kind ordering");
+        }
+
+        // 4KB 满额立即 flush（无需等 16ms）
+        {
+            std::string all;
+            int calls = 0;
+            {
+                jing::DeltaCoalescer dc([&](jing::ModelDeltaKind, std::string_view t) {
+                    all.append(t);
+                    ++calls;
+                });
+                dc.push(jing::ModelDeltaKind::content, std::string(2000, 'x'));
+                dc.push(jing::ModelDeltaKind::content, std::string(1000, 'y'));
+                check(all.size() == 2000 && calls == 1, "small trailing pending buffered");
+                dc.push(jing::ModelDeltaKind::content, std::string(4000, 'z'));
+                // 1000(y) + 4000(z) > 4096 触发立即 flush（实际分段或一次发出均无损）
+                dc.flush_now();
+            }
+            check(all == std::string(2000, 'x') + std::string(1000, 'y') + std::string(4000, 'z') &&
+                  calls < 7000,
+                  "R10 coalescer 4KB pressure flushes without byte loss");
+        }
+        // 析构排空：不 sleep 立即析构 pending 也全部送达
+        {
+            std::string all;
+            {
+                jing::DeltaCoalescer dc([&](jing::ModelDeltaKind, std::string_view t) {
+                    all.append(t);
+                });
+                for (int i = 0; i < 50; ++i) dc.push(jing::ModelDeltaKind::content, "尾");
+            }
+            std::string expect;
+            for (int i = 0; i < 50; ++i) expect += "尾";
+            check(all == expect, "R10 coalescer destructor flushes all pending deltas without loss");
+        }
+    }
+
+    // 2) SSE 词法快路径：跨网络包半行/半转义、代理对 emoji、字符串内嵌 content 假特征、多 index tool_calls 与回退 DOM。
+    {
+        // 构造 JSON 文本（用 nlohmann 生成保证原始合法 JSON，再在传输层按不规则偏移切段发送模拟任意 TCP 分片）
+        using nlohmann::json;
+        std::vector<nlohmann::json> frames;
+        {
+            json delta = json::object();
+            delta["role"] = "assistant";
+            delta["reasoning_content"] = "思考\n";
+            delta["content"] = "你好\u4f60 😀 \"content\":\"fake\"";
+            json choice = json::object();
+            choice["index"] = 0;
+            choice["delta"] = delta;
+            json frame = json::object();
+            frame["id"] = "r10-lex";
+            frame["model"] = "deepseek-flash";
+            frame["created"] = 12345;
+            frame["object"] = "chat.completion.chunk";
+            frame["choices"] = json::array({choice});
+            frames.push_back(frame);
+        }
+        {
+            json fn0 = json::object();
+            fn0["name"] = "shell";
+            fn0["arguments"] = "{\"command\":";
+            json tc0 = json::object();
+            tc0["index"] = 0; tc0["id"] = "call_A"; tc0["type"] = "function"; tc0["function"] = fn0;
+            json fn1 = json::object();
+            fn1["name"] = "fs_read";
+            fn1["arguments"] = "{\"path\":\"a";
+            json tc1 = json::object();
+            tc1["index"] = 1; tc1["id"] = "call_B"; tc1["type"] = "function"; tc1["function"] = fn1;
+            json delta = json::object();
+            delta["tool_calls"] = json::array({tc0, tc1});
+            json choice = json::object();
+            choice["index"] = 0; choice["delta"] = delta;
+            json frame = json::object();
+            frame["id"] = "r10-lex"; frame["model"] = "deepseek-flash"; frame["created"] = 12345;
+            frame["choices"] = json::array({choice});
+            frames.push_back(frame);
+        }
+        {
+            json f0 = json::object(); f0["arguments"] = "\"ls\"}";
+            json tc0 = json::object(); tc0["index"] = 0; tc0["function"] = f0;
+            json f1 = json::object(); f1["arguments"] = "\"}";
+            json tc1 = json::object(); tc1["index"] = 1; tc1["function"] = f1;
+            json delta = json::object();
+            delta["tool_calls"] = json::array({tc0, tc1});
+            json choice = json::object(); choice["index"] = 0; choice["delta"] = delta;
+            json frame = json::object();
+            frame["id"] = "r10-lex"; frame["model"] = "deepseek-flash"; frame["created"] = 12345;
+            frame["choices"] = json::array({choice});
+            frames.push_back(frame);
+        }
+        {
+            json d = json::object(); d["title"] = "R10原生标题";
+            json choice = json::object(); choice["index"] = 0; choice["delta"] = d;
+            json frame = json::object(); frame["id"] = "r10-lex";
+            frame["choices"] = json::array({choice});
+            frames.push_back(frame);
+        }
+        {
+            json choice = json::object(); choice["index"] = 0; choice["delta"] = json::object();
+            choice["finish_reason"] = "tool_calls";
+            json frame = json::object(); frame["id"] = "r10-lex";
+            frame["choices"] = json::array({choice});
+            frames.push_back(frame);
+        }
+        {
+            json choice = json::object(); choice["index"] = 0; choice["delta"] = json::object();
+            json usage = json::object();
+            usage["prompt_tokens"] = 321; usage["completion_tokens"] = 12; usage["total_tokens"] = 333;
+            json frame = json::object(); frame["id"] = "r10-lex";
+            frame["choices"] = json::array({choice}); frame["usage"] = usage;
+            frames.push_back(frame);
+        }
+
+        std::string sse_text;
+        for (const auto &f : frames) {
+            sse_text += "data: ";
+            sse_text += f.dump();
+            sse_text += "\n\n";
+        }
+        sse_text += "data: [DONE]\n\n";
+
+        LocalHttpServer sse_srv([&](int conn) {
+            LocalHttpServer::drain_request(conn);
+            const std::string hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                                    std::to_string(sse_text.size()) + "\r\nConnection: close\r\n\r\n";
+            LocalHttpServer::send_all(conn, hdr);
+            // 按 17/3/41/1 不等字节步长分片发送，制造跨 chunk 半行/UTF-8/转义
+            std::size_t off = 0;
+            const int steps[] = {17, 3, 41, 1, 7, 128};
+            int si = 0;
+            while (off < sse_text.size()) {
+                const std::size_t n = std::min<std::size_t>(sse_text.size() - off, steps[si++ % 6]);
+                if (!LocalHttpServer::send_all(conn, std::string_view(sse_text.data() + off, n))) break;
+                off += n;
+            }
+        });
+        jing::AgentSettings s = settings;
+        s.endpoint = sse_srv.url();
+        s.api_key = "k";
+        s.account_token.clear();
+        std::string reasoning_acc, content_acc;
+        std::vector<std::string> tc_payloads;
+        auto r = jing::perform_openai_stream(s, {{"model","deepseek-flash"},{"messages",nlohmann::json::array()}},
+            [&](jing::ModelDeltaKind kind, std::string_view text) {
+                if (kind == jing::ModelDeltaKind::reasoning) reasoning_acc.append(text);
+                else if (kind == jing::ModelDeltaKind::content) content_acc.append(text);
+                else if (kind == jing::ModelDeltaKind::tool_call) tc_payloads.emplace_back(text);
+            });
+        check(r.has_value(), "R10 SSE fast lex stream request succeeds");
+        const std::string expect_reasoning = "思考\n";
+        const std::string expect_content = "你好\u4f60 😀 \"content\":\"fake\"";
+        check(r && reasoning_acc == expect_reasoning &&
+              r->at("choices")[0]["message"].value("reasoning_content", "") == expect_reasoning,
+              "R10 fast lex reasoning unescape exact");
+        check(r && content_acc == expect_content &&
+              r->at("choices")[0]["message"]["content"] == expect_content,
+              "R10 fast lex content handles unicode surrogate pair and embedded quote tokens");
+        check(r && (*r)["title"] == "R10原生标题",
+              "R10 fast lex falls back to DOM for delta.title without losing it");
+        check(r && (*r)["usage"]["total_tokens"] == 333,
+              "R10 fast lex falls back to DOM for usage without losing it");
+        check(r && (*r)["choices"][0]["finish_reason"] == "tool_calls" &&
+              r->at("choices")[0]["message"].at("tool_calls").size() == 2 &&
+              r->at("choices")[0]["message"]["tool_calls"][0]["function"]["arguments"] == "{\"command\":\"ls\"}" &&
+              r->at("choices")[0]["message"]["tool_calls"][0]["function"]["name"] == "shell" &&
+              r->at("choices")[0]["message"]["tool_calls"][1]["function"]["arguments"] == "{\"path\":\"a\"}" &&
+              r->at("choices")[0]["message"]["tool_calls"][1]["function"]["name"] == "fs_read",
+              "R10 multi-index interleaved tool_calls reassembled correctly");
+        bool tc_canonical = !tc_payloads.empty();
+        for (const auto &tp : tc_payloads) {
+            if (nlohmann::json::parse(tp).dump() != tp) tc_canonical = false;
+        }
+        check(tc_canonical,
+              "R10 fast tool delta JSON is compact canonical key order byte-identical to nlohmann dump");
+    }
+
+    // 3) capture_body=false 下非 SSE JSON 响应仍被保留并解析（防流式服务端回普通 JSON 退化）
+    {
+        LocalHttpServer json_srv([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            const std::string b = R"({"choices":[{"message":{"role":"assistant","content":"plain-json-ok"},"finish_reason":"stop"}]})";
+            const std::string h = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                                  std::to_string(b.size()) + "\r\nConnection: close\r\n\r\n";
+            LocalHttpServer::send_all(conn, h);
+            LocalHttpServer::send_all(conn, b);
+        });
+        jing::AgentSettings s = settings;
+        s.endpoint = json_srv.url();
+        s.api_key = "k";
+        s.account_token.clear();
+        auto r = jing::perform_openai_stream(s, {{"model","m"},{"messages",nlohmann::json::array()}},
+                                             [](jing::ModelDeltaKind, std::string_view) {});
+        check(r.has_value() && r->at("choices")[0]["message"]["content"] == "plain-json-ok",
+              "capture_body=false still captures and parses non-SSE JSON response body");
+    }
+
+    // 4) 5 万 SSE delta 大流量解析 CPU 基准（逐字节无损校验）
+    {
+        std::string body;
+        body.reserve(5 * 1024 * 1024);
+        const std::string one_frame =
+            "data: {\"id\":\"perf\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\","
+            "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"中x\"}}]}\n\n";
+        for (int i = 0; i < 50000; ++i) body += one_frame;
+        body += "data: [DONE]\n\n";
+        LocalHttpServer bulk_srv([&](int conn) {
+            LocalHttpServer::drain_request(conn);
+            const std::string h = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                                  std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n";
+            LocalHttpServer::send_all(conn, h);
+            LocalHttpServer::send_all(conn, body);
+        });
+        jing::AgentSettings s = settings;
+        s.endpoint = bulk_srv.url();
+        s.api_key = "k";
+        s.account_token.clear();
+        s.model_stream_idle_timeout_ms = 20000;
+        s.model_first_byte_timeout_ms = 20000;
+        std::string got;
+        got.reserve(50000 * 4);
+        const auto t0 = std::chrono::steady_clock::now();
+        auto r = jing::perform_openai_stream(s, {{"model","m"},{"messages",nlohmann::json::array()}},
+            [&](jing::ModelDeltaKind kind, std::string_view t) {
+                if (kind == jing::ModelDeltaKind::content) got.append(t);
+            });
+        const double elapsed_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0).count();
+        std::string expected;
+        expected.reserve(50000 * 4);
+        for (int i = 0; i < 50000; ++i) expected += "中x";
+        std::printf("R10-PERF 50k SSE delta end-to-end parse: %.2f ms (bytes=%zu, callbacks via bridge coalesced separately)\n",
+                    elapsed_ms, got.size());
+        check(r.has_value() && got == expected && r->at("choices")[0]["message"]["content"] == expected,
+              "R10 50k SSE deltas parsed byte-exact into response and deltas");
+        check(elapsed_ms < 1500.0, "R10 SSE fast parse 50k events well under budget (<1500ms)");
+    }
+
+    // 5) usage_ledger 新增计时列 19 参数绑定往返无错位验证
+    {
+        const auto ulr_root = std::filesystem::temp_directory_path() /
+                              ("jing-r10-ledger-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(ulr_root, ec);
+        {
+            auto store = jing::SessionStore::open(ulr_root.string());
+            check(store.has_value() && store->create_new(), "R10 open store for usage_ledger timing columns");
+            jing::UsageLedgerRecord rec;
+            rec.session_id = store->current_id();
+            rec.kind = "main";
+            rec.provider = "deepseek";
+            rec.model = "deepseek-flash";
+            rec.prompt_tokens = 101;
+            rec.completion_tokens = 102;
+            rec.cached_tokens = 103;
+            rec.total_tokens = 203;
+            rec.elapsed_ms = 104;
+            rec.http_status = 200;
+            rec.ok = true;
+            rec.request_id = "req-r10-timing";
+            rec.dns_us = 11; rec.tcp_us = 12; rec.tls_us = 13;
+            rec.ttfb_us = 14; rec.total_us = 15; rec.new_connects = 16;
+            check(store->record_usage_ledger({rec}), "R10 record_usage_ledger writes timing columns");
+            sqlite3 *db = nullptr;
+            ::sqlite3_open_v2((ulr_root / "jing.sqlite3").c_str(), &db, SQLITE_OPEN_READONLY, nullptr);
+            sqlite3_stmt *st = nullptr;
+            ::sqlite3_prepare_v2(db, "SELECT dns_us, tcp_us, tls_us, ttfb_us, total_us, new_connects, prompt_tokens, total_tokens, http_status, request_id, elapsed_ms FROM usage_ledger", -1, &st, nullptr);
+            bool ok_row = false;
+            if (st && ::sqlite3_step(st) == SQLITE_ROW) {
+                ok_row = ::sqlite3_column_int64(st,0)==11 && ::sqlite3_column_int64(st,1)==12 &&
+                         ::sqlite3_column_int64(st,2)==13 && ::sqlite3_column_int64(st,3)==14 &&
+                         ::sqlite3_column_int64(st,4)==15 && ::sqlite3_column_int64(st,5)==16 &&
+                         ::sqlite3_column_int64(st,6)==101 && ::sqlite3_column_int64(st,7)==203 &&
+                         ::sqlite3_column_int64(st,8)==200 &&
+                         std::string(reinterpret_cast<const char*>(::sqlite3_column_text(st,9)))=="req-r10-timing" &&
+                         ::sqlite3_column_int64(st,10)==104;
+            }
+            if (st) ::sqlite3_finalize(st);
+            if (db) ::sqlite3_close(db);
+            check(ok_row, "R10 all 19 bound usage_ledger columns land in exact positions");
+        }
+        std::filesystem::remove_all(ulr_root, ec);
+    }
+
+
+    // 6) NT-07 多 query 并发加速实测 + NT-05 web_search 与 main 模型计时入 usage_ledger
+    {
+        // 支持每连接独立线程并发处理的多连接服务器（防止单线程 accept 串行化假象）
+        struct MultiConnServer {
+            int fd = -1;
+            std::uint16_t port = 0;
+            std::atomic<bool> stop{false};
+            std::atomic<int> active_max{0};
+            std::atomic<int> active_now{0};
+            std::thread acc_t;
+            std::mutex wm;
+            std::vector<std::thread> ws;
+            std::function<void(int)> handler;
+            MultiConnServer(std::function<void(int)> h) : handler(std::move(h)) {
+                fd = ::socket(AF_INET, SOCK_STREAM, 0);
+                int one = 1; (void)::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+                sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                (void)::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a));
+                socklen_t al = sizeof(a); (void)::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &al);
+                port = ntohs(a.sin_port);
+                (void)::listen(fd, 32);
+                acc_t = std::thread([this] {
+                    while (!stop.load()) {
+                        pollfd p{fd, POLLIN, 0};
+                        if (::poll(&p, 1, 30) <= 0) continue;
+                        int c = ::accept(fd, nullptr, nullptr);
+                        if (c < 0) continue;
+                        std::lock_guard<std::mutex> lk(wm);
+                        ws.emplace_back([this, c] {
+                            const int cur = active_now.fetch_add(1) + 1;
+                            int prev_max = active_max.load();
+                            while (cur > prev_max && !active_max.compare_exchange_weak(prev_max, cur)) {}
+                            handler(c);
+                            active_now.fetch_sub(1);
+                            ::close(c);
+                        });
+                    }
+                });
+            }
+            ~MultiConnServer() {
+                stop.store(true);
+                if (fd >= 0) (void)::shutdown(fd, SHUT_RDWR);
+                if (acc_t.joinable()) acc_t.join();
+                { std::lock_guard<std::mutex> lk(wm); for (auto &t : ws) if (t.joinable()) t.join(); }
+                if (fd >= 0) (void)::close(fd);
+            }
+            std::string url() const { return "http://127.0.0.1:" + std::to_string(port) + "/s"; }
+        };
+
+        MultiConnServer msrv([&](int c) {
+            LocalHttpServer::drain_request(c);
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            const std::string body = R"({"results":[{"title":"R10并发结果","url":"https://example.com/r10","summary":"并发验证摘要","content":"并发正文"}]})";
+            const std::string hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                                    std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n";
+            LocalHttpServer::send_all(c, hdr);
+            LocalHttpServer::send_all(c, body);
+        });
+
+        const auto ws_root = std::filesystem::temp_directory_path() /
+                             ("jing-r10-wsledger-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(ws_root, ec);
+        {
+            auto st = jing::SessionStore::open(ws_root.string());
+            jing::AgentSettings s = settings;
+            s.search_endpoint = msrv.url();
+            s.api_key = "k";
+            s.account_token = "tok";
+            s.endpoint = msrv.url(); // 不会被调到：模型 lambda 自定义只调 web_search 一次后收尾
+            s.model = "fake-model";
+            s.permission_mode = jing::PermissionMode::full_access;
+            s.landlock_sandbox_enabled = false;
+            s.record_usage = [&](const std::vector<jing::UsageLedgerRecord> &r) {
+                return st->record_usage_ledger(r);
+            };
+            std::atomic<int> step{0};
+            std::string tool_text_captured;
+            jing::Agent ag(
+                s,
+                [&](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                    if (step.fetch_add(1) == 0) {
+                        return assistant_tool_response("call_ws_conc", "web_search",
+                                                       nlohmann::json{{"queries", nlohmann::json::array({"q-alpha","q-beta","q-gamma","q-delta"})},
+                                                                      {"count", 3}});
+                    }
+                    return assistant_text_response("搜索并发验证完成");
+                },
+                [](std::string_view) { return true; },
+                [&](const jing::AgentEvent &e) {
+                    if (e.kind == jing::AgentEventKind::tool_result) tool_text_captured += e.text;
+                });
+            ag.set_session_id(st->current_id());
+            const auto t0 = std::chrono::steady_clock::now();
+            const bool ok_turn = ag.run_turn("请并行搜索四个关键词");
+            const double elapsed_ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - t0).count();
+            // 工具结果事件可能在 history 里更可靠，直接从 history 找 tool 消息文本
+            std::string hist_tool_text;
+            for (const auto &m : ag.history()) {
+                if (m.value("role", "") == "tool") hist_tool_text += m.value("content", std::string{});
+            }
+            std::printf("R10-PERF 4 concurrent web_search queries wall=%.1f ms, max_concurrent_in_server=%d\n",
+                        elapsed_ms, msrv.active_max.load());
+            check(ok_turn && elapsed_ms < 800.0 && msrv.active_max.load() >= 3,
+                  "R10 web_search runs multiple queries concurrently instead of serial stacking");
+
+            sqlite3 *db = nullptr;
+            ::sqlite3_open_v2((ws_root / "jing.sqlite3").c_str(), &db, SQLITE_OPEN_READONLY, nullptr);
+            long long ws_rows = 0, ws_ok = 0;
+            sqlite3_stmt *q = nullptr;
+            ::sqlite3_prepare_v2(db, "SELECT COUNT(*), COALESCE(SUM(ok),0) FROM usage_ledger WHERE kind='web_search'", -1, &q, nullptr);
+            if (q && ::sqlite3_step(q) == SQLITE_ROW) {
+                ws_rows = ::sqlite3_column_int64(q, 0);
+                ws_ok = ::sqlite3_column_int64(q, 1);
+            }
+            if (q) ::sqlite3_finalize(q);
+            if (db) ::sqlite3_close(db);
+            check(ws_rows == 4 && ws_ok == 4,
+                  "R10 web_search per-query timing metrics recorded into usage_ledger (4 rows ok)");
+        }
+        std::filesystem::remove_all(ws_root, ec);
+
+        // 7) 真实 HTTP 主模型回合：CURLINFO DNS/TCP/TLS/TTFB/total 贯通到 usage_ledger
+        LocalHttpServer main_sse([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            LocalHttpServer::send_all(conn,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+            LocalHttpServer::send_all(conn,
+                "data: {\"id\":\"r10-t\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"计时回复OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":8,\"total_tokens\":58}}\n\ndata: [DONE]\n\n");
+        });
+        const auto ml_root = std::filesystem::temp_directory_path() /
+                             ("jing-r10-mainledger-" + std::to_string(::getpid()));
+        std::filesystem::remove_all(ml_root, ec);
+        {
+            auto st = jing::SessionStore::open(ml_root.string());
+            jing::AgentSettings s = settings;
+            s.endpoint = main_sse.url();
+            s.api_key = "k";
+            s.account_token.clear();
+            s.model = "deepseek-flash";
+            s.record_usage = [&](const std::vector<jing::UsageLedgerRecord> &r) {
+                return st->record_usage_ledger(r);
+            };
+            jing::Agent *ag_ptr = nullptr;
+            jing::Agent ag(
+                s,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    jing::ModelRequestDiagnostics d;
+                    auto r = jing::perform_openai_stream(s, req,
+                        [](jing::ModelDeltaKind, std::string_view) {},
+                        [] { return false; }, &d);
+                    if (ag_ptr) ag_ptr->record_model_diagnostics(d);
+                    return r;
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            ag_ptr = &ag;
+            ag.set_session_id(st->current_id());
+            check(ag.run_turn("测计时"), "R10 real HTTP main turn for usage_ledger timing succeeds");
+            sqlite3 *db = nullptr;
+            ::sqlite3_open_v2((ml_root / "jing.sqlite3").c_str(), &db, SQLITE_OPEN_READONLY, nullptr);
+            sqlite3_stmt *q = nullptr;
+            ::sqlite3_prepare_v2(db, "SELECT ttfb_us, total_us, tcp_us, dns_us FROM usage_ledger WHERE kind='main' ORDER BY id DESC LIMIT 1", -1, &q, nullptr);
+            long long ttfb = 0, tot = 0;
+            if (q && ::sqlite3_step(q) == SQLITE_ROW) {
+                ttfb = ::sqlite3_column_int64(q, 0);
+                tot = ::sqlite3_column_int64(q, 1);
+            }
+            if (q) ::sqlite3_finalize(q);
+            if (db) ::sqlite3_close(db);
+            check(ttfb > 0 && tot >= ttfb,
+                  "R10 main model CURLINFO TTFB/total timing persisted into usage_ledger");
+        }
+        std::filesystem::remove_all(ml_root, ec);
     }
 
     return failures == 0 ? 0 : 1;

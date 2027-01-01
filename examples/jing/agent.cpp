@@ -45,6 +45,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <future>
 #include <vector>
 #include <signal.h>
 #include <sys/inotify.h>
@@ -3165,6 +3166,279 @@ perform_openai(const AgentSettings &settings,
 
 namespace {
 
+
+// R10 NT-06：SSE 常见增量字段词法快速提取与 tool_call delta 免 DOM 快拼。
+// 铁律：快速路径先把数据收集到局部临时缓冲，全部解析成功且未遇白名单外复杂字段才提交；
+// 一旦遇到 usage/error/title/server_tool_* 等复杂结构返回 false，无副作用回退原 DOM 路径，绝不重复 emit。
+void append_json_escaped_string(std::string &out, std::string_view s) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    out.push_back('"');
+    for (const unsigned char c : s) {
+        switch (c) {
+            case '"': out.append("\\\""); break;
+            case '\\': out.append("\\\\"); break;
+            case '\b': out.append("\\b"); break;
+            case '\f': out.append("\\f"); break;
+            case '\n': out.append("\\n"); break;
+            case '\r': out.append("\\r"); break;
+            case '\t': out.append("\\t"); break;
+            default:
+                if (c < 0x20) {
+                    out.append("\\u00");
+                    out.push_back(kHex[(c >> 4) & 0xF]);
+                    out.push_back(kHex[c & 0xF]);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+}
+
+std::string make_tool_delta_json(std::size_t index,
+                                 const std::string &id,
+                                 const std::string &name,
+                                 const std::string &arguments_delta,
+                                 bool include_args) {
+    std::string out;
+    out.reserve(64 + id.size() + name.size() + arguments_delta.size() * 2);
+    out.push_back('{');
+    bool first = true;
+    if (include_args) {
+        out.append("\"arguments_delta\":");
+        append_json_escaped_string(out, arguments_delta);
+        first = false;
+    }
+    if (!first) out.push_back(',');
+    out.append("\"id\":");
+    append_json_escaped_string(out, id);
+    out.append(",\"index\":");
+    out.append(std::to_string(index));
+    out.append(",\"name\":");
+    append_json_escaped_string(out, name);
+    out.push_back('}');
+    return out;
+}
+
+class JsonLexCursor {
+public:
+    explicit JsonLexCursor(std::string_view text) : s_(text) {}
+
+    void skip_ws() noexcept {
+        while (pos_ < s_.size() &&
+               (s_[pos_] == ' ' || s_[pos_] == '\t' ||
+                s_[pos_] == '\r' || s_[pos_] == '\n')) {
+            ++pos_;
+        }
+    }
+
+    bool consume(char c) noexcept {
+        skip_ws();
+        if (pos_ < s_.size() && s_[pos_] == c) {
+            ++pos_;
+            return true;
+        }
+        return false;
+    }
+
+    bool peek(char &out) noexcept {
+        skip_ws();
+        if (pos_ >= s_.size()) return false;
+        out = s_[pos_];
+        return true;
+    }
+
+    bool string_token(std::string_view &raw_escaped) noexcept {
+        skip_ws();
+        if (pos_ >= s_.size() || s_[pos_] != '"') return false;
+        ++pos_;
+        const std::size_t start = pos_;
+        while (pos_ < s_.size()) {
+            const char ch = s_[pos_];
+            if (ch == '\\') {
+                if (pos_ + 1 >= s_.size()) return false;
+                pos_ += 2;
+                continue;
+            }
+            if (ch == '"') {
+                raw_escaped = s_.substr(start, pos_ - start);
+                ++pos_;
+                return true;
+            }
+            ++pos_;
+        }
+        return false;
+    }
+
+    bool skip_value() noexcept {
+        skip_ws();
+        if (pos_ >= s_.size()) return false;
+        const char ch = s_[pos_];
+        if (ch == '"') {
+            std::string_view raw;
+            return string_token(raw);
+        }
+        if (ch == '{' || ch == '[') {
+            int depth = 0;
+            while (pos_ < s_.size()) {
+                const char c2 = s_[pos_];
+                if (c2 == '"') {
+                    std::string_view raw;
+                    if (!string_token(raw)) return false;
+                    continue;
+                }
+                if (c2 == '{' || c2 == '[') {
+                    ++depth;
+                } else if (c2 == '}' || c2 == ']') {
+                    --depth;
+                    ++pos_;
+                    if (depth == 0) return true;
+                    if (depth < 0) return false;
+                    continue;
+                }
+                ++pos_;
+            }
+            return false;
+        }
+        // number / true / false / null：读到分隔符或空白
+        const std::size_t start = pos_;
+        while (pos_ < s_.size() && s_[pos_] != ',' && s_[pos_] != ']' &&
+               s_[pos_] != '}' && s_[pos_] != ' ' && s_[pos_] != '\t' &&
+               s_[pos_] != '\r' && s_[pos_] != '\n') {
+            ++pos_;
+        }
+        return pos_ > start;
+    }
+
+    bool consume_u64(std::size_t &out) noexcept {
+        skip_ws();
+        if (pos_ >= s_.size() || s_[pos_] < '0' || s_[pos_] > '9') return false;
+        std::size_t v = 0;
+        while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') {
+            const std::size_t digit = static_cast<std::size_t>(s_[pos_] - '0');
+            if (v > (static_cast<std::size_t>(-1) - digit) / 10) return false;
+            v = v * 10 + digit;
+            ++pos_;
+        }
+        out = v;
+        return true;
+    }
+
+    bool consume_i64(std::int64_t &out) noexcept {
+        skip_ws();
+        bool neg = false;
+        if (pos_ < s_.size() && s_[pos_] == '-') { neg = true; ++pos_; }
+        if (pos_ >= s_.size() || s_[pos_] < '0' || s_[pos_] > '9') return false;
+        std::int64_t v = 0;
+        while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') {
+            v = v * 10 + (s_[pos_] - '0');
+            ++pos_;
+        }
+        out = neg ? -v : v;
+        return true;
+    }
+
+    bool at_end() noexcept {
+        skip_ws();
+        return pos_ == s_.size();
+    }
+
+private:
+    std::string_view s_;
+    std::size_t pos_ = 0;
+};
+
+bool hex4_value(std::string_view hex, std::uint32_t &out) noexcept {
+    if (hex.size() != 4) return false;
+    std::uint32_t v = 0;
+    for (const char c : hex) {
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= static_cast<std::uint32_t>(c - '0');
+        else if (c >= 'a' && c <= 'f') v |= static_cast<std::uint32_t>(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') v |= static_cast<std::uint32_t>(c - 'A' + 10);
+        else return false;
+    }
+    out = v;
+    return true;
+}
+
+void append_utf8_codepoint(std::string &out, std::uint32_t cp) {
+    if (cp < 0x80) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
+bool unescape_json_string(std::string_view raw, std::string &out) {
+    out.clear();
+    if (raw.find('\\') == std::string_view::npos) {
+        out.assign(raw);
+        return true;
+    }
+    out.reserve(raw.size());
+    std::size_t i = 0;
+    while (i < raw.size()) {
+        const char ch = raw[i];
+        if (ch != '\\') {
+            out.push_back(ch);
+            ++i;
+            continue;
+        }
+        if (i + 1 >= raw.size()) return false;
+        const char esc = raw[i + 1];
+        i += 2;
+        switch (esc) {
+            case '"': out.push_back('"'); break;
+            case '\\': out.push_back('\\'); break;
+            case '/': out.push_back('/'); break;
+            case 'b': out.push_back('\b'); break;
+            case 'f': out.push_back('\f'); break;
+            case 'n': out.push_back('\n'); break;
+            case 'r': out.push_back('\r'); break;
+            case 't': out.push_back('\t'); break;
+            case 'u': {
+                if (i + 4 > raw.size()) return false;
+                std::uint32_t cp = 0;
+                if (!hex4_value(raw.substr(i, 4), cp)) return false;
+                i += 4;
+                if (cp >= 0xD800 && cp <= 0xDBFF) {
+                    if (i + 6 > raw.size() || raw[i] != '\\' ||
+                        raw[i + 1] != 'u') {
+                        return false;
+                    }
+                    std::uint32_t lo = 0;
+                    if (!hex4_value(raw.substr(i + 2, 4), lo) ||
+                        lo < 0xDC00 || lo > 0xDFFF) {
+                        return false;
+                    }
+                    i += 6;
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                    return false;
+                }
+                append_utf8_codepoint(out, cp);
+                break;
+            }
+            default:
+                return false;
+        }
+    }
+    return true;
+}
+
+
 class ChatCompletionStream {
 public:
     void consume(std::string_view chunk, const ModelDeltaFn &on_delta) {
@@ -3294,6 +3568,256 @@ public:
     }
 
 private:
+    struct FastToolCall {
+        std::size_t index = 0;
+        bool has_id = false;
+        bool has_name = false;
+        bool has_args = false;
+        std::string id;
+        std::string name;
+        std::string arguments;
+    };
+    struct FastChoice {
+        bool has_finish = false;
+        bool has_reasoning = false;
+        bool has_content = false;
+        std::string finish_reason;
+        std::string reasoning;
+        std::string content;
+        std::vector<FastToolCall> calls;
+    };
+
+    bool parse_fast_kv_value_string_or_null(JsonLexCursor &cur,
+                                            bool &is_str,
+                                            std::string &out) {
+        char c = 0;
+        if (!cur.peek(c)) return false;
+        if (c == '"') {
+            std::string_view raw;
+            if (!cur.string_token(raw)) return false;
+            if (!unescape_json_string(raw, out)) return false;
+            is_str = true;
+            return true;
+        }
+        // null 或其它非字符串：原代码 is_string 判断会忽略，这里直接跳过（只对 content/reasoning/finish/id/model）
+        // 但如果不是 null 而是数字/object 等非字符串，原代码同样因 is_string()==false 忽略，直接 skip_value 一致。
+        if (!cur.skip_value()) return false;
+        is_str = false;
+        return true;
+    }
+
+    bool parse_fast_tool_calls(JsonLexCursor &cur,
+                               std::vector<FastToolCall> &out) {
+        if (!cur.consume('[')) return false;
+        if (cur.consume(']')) return true;
+        for (;;) {
+            if (!cur.consume('{')) return false;
+            FastToolCall call;
+            bool done_obj = cur.consume('}');
+            while (!done_obj) {
+                std::string_view key;
+                if (!cur.string_token(key) || !cur.consume(':')) return false;
+                if (key == "index") {
+                    char c = 0;
+                    if (!cur.peek(c)) return false;
+                    if (c == 'n') { // null -> 默认 index 0，与原 value("index", 0) 对非数类型抛异常略不同，为稳妥非数字直接回退 DOM
+                        return false;
+                    }
+                    if (!cur.consume_u64(call.index)) return false;
+                } else if (key == "id") {
+                    bool is_s = false;
+                    if (!parse_fast_kv_value_string_or_null(cur, is_s, call.id)) return false;
+                    call.has_id = is_s;
+                } else if (key == "function") {
+                    if (!cur.consume('{')) return false; // 非 object 直接回退 DOM
+                    bool f_done = cur.consume('}');
+                    while (!f_done) {
+                        std::string_view fk;
+                        if (!cur.string_token(fk) || !cur.consume(':')) return false;
+                        if (fk == "name") {
+                            bool is_s = false;
+                            if (!parse_fast_kv_value_string_or_null(cur, is_s, call.name)) return false;
+                            call.has_name = is_s;
+                        } else if (fk == "arguments") {
+                            bool is_s = false;
+                            if (!parse_fast_kv_value_string_or_null(cur, is_s, call.arguments)) return false;
+                            call.has_args = is_s;
+                        } else {
+                            if (!cur.skip_value()) return false;
+                        }
+                        if (cur.consume('}')) { f_done = true; break; }
+                        if (!cur.consume(',')) return false;
+                    }
+                } else {
+                    if (!cur.skip_value()) return false;
+                }
+                if (cur.consume('}')) break;
+                if (!cur.consume(',')) return false;
+            }
+            out.push_back(std::move(call));
+            if (cur.consume(']')) return true;
+            if (!cur.consume(',')) return false;
+        }
+    }
+
+    bool parse_fast_delta_obj(JsonLexCursor &cur, FastChoice &choice) {
+        if (!cur.consume('{')) return false;
+        if (cur.consume('}')) return true;
+        for (;;) {
+            std::string_view key;
+            if (!cur.string_token(key) || !cur.consume(':')) return false;
+            if (key == "reasoning_content") {
+                bool is_s = false;
+                if (!parse_fast_kv_value_string_or_null(cur, is_s, choice.reasoning)) return false;
+                choice.has_reasoning = is_s;
+            } else if (key == "content") {
+                bool is_s = false;
+                if (!parse_fast_kv_value_string_or_null(cur, is_s, choice.content)) return false;
+                choice.has_content = is_s;
+            } else if (key == "tool_calls") {
+                // tool_calls 若为非数组（如 null）：原代码 is_array() false 会 continue 忽略，但这里解析失败回退 DOM 最稳
+                if (!parse_fast_tool_calls(cur, choice.calls)) return false;
+            } else if (key == "title" || key == "server_tool_calls" ||
+                       key == "annotations") {
+                return false; // 特殊字段回退 DOM 保证完整逻辑
+            } else {
+                if (!cur.skip_value()) return false; // role 及其它原代码忽略的字段直接跳过
+            }
+            if (cur.consume('}')) return true;
+            if (!cur.consume(',')) return false;
+        }
+    }
+
+    bool parse_fast_choice_obj(JsonLexCursor &cur, FastChoice &choice) {
+        if (!cur.consume('{')) return false;
+        if (cur.consume('}')) return true;
+        for (;;) {
+            std::string_view key;
+            if (!cur.string_token(key) || !cur.consume(':')) return false;
+            if (key == "finish_reason") {
+                bool is_s = false;
+                if (!parse_fast_kv_value_string_or_null(cur, is_s, choice.finish_reason)) return false;
+                choice.has_finish = is_s;
+            } else if (key == "delta") {
+                if (!parse_fast_delta_obj(cur, choice)) return false;
+            } else if (key == "server_tool_event") {
+                return false; // 服务端联网工具事件回退 DOM
+            } else {
+                if (!cur.skip_value()) return false; // index / logprobs 等忽略字段
+            }
+            if (cur.consume('}')) return true;
+            if (!cur.consume(',')) return false;
+        }
+    }
+
+    bool process_event_fast(std::string_view payload,
+                            const ModelDeltaFn &on_delta) {
+        if (payload.empty() || payload.front() != '{') return false;
+        JsonLexCursor cur(payload);
+        if (!cur.consume('{')) return false;
+        bool has_id = false, has_model = false;
+        std::string id, model;
+        std::int64_t created = 0;
+        bool has_created = false;
+        std::vector<FastChoice> choices;
+        bool has_choices = false;
+
+        if (!cur.consume('}')) {
+            for (;;) {
+                std::string_view key;
+                if (!cur.string_token(key) || !cur.consume(':')) return false;
+                if (key == "id") {
+                    bool is_s = false;
+                    if (!parse_fast_kv_value_string_or_null(cur, is_s, id)) return false;
+                    has_id = is_s;
+                } else if (key == "model") {
+                    bool is_s = false;
+                    if (!parse_fast_kv_value_string_or_null(cur, is_s, model)) return false;
+                    has_model = is_s;
+                } else if (key == "created") {
+                    char c = 0;
+                    if (!cur.peek(c)) return false;
+                    if (c == '"') { std::string_view r; if (!cur.string_token(r)) return false; }
+                    else if (!cur.consume_i64(created)) return false;
+                    has_created = true;
+                } else if (key == "choices") {
+                    if (!cur.consume('[')) return false;
+                    has_choices = true;
+                    if (!cur.consume(']')) {
+                        for (;;) {
+                            choices.emplace_back();
+                            if (!parse_fast_choice_obj(cur, choices.back())) return false;
+                            if (cur.consume(']')) break;
+                            if (!cur.consume(',')) return false;
+                        }
+                    }
+                } else if (key == "object" || key == "system_fingerprint" ||
+                           key == "service_tier") {
+                    if (!cur.skip_value()) return false;
+                } else {
+                    // usage / error / 其它顶层复杂字段统一回退原 DOM 处理
+                    return false;
+                }
+                if (cur.consume('}')) break;
+                if (!cur.consume(',')) return false;
+            }
+        }
+        if (!cur.at_end()) return false;
+
+        // ===== 全部词法解析通过且完整消费：以下按原 DOM 分支严格相同顺序提交 =====
+        if (has_id) id_ = id;
+        if (has_model) model_ = model;
+        if (has_created) created_ = created;
+        if (has_choices) {
+            for (const auto &choice : choices) {
+                if (choice.has_finish) {
+                    finish_reason_ = choice.finish_reason;
+                }
+                if (choice.has_reasoning && !choice.reasoning.empty()) {
+                    reasoning_.append(choice.reasoning);
+                    if (on_delta) {
+                        on_delta(ModelDeltaKind::reasoning, choice.reasoning);
+                    }
+                }
+                if (choice.has_content && !choice.content.empty()) {
+                    content_.append(choice.content);
+                    if (on_delta) {
+                        on_delta(ModelDeltaKind::content, choice.content);
+                    }
+                }
+                for (const auto &call : choice.calls) {
+                    auto &target = tools_[call.index];
+                    bool changed = false;
+                    std::string arguments_delta;
+                    if (call.has_id) {
+                        if (!call.id.empty() && target.id != call.id) {
+                            target.id = call.id;
+                            changed = true;
+                        }
+                    }
+                    if (call.has_name && !call.name.empty() &&
+                        target.name != call.name) {
+                        target.name = call.name;
+                        changed = true;
+                    }
+                    if (call.has_args && !call.arguments.empty()) {
+                        arguments_delta = call.arguments;
+                        target.arguments += arguments_delta;
+                        changed = true;
+                    }
+                    if (changed && on_delta) {
+                        on_delta(ModelDeltaKind::tool_call,
+                                 make_tool_delta_json(
+                                     call.index, target.id, target.name,
+                                     arguments_delta,
+                                     !arguments_delta.empty()));
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     enum class Mode {
         unknown,
         sse,
@@ -3363,6 +3887,9 @@ private:
         event_data_.clear();
         if (payload == "[DONE]") {
             done_ = true;
+            return;
+        }
+        if (process_event_fast(payload, on_delta)) {
             return;
         }
         try {
@@ -3521,13 +4048,10 @@ private:
                     if (!call.contains("function") ||
                         !call["function"].is_object()) {
                         if (changed && on_delta) {
-                            nlohmann::json event = {
-                                {"index", index},
-                                {"id", target.id},
-                                {"name", target.name},
-                            };
                             on_delta(ModelDeltaKind::tool_call,
-                                     event.dump());
+                                     make_tool_delta_json(
+                                         index, target.id, target.name,
+                                         std::string{}, false));
                         }
                         continue;
                     }
@@ -3551,16 +4075,11 @@ private:
                         }
                     }
                     if (changed && on_delta) {
-                        nlohmann::json event = {
-                            {"index", index},
-                            {"id", target.id},
-                            {"name", target.name},
-                        };
-                        if (!arguments_delta.empty()) {
-                            event["arguments_delta"] = arguments_delta;
-                        }
                         on_delta(ModelDeltaKind::tool_call,
-                                 event.dump());
+                                 make_tool_delta_json(
+                                     index, target.id, target.name,
+                                     arguments_delta,
+                                     !arguments_delta.empty()));
                     }
                 }
             }
@@ -3629,6 +4148,11 @@ perform_openai_stream(const AgentSettings &settings,
     // 阈值按字节活性判定，持续输出或服务端 keep-alive 期间不中断长思考。
     // keep-alive 注释属于响应体字节，会触发 on_chunk 刷新 last_activity_ms。
     http->timeout_ms = 3600000u;
+    // NT-06/R10：2xx SSE 流不再全量捕获进 response->body（on_chunk 已实时解析），
+    // 非 2xx 错误体与非 SSE JSON 响应体底层仍自动保留供错误详情与 JSON fallback 解析。
+    http->capture_body = false;
+    const auto total_start_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
     const auto steady_now_ms = []() -> std::int64_t {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::steady_clock::now().time_since_epoch())
@@ -3642,8 +4166,8 @@ perform_openai_stream(const AgentSettings &settings,
     const std::uint32_t first_byte_ms = settings.model_first_byte_timeout_ms;
     const std::uint32_t idle_ms = settings.model_stream_idle_timeout_ms;
     http->cancelled =
-        [user_cancelled, last_activity_ms, saw_body_bytes, idle_timed_out,
-         first_byte_ms, idle_ms]() -> bool {
+        [user_cancelled, last_activity_ms, saw_body_bytes,
+         idle_timed_out, first_byte_ms, idle_ms]() -> bool {
         if (user_cancelled && user_cancelled()) {
             return true;
         }
@@ -3671,6 +4195,8 @@ perform_openai_stream(const AgentSettings &settings,
             saw_body_bytes->store(true, std::memory_order_relaxed);
             stream.consume(chunk, on_delta);
             if (stream.done() || !stream.error().empty()) {
+                // R4 契约：收到 [DONE] 或流内错误立即短路返回，绝不等待非标准服务端关闭连接。
+                // H2 下 CURLM 只结束当前流仍复用连接；H1.1 普通/非提前短路流由 CURLM 池正常复用。
                 return false;
             }
             return true;
@@ -3678,6 +4204,8 @@ perform_openai_stream(const AgentSettings &settings,
     if (!response) {
         if (diagnostics != nullptr) {
             diagnostics->populated = true;
+            diagnostics->total_us = static_cast<std::uint64_t>(
+                std::max<std::int64_t>(0, steady_now_ms() - total_start_ms)) * 1000ULL;
             const bool user_stop = user_cancelled && user_cancelled();
             diagnostics->transport_error = !user_stop;
             diagnostics->idle_timeout =
@@ -3732,6 +4260,12 @@ perform_openai_stream(const AgentSettings &settings,
     if (diagnostics != nullptr) {
         diagnostics->populated = true;
         diagnostics->http_status = static_cast<int>(response->status_code);
+        diagnostics->namelookup_us = response->namelookup_us;
+        diagnostics->connect_us = response->connect_us;
+        diagnostics->tls_us = response->tls_us;
+        diagnostics->ttfb_us = response->ttfb_us;
+        diagnostics->total_us = response->total_us;
+        diagnostics->num_connects = response->num_connects;
         diagnostics->request_id = header_value_ci(response->headers, "x-ds-request-id");
         if (diagnostics->request_id.empty()) {
             diagnostics->request_id = header_value_ci(response->headers, "request-id");
@@ -3829,12 +4363,24 @@ std::string collapse_search_whitespace(std::string_view text) {
     return result;
 }
 
+struct WebNetStats {
+    int http_status = 0;
+    std::uint64_t namelookup_us = 0;
+    std::uint64_t connect_us = 0;
+    std::uint64_t tls_us = 0;
+    std::uint64_t ttfb_us = 0;
+    std::uint64_t total_us = 0;
+    std::uint64_t num_connects = 0;
+    bool ok = false;
+};
+
 std::expected<nlohmann::json, std::string>
 perform_web_search_query(const AgentSettings &settings,
                          std::string_view query, int count,
                          bool need_content,
                          std::string_view ori_question,
-                         std::function<bool()> cancelled = {}) {
+                         std::function<bool()> cancelled = {},
+                         WebNetStats *net_stats = nullptr) {
     if (cancelled && cancelled()) {
         return std::unexpected(std::string("已取消"));
     }
@@ -3870,6 +4416,17 @@ perform_web_search_query(const AgentSettings &settings,
         http.cancelled = cancelled;
     }
     auto response = libliui::net::perform(http);
+    if (net_stats != nullptr) {
+        net_stats->http_status = response ? static_cast<int>(response->status_code) : 0;
+        if (response) {
+            net_stats->namelookup_us = response->namelookup_us;
+            net_stats->connect_us = response->connect_us;
+            net_stats->tls_us = response->tls_us;
+            net_stats->ttfb_us = response->ttfb_us;
+            net_stats->total_us = response->total_us;
+            net_stats->num_connects = response->num_connects;
+        }
+    }
     if (!response) {
         return std::unexpected(
             "web_search 请求失败: " +
@@ -3888,6 +4445,7 @@ perform_web_search_query(const AgentSettings &settings,
             return std::unexpected(
                 "web_search 响应缺少 results 数组");
         }
+        if (net_stats != nullptr) net_stats->ok = true;
         return parsed;
     } catch (const std::exception &error) {
         return std::unexpected(
@@ -3974,7 +4532,8 @@ void format_search_results(
 
 std::expected<nlohmann::json, std::string>
 perform_web_fetch_url(const AgentSettings &settings, std::string_view url,
-                      std::function<bool()> cancelled = {}) {
+                      std::function<bool()> cancelled = {},
+                      WebNetStats *net_stats = nullptr) {
     if (cancelled && cancelled()) {
         return std::unexpected(std::string("已取消"));
     }
@@ -3998,6 +4557,17 @@ perform_web_fetch_url(const AgentSettings &settings, std::string_view url,
         http.cancelled = cancelled;
     }
     auto response = libliui::net::perform(http);
+    if (net_stats != nullptr) {
+        net_stats->http_status = response ? static_cast<int>(response->status_code) : 0;
+        if (response) {
+            net_stats->namelookup_us = response->namelookup_us;
+            net_stats->connect_us = response->connect_us;
+            net_stats->tls_us = response->tls_us;
+            net_stats->ttfb_us = response->ttfb_us;
+            net_stats->total_us = response->total_us;
+            net_stats->num_connects = response->num_connects;
+        }
+    }
     if (!response) {
         return std::unexpected("web_fetch 请求失败: " +
                                std::string(response.error().message));
@@ -4018,6 +4588,7 @@ perform_web_fetch_url(const AgentSettings &settings, std::string_view url,
             !parsed["content"].is_string()) {
             return std::unexpected("web_fetch 响应缺少 content 字段");
         }
+        if (net_stats != nullptr) net_stats->ok = true;
         return parsed;
     } catch (const std::exception &error) {
         return std::unexpected(std::string("web_fetch 响应不是合法 JSON: ") +
@@ -6927,6 +7498,12 @@ void Agent::record_usage_attempt(const ModelTurnResult &res,
     rec.elapsed_ms = res.last_elapsed_ms;
     rec.http_status = res.last_diagnostics.http_status;
     rec.ok = res.ok;
+    rec.dns_us = static_cast<std::int64_t>(res.last_diagnostics.namelookup_us);
+    rec.tcp_us = static_cast<std::int64_t>(res.last_diagnostics.connect_us);
+    rec.tls_us = static_cast<std::int64_t>(res.last_diagnostics.tls_us);
+    rec.ttfb_us = static_cast<std::int64_t>(res.last_diagnostics.ttfb_us);
+    rec.total_us = static_cast<std::int64_t>(res.last_diagnostics.total_us);
+    rec.new_connects = static_cast<std::int64_t>(res.last_diagnostics.num_connects);
     rec.request_id = res.request_id.empty()
                          ? res.last_diagnostics.request_id : res.request_id;
     if (res.usage.is_object()) {
@@ -8434,22 +9011,62 @@ std::string Agent::web_search(std::string_view arguments) {
     std::size_t emitted = 0;
     bool truncated = false;
     bool any_success = false;
+    // NT-07：多查询并发请求（最多 5 个查询并发），按原查询顺序汇总以保持输出与去重确定性。
+    struct SearchJobOutcome {
+        std::expected<nlohmann::json, std::string> results;
+        WebNetStats net;
+    };
+    std::vector<std::future<SearchJobOutcome>> futures;
+    futures.reserve(queries.size());
     for (const std::string &query : queries) {
+        futures.push_back(std::async(
+            std::launch::async,
+            [this, query, count, need_content, ori_question]() -> SearchJobOutcome {
+                SearchJobOutcome out;
+                out.results = perform_web_search_query(
+                    settings_, query, count, need_content, ori_question,
+                    [this] { return stop_requested(); }, &out.net);
+                return out;
+            }));
+    }
+    std::vector<SearchJobOutcome> outcomes;
+    outcomes.reserve(queries.size());
+    for (auto &f : futures) {
+        outcomes.push_back(f.get());
+    }
+    for (std::size_t qi = 0; qi < queries.size(); ++qi) {
+        const std::string &query = queries[qi];
+        auto &q_results = outcomes[qi].results;
+        {
+            UsageLedgerRecord net_rec;
+            net_rec.session_id = current_session_id();
+            net_rec.kind = "web_search";
+            net_rec.provider = settings_.provider;
+            net_rec.model = settings_.model;
+            net_rec.http_status = outcomes[qi].net.http_status;
+            net_rec.ok = outcomes[qi].net.ok;
+            net_rec.elapsed_ms = static_cast<std::int64_t>(
+                outcomes[qi].net.total_us / 1000ULL);
+            net_rec.dns_us = static_cast<std::int64_t>(outcomes[qi].net.namelookup_us);
+            net_rec.tcp_us = static_cast<std::int64_t>(outcomes[qi].net.connect_us);
+            net_rec.tls_us = static_cast<std::int64_t>(outcomes[qi].net.tls_us);
+            net_rec.ttfb_us = static_cast<std::int64_t>(outcomes[qi].net.ttfb_us);
+            net_rec.total_us = static_cast<std::int64_t>(outcomes[qi].net.total_us);
+            net_rec.new_connects = static_cast<std::int64_t>(outcomes[qi].net.num_connects);
+            std::lock_guard<std::mutex> lk(ledger_mutex_);
+            pending_ledger_.push_back(std::move(net_rec));
+        }
         output += "\n### ";
         output += query;
         output += "\n";
-        const auto results =
-            perform_web_search_query(settings_, query, count, need_content,
-                                     ori_question,
-                                     [this] { return stop_requested(); });
-        if (!results) {
+        if (!q_results) {
             output += "Search failed: ";
-            output += results.error();
+            output += q_results.error();
             output += "\n";
             continue;
         }
         any_success = true;
-        format_search_results(output, (*results)["results"],
+        format_search_results(output, (*q_results)["results"],
                               seen_urls, emitted, truncated, max_sources,
                               need_content);
     }
@@ -8509,8 +9126,28 @@ std::string Agent::web_fetch(std::string_view arguments) {
         }
         max_bytes = static_cast<std::uint64_t>(v);
     }
+    WebNetStats fetch_net;
     auto result = perform_web_fetch_url(settings_, url,
-                                        [this] { return stop_requested(); });
+                                        [this] { return stop_requested(); },
+                                        &fetch_net);
+    {
+        UsageLedgerRecord net_rec;
+        net_rec.session_id = current_session_id();
+        net_rec.kind = "web_fetch";
+        net_rec.provider = settings_.provider;
+        net_rec.model = settings_.model;
+        net_rec.http_status = fetch_net.http_status;
+        net_rec.ok = fetch_net.ok;
+        net_rec.elapsed_ms = static_cast<std::int64_t>(fetch_net.total_us / 1000ULL);
+        net_rec.dns_us = static_cast<std::int64_t>(fetch_net.namelookup_us);
+        net_rec.tcp_us = static_cast<std::int64_t>(fetch_net.connect_us);
+        net_rec.tls_us = static_cast<std::int64_t>(fetch_net.tls_us);
+        net_rec.ttfb_us = static_cast<std::int64_t>(fetch_net.ttfb_us);
+        net_rec.total_us = static_cast<std::int64_t>(fetch_net.total_us);
+        net_rec.new_connects = static_cast<std::int64_t>(fetch_net.num_connects);
+        std::lock_guard<std::mutex> lk(ledger_mutex_);
+        pending_ledger_.push_back(std::move(net_rec));
+    }
     if (!result) {
         return result.error();
     }

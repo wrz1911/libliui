@@ -1048,7 +1048,7 @@ if(LIBLIUI_BUILD_NET)
         EXPORT_NAME net
         OUTPUT_NAME libliui_net
         VERSION ${PROJECT_VERSION}
-        SOVERSION ${PROJECT_VERSION_MAJOR})
+        SOVERSION 1)
     target_compile_features(libliui_net PUBLIC cxx_std_26)
     target_compile_definitions(libliui_net PRIVATE LIBLIUI_NET_BUILD=1)
     target_include_directories(libliui_net

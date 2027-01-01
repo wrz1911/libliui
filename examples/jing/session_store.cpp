@@ -50,7 +50,7 @@ constexpr std::uint64_t default_database_limit_bytes =
     1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t default_artifact_limit_bytes =
     512ull * 1024ull * 1024ull;
-constexpr int session_schema_version = 4;
+constexpr int session_schema_version = 5;
 constexpr int archive_schema_version = 4;
 constexpr std::size_t max_job_result_bytes = 8u * 1024u * 1024u;
 constexpr const char *sqlite_cache_pragma =
@@ -1728,7 +1728,13 @@ bool SessionStore::ensure_schema() {
             elapsed_ms INTEGER NOT NULL DEFAULT 0,
             http_status INTEGER NOT NULL DEFAULT 0,
             ok INTEGER NOT NULL DEFAULT 0,
-            request_id TEXT NOT NULL DEFAULT ''
+            request_id TEXT NOT NULL DEFAULT '',
+            dns_us INTEGER NOT NULL DEFAULT 0,
+            tcp_us INTEGER NOT NULL DEFAULT 0,
+            tls_us INTEGER NOT NULL DEFAULT 0,
+            ttfb_us INTEGER NOT NULL DEFAULT 0,
+            total_us INTEGER NOT NULL DEFAULT 0,
+            new_connects INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_usage_ledger_session
             ON usage_ledger(session_id, id);
@@ -3073,8 +3079,9 @@ bool SessionStore::record_usage_ledger(
     static constexpr char kSql[] =
         "INSERT INTO usage_ledger(session_id, created_at, kind, provider, model, "
         "prompt_tokens, completion_tokens, cached_tokens, total_tokens, "
-        "elapsed_ms, http_status, ok, request_id) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        "elapsed_ms, http_status, ok, request_id, dns_us, tcp_us, tls_us, "
+        "ttfb_us, total_us, new_connects) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
     if (sqlite3_prepare_v2(db_, kSql, -1, &raw, nullptr) != SQLITE_OK ||
         raw == nullptr) {
         (void)exec_sql(db_, "ROLLBACK;");
@@ -3096,6 +3103,12 @@ bool SessionStore::record_usage_ledger(
         sqlite3_bind_int64(raw, 11, r.http_status);
         sqlite3_bind_int64(raw, 12, r.ok ? 1 : 0);
         sqlite3_bind_text(raw, 13, r.request_id.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(raw, 14, r.dns_us);
+        sqlite3_bind_int64(raw, 15, r.tcp_us);
+        sqlite3_bind_int64(raw, 16, r.tls_us);
+        sqlite3_bind_int64(raw, 17, r.ttfb_us);
+        sqlite3_bind_int64(raw, 18, r.total_us);
+        sqlite3_bind_int64(raw, 19, r.new_connects);
         if (sqlite3_step(raw) != SQLITE_DONE) {
             ok = false;
             break;

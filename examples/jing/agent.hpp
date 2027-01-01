@@ -105,6 +105,12 @@ struct ModelRequestDiagnostics {
     bool has_retry_after = false;
     int http_status = 0;
     std::uint32_t retry_after_ms = 0;
+    std::uint64_t namelookup_us = 0;
+    std::uint64_t connect_us = 0;
+    std::uint64_t tls_us = 0;
+    std::uint64_t ttfb_us = 0;
+    std::uint64_t total_us = 0;
+    std::uint64_t num_connects = 0;
     std::string request_id;
     std::string trace_id;
     ModelErrorKind error_kind = ModelErrorKind::none;

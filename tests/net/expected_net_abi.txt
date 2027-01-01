@@ -1,3 +1,8 @@
+libliui_net_async_cancel
+libliui_net_async_destroy
+libliui_net_async_event_fd
+libliui_net_async_read_event
+libliui_net_async_start
 libliui_net_http_perform
 libliui_net_http_stream
 libliui_net_response_destroy

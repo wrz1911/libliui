@@ -224,6 +224,13 @@ struct UsageLedgerRecord {
     int http_status = 0;
     bool ok = false;
     std::string request_id;
+    // R10 NT-05：CURLINFO 阶段计时（微秒）与新建物理连接数（0 表示复用池内连接）。
+    std::int64_t dns_us = 0;
+    std::int64_t tcp_us = 0;
+    std::int64_t tls_us = 0;
+    std::int64_t ttfb_us = 0;
+    std::int64_t total_us = 0;
+    std::int64_t new_connects = 0;
 };
 
 

@@ -2,9 +2,15 @@
 
 #include "app_common.hpp"
 #include "deepseek_account.hpp"
+#include "delta_coalescer.hpp"
 #include "model_runner.hpp"
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
+#include <mutex>
+#include <thread>
 #include <cstdlib>
 #include <fstream>
 
@@ -16,6 +22,7 @@ constexpr const char *kAuthInvalidatedReason =
     "请前往设置→账号重新连接，或切换认证方式使用 API Key。";
 
 } // namespace
+
 
 jing::AgentSettings build_bridge_settings(
     const jing::AgentSettings &base, std::string_view request_model,
@@ -62,8 +69,17 @@ std::expected<nlohmann::json, std::string> run_bridge_model(
         base, request_model, account, current_agent(), auth_mode);
 
     jing::ModelRunner runner;
-    jing::ModelTurnResult turn = runner.run_once(current, request, on_delta,
-                                                 is_cancelled);
+    DeltaCoalescer coalescer(on_delta);
+    const jing::ModelDeltaFn batched_delta =
+        on_delta ? jing::ModelDeltaFn(
+                       [&coalescer](jing::ModelDeltaKind kind,
+                                    std::string_view text) {
+                           coalescer.push(kind, text);
+                       })
+                 : jing::ModelDeltaFn{};
+    jing::ModelTurnResult turn =
+        runner.run_once(current, request, batched_delta, is_cancelled);
+    coalescer.flush_now();
     jing::ModelRequestDiagnostics diag = turn.last_diagnostics;
     if (jing::Agent *ag = current_agent()) {
         ag->record_model_diagnostics(diag);

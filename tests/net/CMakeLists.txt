@@ -4,6 +4,12 @@ target_link_libraries(libliui_net_http_test PRIVATE
 add_test(NAME net.http COMMAND libliui_net_http_test)
 set_tests_properties(net.http PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_net_http_r10_test test_net_r10.cpp)
+target_link_libraries(libliui_net_http_r10_test PRIVATE
+    libliui_net Threads::Threads)
+add_test(NAME net.http_r10 COMMAND libliui_net_http_r10_test)
+set_tests_properties(net.http_r10 PROPERTIES TIMEOUT 30)
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_net_static_http_test test_net.cpp)
     target_link_libraries(libliui_net_static_http_test PRIVATE

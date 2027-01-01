@@ -9977,7 +9977,9 @@ void App::drain_events() {
                  (queued.agent.kind !=
                       jing::AgentEventKind::reasoning_delta &&
                   queued.agent.kind !=
-                      jing::AgentEventKind::assistant_delta))) {
+                      jing::AgentEventKind::assistant_delta &&
+                  queued.agent.kind !=
+                      jing::AgentEventKind::tool_call_delta))) {
                 delta_only_batch = false;
             }
             if (!queued.session_id.empty() && session_store &&

@@ -253,8 +253,8 @@ int main() {
                 if (st) ::sqlite3_finalize(st);
             }
             if (raw) ::sqlite3_close(raw);
-            check(uv == 4 && has_ledger == 1,
-                  "rebuilt database has PRAGMA user_version=4 and usage_ledger table");
+            check(uv == 5 && has_ledger == 1,
+                  "rebuilt database has PRAGMA user_version=5 and usage_ledger table");
         }
         std::filesystem::remove_all(migration_root, m_ec);
     }
@@ -288,7 +288,7 @@ int main() {
         const std::filesystem::path database = dir / "jing.sqlite3";
         check(exec_sql(
                   database,
-                  "PRAGMA user_version = 4;"
+                  "PRAGMA user_version = 5;"
                   "CREATE TABLE t(x TEXT);"
                   "INSERT INTO t VALUES('x');"),
               "seed corruptible database");
@@ -2149,7 +2149,7 @@ int main() {
                 ::sqlite3_finalize(st);
                 ::sqlite3_close(raw_db);
             }
-            check(uv == 4, "PRAGMA user_version is 4 for R9 schema");
+            check(uv == 5, "PRAGMA user_version is 5 for R10 schema");
         }
 
         std::filesystem::remove_all(cas_root, ec);
