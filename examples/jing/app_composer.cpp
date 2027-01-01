@@ -2106,24 +2106,49 @@ bool App::text_context_menu_enabled(int index) const {
     }
 
 Rect App::text_context_menu_rect() const {
-        const float width = 168.0f;
+        // 与 ui::Menu 同规格：上下内边距各 6px、行高 34px，并用 place_floating 在光标附近自动避让出屏。
+        const float width = 188.0f;
         const float height =
-            8.0f +
-            static_cast<float>(text_context_menu_count()) * 30.0f;
-        const float x = std::clamp(
-            text_context_menu_x_, 0.0f,
-            std::max(0.0f, window_width - width));
-        const float y = std::clamp(
-            text_context_menu_y_, 0.0f,
-            std::max(0.0f, window_height - height));
-        return Rect{x, y, width, height};
+            12.0f +
+            static_cast<float>(text_context_menu_count()) * 34.0f;
+        const Rect bounds{8.0f, 8.0f, std::max(16.0f, window_width - 16.0f),
+                          std::max(16.0f, window_height - 16.0f)};
+        const libliui::core::Rect anchor{text_context_menu_x_ - 2.0f,
+                                         text_context_menu_y_ - 2.0f,
+                                         2.0f, 4.0f};
+        const auto p = libliui::ui::place_floating(
+            anchor, libliui::ui::LayoutSize{width, height}, bounds, 2.0f, true);
+        if (p) {
+            return Rect{p->x, p->y, width, height};
+        }
+        return Rect{std::clamp(text_context_menu_x_, 8.0f,
+                               std::max(8.0f, window_width - width - 8.0f)),
+                    std::clamp(text_context_menu_y_, 8.0f,
+                               std::max(8.0f, window_height - height - 8.0f)),
+                    width, height};
     }
 
 Rect App::text_context_menu_item_rect(int index) const {
         const Rect menu = text_context_menu_rect();
-        return Rect{menu.x + 4.0f,
-                    menu.y + 4.0f + index * 30.0f,
-                    menu.width - 8.0f, 28.0f};
+        return Rect{menu.x + 6.0f,
+                    menu.y + 6.0f + static_cast<float>(index) * 34.0f,
+                    menu.width - 12.0f, 34.0f};
+    }
+
+std::string App::text_context_menu_icon(int index) const {
+        if (index < 0 || index >= text_context_menu_count()) {
+            return {};
+        }
+        // 仅使用内置图标表中真实存在的图标；无贴切图标的项留空（文字仍按 x+36 对齐）。
+        const std::string label = text_context_menu_label(index);
+        if (label == "撤销") return "rotate-ccw";
+        if (label == "重做") return "refresh-cw";
+        if (label == "复制" || label == "复制此条") return "copy";
+        if (label == "全选") return "square-check";
+        if (label == "从此消息分支") return "corner-down-right";
+        if (label == "编辑并重发") return "square-pen";
+        if (label == "导出此条") return "download";
+        return {};
     }
 
 void App::draw_text_context_menu(libliui::ui::Canvas &canvas) {
@@ -2132,17 +2157,75 @@ void App::draw_text_context_menu(libliui::ui::Canvas &canvas) {
             return;
         }
         const Rect menu = text_context_menu_rect();
+        // 双层柔和阴影 + 圆角白卡 + 细边，规格对齐公共 ui::Menu。
+        (void)libliui_ui_canvas_draw_shadow(
+            canvas.native_handle(),
+            libliui_rect{menu.x, menu.y + 6.0f, menu.width, menu.height},
+            10.0f, 24.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+        (void)libliui_ui_canvas_draw_shadow(
+            canvas.native_handle(),
+            libliui_rect{menu.x, menu.y + 1.5f, menu.width, menu.height},
+            10.0f, 4.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
         (void)canvas.fill(menu, 10.0f, ThemeColor::elevated);
-        (void)canvas.stroke(menu, 10.0f, 1.0f, ThemeColor::line);
-        for (int index = 0;
-             index < text_context_menu_count(); ++index) {
+        (void)canvas.stroke(menu, 10.0f, 1.0f, ThemeColor::surface_edge);
+
+        libliui_text_style style{};
+        libliui_core_text_metrics tm{};
+        tm.struct_size = sizeof(tm);
+        const bool st_ok =
+            theme_ != nullptr &&
+            libliui_ui_canvas_text_style(theme_->native_handle(),
+                                         LIBLIUI_UI_TEXT_LABEL,
+                                         LIBLIUI_UI_THEME_COLOR_TEXT,
+                                         &style) == LIBLIUI_RESULT_OK &&
+            libliui_core_canvas_text_metrics(
+                canvas.base().native_handle(), &style, &tm) ==
+                LIBLIUI_RESULT_OK;
+
+        const int count = text_context_menu_count();
+        for (int index = 0; index < count; ++index) {
             const Rect row = text_context_menu_item_rect(index);
-            (void)canvas.draw_text(
-                row.x + 10.0f, row.y + 20.0f,
-                text_context_menu_label(index), TextRole::body,
-                text_context_menu_enabled(index)
-                    ? ThemeColor::text
-                    : ThemeColor::faint);
+            const bool enabled = text_context_menu_enabled(index);
+            const bool hovered =
+                enabled && view_state_.pointer_inside &&
+                contains(row, view_state_.pointer_x, view_state_.pointer_y);
+            const bool focused = enabled && text_context_menu_focus_ == index;
+            if (hovered || focused) {
+                (void)canvas.fill(row, 6.0f, ThemeColor::hover);
+            }
+            const libliui_ui_theme_color_token fg_token =
+                enabled ? LIBLIUI_UI_THEME_COLOR_TEXT
+                        : LIBLIUI_UI_THEME_COLOR_FAINT;
+            const std::string icon = text_context_menu_icon(index);
+            if (!icon.empty()) {
+                const libliui_ui_theme_color_token ic_token =
+                    enabled ? LIBLIUI_UI_THEME_COLOR_TEXT_DIM
+                            : LIBLIUI_UI_THEME_COLOR_FAINT;
+                (void)libliui_ui_canvas_draw_icon(
+                    canvas.native_handle(), icon.data(),
+                    static_cast<std::uint32_t>(icon.size()),
+                    libliui_rect{row.x + 10.0f,
+                                 row.y + (row.height - 16.0f) * 0.5f,
+                                 16.0f, 16.0f},
+                    ic_token);
+            }
+            const float text_x = row.x + 36.0f;
+            const std::string label_shown = fit_text_to_width(
+                canvas, text_context_menu_label(index),
+                std::max(20.0f, row.x + row.width - 12.0f - text_x),
+                TextRole::label);
+            const float baseline = st_ok
+                ? std::round(row.y + (row.height - tm.line_height) * 0.5f + tm.ascent)
+                : (row.y + 22.0f);
+            (void)libliui_ui_canvas_draw_text(
+                canvas.native_handle(), text_x, baseline, label_shown.data(),
+                static_cast<std::uint32_t>(label_shown.size()),
+                LIBLIUI_UI_TEXT_LABEL, fg_token);
+            if (focused) {
+                (void)libliui_ui_canvas_draw_focus_ring(
+                    canvas.native_handle(),
+                    libliui_rect{row.x, row.y, row.width, row.height});
+            }
         }
     }
 

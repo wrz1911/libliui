@@ -1819,8 +1819,13 @@ void App::draw_toast_overlay(libliui::ui::Canvas &canvas) {
         // Draw newest at the bottom, stacking upwards
         for (auto it = view_state_.toasts.rbegin();
              it != view_state_.toasts.rend(); ++it) {
+            // 长文本先按像素宽度做省略号截断（缓冲活到本次 measure/draw 之后），避免超框被硬裁半字。
+            const float max_toast_w = std::min(360.0f, window_width * 0.40f);
+            std::string toast_text_buf = fit_text_to_width(
+                canvas, it->text, std::max(60.0f, max_toast_w - 56.0f),
+                TextRole::label);
             libliui::ui::ToastDesc td;
-            td.text = it->text;
+            td.text = toast_text_buf;
             td.icon = it->icon;
             td.error = it->error;
             const auto sz = libliui::ui::measure_toast(canvas, td);
@@ -1844,7 +1849,10 @@ void App::draw_tooltip_overlay(libliui::ui::Canvas &canvas) {
         if (!view_state_.pointer_inside || active_confirm_kind() != "" ||
             model_menu_open_ || permission_menu_open_ ||
             session_context_menu_open_ || pending_question_ ||
-            approval_command_) {
+            approval_command_ || account_panel_open_ ||
+            jobs_panel_open_ || archive_panel_open_ ||
+            memory_panel_open_ || operations_panel_open_ ||
+            text_context_menu_target_ != TextContextMenuTarget::none) {
             if (!view_state_.tooltip_hover_key.empty()) {
                 view_state_.tooltip_hover_key.clear();
             }

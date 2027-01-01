@@ -255,7 +255,7 @@ constexpr float model_settings_button_min_width = 184.0f;
 
 constexpr float send_button_min_width = 64.0f;
 
-constexpr float goal_strip_height = 52.0f;
+constexpr float goal_strip_height = 58.0f;
 
 constexpr std::uint32_t key_mod_shift = 1u;
 

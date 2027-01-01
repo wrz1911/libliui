@@ -702,6 +702,7 @@ int text_context_copy_entry_index() const;
 int text_context_export_index() const;
 
 int text_context_menu_count() const;
+std::string text_context_menu_icon(int index) const;
 
 std::string text_context_menu_label(int index) const;
 
@@ -1504,6 +1505,7 @@ float session_context_menu_y_ = 0.0f;
 
 TextContextMenuTarget text_context_menu_target_ =
         TextContextMenuTarget::none;
+int text_context_menu_focus_ = -1; // 文本右键菜单键盘焦点（-1 为未进入键盘导航）
 
 float text_context_menu_x_ = 0.0f;
 

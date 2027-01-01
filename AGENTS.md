@@ -886,6 +886,17 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     的错位画面——凡脚本改文件必须显式检查 exitCode == 0 与 stderr 无 Traceback，函数切片用配对花括号匹配。另确认 lap 模块的
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
+- 景目标条、文本右键菜单与 Tooltip/Toast 精修（2027-01-01，UI 精致化长期目标第 5 批）：
+  - **前人经验来源（动手前调研）**：① bisheng 组件库《文字提示 Tooltip》规范 <https://github.com/dataelement/bisheng/blob/main/src/frontend/packages/ui/docs/%E7%BB%84%E4%BB%B6-Tooltip%E6%96%87%E5%AD%97%E6%8F%90%E7%A4%BA.md>
+    ——「Tooltip 应用高反差实色底配反色字，一眼认出是提示而非页面按钮/内容；单 icon 按钮应配 Tooltip」——对应原 Tooltip 白底 elevated + 细边浮在分段白按钮上像一个小按钮且盖住「实时流」标签的现象；
+    本项目景内仅有的 2 个 `draw_icon_button`（右栏折叠、会话行 `⋯`）此前已配 Tooltip，覆盖良好；现改为 `fill=THEME_COLOR_TEXT`、`text=THEME_COLOR_BG` 的 token 反转高反差胶囊（浅色深墨底白字、深色浅灰底深墨字），尺寸公式不变。
+  - **Siemens IX / SSW Toast 规范**：<https://github.com/siemens/ix-docs/blob/main/docs/components/toast/guide.md>——「Toast 占极小面积、数秒消失、不打断工作流」——保留右下角逐行向上 8px 叠放（不占 Composer 发送位），补长文本像素宽省略号截断（注意 `ToastDesc.text` 为 `string_view`，截断缓冲必须声明在循环体内活到 `measure_toast`/`draw_toast` 之后）。
+  - **重大交互 Bug 根治（文本右键菜单按键穿透误发送）**：原 `handle_key` 文本菜单分支关闭菜单后未 `return`，按 Enter 会穿透到下方 `input_focused_` 分支执行 `send_wish()` 把草稿发出，按 Backspace/Ctrl+V 会直接改草稿；鼠标 move 也穿透到选区。现改为菜单打开期间所有按键隔离消费（Up/Down 跳禁用项循环、Enter/Space 执行焦点项或无焦点时仅关菜单、其它键仅关菜单绝不透传），鼠标 move 只刷新行 hover 并 `return`；已在虚拟 KWin 脚本实测 `draft preserved = True, status = 待命`。
+  - **文本菜单视觉对齐 `ui::Menu`（自绘规格同步，不改公共 menu 组件）**：padding 6、行高 34（步距 34 无死缝）、`item_rect` 同时驱动行背景绘制/鼠标 hover/点击命中；圆角 10、双层阴影（y+6 blur24 / y+1.5 blur4）、`surface_edge` 细边、图标 `row.x+10` 16×16、文字 `row.x+36` label；用 `place_floating(prefer_below=true)` 在光标附近上下翻转，取代原硬 `clamp` 贴死屏幕底边。
+  - **内置图标查证方法**：图标表在构建生成文件 `build/generated/libliui_icon_data.cpp` 的 `icon_sources[]`（共 84 个，非 `src/core/detail/text/icons.cpp`）；没有 `undo/scissors/paste/git-branch` 等图标，只有 `rotate-ccw`（撤销）、`refresh-cw`（重做）、`copy`、`square-check`（全选）、`corner-down-right`（分支）、`square-pen`（编辑）、`download`（导出）可用，无贴切图标的项留空让文字按同一 x 对齐，绝不传不存在的图标名。
+  - **目标条精修**：`goal_strip_height` 52→58；标题行「状态小圆点 + 正文 label + 状态 `Badge` + `text_dim` caption 轮次」（去掉整行 accent/danger 彩字），副标题改 `caption` 并按右侧按钮实际位置像素截断；右侧 `toggle`（secondary）/`clear`（ghost）高 26→28 且用 `(strip.height-28)/2` 垂直居中，rect 改动被 draw/点击/World 自动同源。
+  - **第 5 批验证结果**：增量构建 libliui_ui 与 libliui_jing 通过（新增代码零警告）；ctest 精确点名 ui.menu_geometry、ui.button_wayland（虚拟 KWin 内实跑 Passed 非 Skipped）与 goal、contract、smoke、render、agency(PNG)、atspi、background_modal、session_delete、process_fold 共 11 项全部 rc=0（日志核查零 SKIP）；虚拟 KWin 实拍验证 active/paused 目标条、文本菜单鼠标 hover 与键盘焦点环、Enter 不穿透误发送（draft preserved=True）、深浅色 Tooltip 与叠放 Toast。
+
 - 景底部 Composer 与右栏终端卡片精修（2027-01-01，UI 精致化长期目标第 4 批）：
   - **前人经验来源（动手前调研）**：① ChatGPT 设计拆解 `trickster/.../ui.md`
     <https://github.com/stepzme/trickster/blob/5195bfa38d41421f1b0efdcae103a7fe530d2060/styles/68d5502dde17fa5397eda728/ui.md>

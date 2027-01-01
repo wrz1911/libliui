@@ -74,19 +74,16 @@ libliui_ui_tooltip_draw(const libliui_ui_canvas *canvas,
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }
+    // 高反差 Tooltip：底色用 text token（浅色主题为深墨灰、深色主题为浅灰），
+    // 文字用 bg token（随主题反转成近白/深墨），与白色卡片/按钮/分段底色形成一眼可辨的提示层级。
     result = libliui_ui_canvas_fill(
-        canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_ELEVATED);
-    if (result != LIBLIUI_RESULT_OK) {
-        return result;
-    }
-    result = libliui_ui_canvas_stroke(
-        canvas, rect, radius, 1.0f, LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE);
+        canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_TEXT);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }
     libliui_text_style style{};
     result = libliui_ui_canvas_text_style(
-        canvas->theme, LIBLIUI_UI_TEXT_CAPTION, LIBLIUI_UI_THEME_COLOR_TEXT,
+        canvas->theme, LIBLIUI_UI_TEXT_CAPTION, LIBLIUI_UI_THEME_COLOR_BG,
         &style);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
@@ -111,5 +108,5 @@ libliui_ui_tooltip_draw(const libliui_ui_canvas *canvas,
                    metrics.ascent);
     return libliui_ui_canvas_draw_text(
         canvas, x, baseline, desc->text, desc->text_length,
-        LIBLIUI_UI_TEXT_CAPTION, LIBLIUI_UI_THEME_COLOR_TEXT);
+        LIBLIUI_UI_TEXT_CAPTION, LIBLIUI_UI_THEME_COLOR_BG);
 }

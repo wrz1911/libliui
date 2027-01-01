@@ -1092,8 +1092,8 @@ Rect App::goal_toggle_rect() const {
             return {};
         }
         const Rect strip = goal_strip_rect();
-        return Rect{strip.x + strip.width - 148.0f,
-                    strip.y + 13.0f, 66.0f, 26.0f};
+        return Rect{strip.x + strip.width - 154.0f,
+                    strip.y + (strip.height - 28.0f) * 0.5f, 68.0f, 28.0f};
     }
 
 Rect App::goal_clear_rect() const {
@@ -1101,8 +1101,8 @@ Rect App::goal_clear_rect() const {
             return {};
         }
         const Rect strip = goal_strip_rect();
-        return Rect{strip.x + strip.width - 76.0f,
-                    strip.y + 13.0f, 64.0f, 26.0f};
+        return Rect{strip.x + strip.width - 78.0f,
+                    strip.y + (strip.height - 28.0f) * 0.5f, 66.0f, 28.0f};
     }
 
 const std::vector<SidebarSessionItem> &
@@ -4867,6 +4867,14 @@ void App::handle_pointer(const PointerEvent &event) {
         if (text_context_menu_target_ !=
             TextContextMenuTarget::none) {
             if (event.type == PointerEventType::press) {
+                text_context_menu_focus_ = -1;
+            }
+            if (event.type == PointerEventType::move) {
+                // 菜单打开期间鼠标移动只刷新菜单内悬停高亮，不穿透给底层选区/按钮。
+                request_frame();
+                return;
+            }
+            if (event.type == PointerEventType::press) {
                 if (event.button == PointerButton::left &&
                     contains(text_context_menu_rect(), event.x,
                              event.y)) {
@@ -5681,18 +5689,74 @@ void App::handle_key(const KeyEvent &event) {
             }
         }
         if (text_context_menu_target_ !=
-                TextContextMenuTarget::none &&
-            event.keysym == XKB_KEY_Escape) {
+                TextContextMenuTarget::none) {
+            const std::uint32_t nav_mods =
+                key_mod_ctrl | key_mod_alt | key_mod_super;
+            const bool plain_key = (event.mods & nav_mods) == 0;
+            if (event.keysym == XKB_KEY_Escape) {
+                text_context_menu_target_ =
+                    TextContextMenuTarget::none;
+                text_context_menu_focus_ = -1;
+                request_frame();
+                return;
+            }
+            if (plain_key &&
+                (event.keysym == XKB_KEY_Up ||
+                 event.keysym == XKB_KEY_Down)) {
+                std::vector<int> avail;
+                const int mcount = text_context_menu_count();
+                for (int i = 0; i < mcount; ++i) {
+                    if (text_context_menu_enabled(i)) {
+                        avail.push_back(i);
+                    }
+                }
+                if (!avail.empty()) {
+                    int pos = -1;
+                    for (std::size_t k = 0; k < avail.size(); ++k) {
+                        if (avail[k] == text_context_menu_focus_) {
+                            pos = static_cast<int>(k);
+                            break;
+                        }
+                    }
+                    if (event.keysym == XKB_KEY_Down) {
+                        pos = (pos < 0) ? 0 :
+                              (pos + 1) % static_cast<int>(avail.size());
+                    } else {
+                        pos = (pos < 0)
+                                  ? static_cast<int>(avail.size()) - 1
+                                  : (pos + static_cast<int>(avail.size()) - 1) %
+                                        static_cast<int>(avail.size());
+                    }
+                    text_context_menu_focus_ = avail[static_cast<std::size_t>(pos)];
+                }
+                request_frame();
+                return;
+            }
+            if (plain_key &&
+                (event.keysym == XKB_KEY_Return ||
+                 event.keysym == XKB_KEY_KP_Enter ||
+                 event.keysym == XKB_KEY_space)) {
+                const int focus_idx = text_context_menu_focus_;
+                const bool valid_focus =
+                    focus_idx >= 0 &&
+                    focus_idx < text_context_menu_count() &&
+                    text_context_menu_enabled(focus_idx);
+                text_context_menu_target_ =
+                    TextContextMenuTarget::none;
+                text_context_menu_focus_ = -1;
+                if (valid_focus) {
+                    text_context_menu_action(focus_idx);
+                }
+                // 无论是否执行菜单项都拦截本次回车/空格，绝不穿透触发 Composer 发送。
+                request_frame();
+                return;
+            }
+            // 其它任意按键：关闭菜单并消费按键，绝不穿透到被遮挡的输入框做编辑/发送。
             text_context_menu_target_ =
                 TextContextMenuTarget::none;
+            text_context_menu_focus_ = -1;
             request_frame();
             return;
-        }
-        if (text_context_menu_target_ !=
-            TextContextMenuTarget::none) {
-            text_context_menu_target_ =
-                TextContextMenuTarget::none;
-            request_frame();
         }
         if (account_panel_open_) {
             return;
@@ -6877,9 +6941,8 @@ void App::draw(Canvas &base, const Theme &theme) {
         if (goal_) {
             const jing::Goal &goal = *goal_;
             const Rect strip = goal_strip_rect();
-            (void)canvas.fill(strip, 12.0f, ThemeColor::elevated);
-            (void)canvas.stroke(strip, 12.0f, 1.0f,
-                                ThemeColor::border);
+            (void)canvas.fill(strip, 10.0f, ThemeColor::elevated);
+            (void)canvas.stroke(strip, 10.0f, 1.0f, ThemeColor::line);
             std::string status_text;
             if (goal.status == "active") {
                 status_text = "进行中";
@@ -6892,35 +6955,61 @@ void App::draw(Canvas &base, const Theme &theme) {
             } else {
                 status_text = goal.status;
             }
-            const ThemeColor goal_color =
-                goal.status == "blocked"
-                    ? ThemeColor::danger
-                    : (goal.status == "active"
-                           ? ThemeColor::accent
-                           : ThemeColor::text_dim);
-            (void)canvas.draw_text(
-                strip.x + 12.0f, strip.y + 20.0f,
-                "目标 · " + status_text + " · 第 " +
-                    std::to_string(goal.round) + "/" +
-                    std::to_string(goal.max_rounds) + " 轮",
-                TextRole::label, goal_color);
-            (void)canvas.draw_text(
-                strip.x + 12.0f, strip.y + 40.0f,
-                ellipsize_utf8(goal.objective, 40),
-                TextRole::body, ThemeColor::text_dim);
-            if (goal.status != "completed") {
+            const bool is_active = (goal.status == "active");
+            const bool is_blocked = (goal.status == "blocked");
+            // 标题行（左侧小状态点 + 「目标」正文色 label + 状态 Badge + 弱色轮次 caption）
+            const ThemeColor dot_color =
+                is_blocked ? ThemeColor::danger
+                           : (is_active ? ThemeColor::accent : ThemeColor::text_dim);
+            (void)canvas.fill(Rect{strip.x + 14.0f, strip.y + 18.5f, 7.0f, 7.0f},
+                              3.5f, dot_color);
+            const float title_baseline = strip.y + 26.0f;
+            (void)canvas.draw_text(strip.x + 28.0f, title_baseline, "目标",
+                                   TextRole::label, ThemeColor::text);
+            float cursor_x = strip.x + 28.0f;
+            if (const auto tw_goal = canvas.measure_text("目标", TextRole::label, ThemeColor::text)) {
+                cursor_x += *tw_goal + 8.0f;
+            } else {
+                cursor_x += 34.0f;
+            }
+            libliui::ui::BadgeDesc gbd;
+            gbd.label = status_text;
+            gbd.tone = is_blocked ? libliui::ui::BadgeTone::danger
+                       : (is_active ? libliui::ui::BadgeTone::accent
+                                    : libliui::ui::BadgeTone::neutral);
+            if (const auto bsz = libliui::ui::measure_badge(canvas, gbd)) {
+                const float by = (title_baseline - 4.0f) - bsz->height * 0.5f;
+                (void)libliui::ui::draw_badge(
+                    canvas, Rect{cursor_x, by, bsz->width, bsz->height}, gbd);
+                cursor_x += bsz->width + 10.0f;
+            }
+            const std::string round_text =
+                "第 " + std::to_string(goal.round) + "/" +
+                std::to_string(goal.max_rounds) + " 轮";
+            (void)canvas.draw_text(cursor_x, title_baseline, round_text,
+                                   TextRole::caption, ThemeColor::text_dim);
+            // 副标题：按可用像素宽截断的 caption 目标描述（避让右侧按钮，不再硬切 40 码点）
+            const bool show_toggle = (goal.status != "completed");
+            const float right_buttons_left =
+                show_toggle ? goal_toggle_rect().x : goal_clear_rect().x;
+            const float desc_max_w = std::max(
+                40.0f, right_buttons_left - 14.0f - (strip.x + 28.0f));
+            const std::string desc_shown = fit_text_to_width(
+                canvas, goal.objective, desc_max_w, TextRole::caption);
+            (void)canvas.draw_text(strip.x + 28.0f, strip.y + 45.0f, desc_shown,
+                                   TextRole::caption, ThemeColor::text_dim);
+            if (show_toggle) {
                 libliui::ui::ButtonDesc toggle;
-                toggle.label =
-                    goal.status == "active" ? "暂停" : "继续";
+                toggle.label = goal.status == "active" ? "暂停" : "继续";
                 toggle.kind = libliui::ui::ButtonKind::secondary;
-                toggle.height = 26.0f;
+                toggle.height = goal_toggle_rect().height;
                 (void)draw_tracked_button(
                     canvas, goal_toggle_rect(), toggle);
             }
             libliui::ui::ButtonDesc clear;
             clear.label = "清除";
-            clear.kind = libliui::ui::ButtonKind::secondary;
-            clear.height = 26.0f;
+            clear.kind = libliui::ui::ButtonKind::ghost;
+            clear.height = goal_clear_rect().height;
             (void)draw_tracked_button(
                 canvas, goal_clear_rect(), clear);
         }
