@@ -283,7 +283,7 @@ def main() -> int:
         )
         watch = json.loads(watch_text)
         watch_id = watch.get("watch_id", "")
-        if not watch_id or watch.get("polling") is not True:
+        if not watch_id or watch.get("polling") is not False:
             raise RuntimeError(f"remote watch is not polling: {watch_text}")
         nested = os.path.join(workspace, "nested")
         os.makedirs(nested, exist_ok=True)

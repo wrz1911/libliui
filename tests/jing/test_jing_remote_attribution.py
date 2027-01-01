@@ -15,6 +15,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+from pathlib import Path
 import tempfile
 import threading
 import time
@@ -124,13 +125,10 @@ def main() -> int:
     )
     process = None
     try:
-        hello_sock = connect_unix(daemon_socket, time.monotonic() + 8)
-        try:
-            hello = unix_request(
-                hello_sock, {"op": "hello", "protocol": "libliui-unix/0.1"}
-            )["result"]
-        finally:
-            hello_sock.close()
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unixd"))
+        from wire02 import WireClient
+        with WireClient(daemon_socket, timeout=5.0) as hclient:
+            hello = hclient.hello_result
         if not hello.get("host_id") or not hello.get("boot_id"):
             print(f"unixd hello has no host identity: {hello}",
                   file=sys.stderr)

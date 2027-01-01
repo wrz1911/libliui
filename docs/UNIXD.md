@@ -39,100 +39,82 @@ unit 文件见
 单元不绑定 `graphical-session.target`（`WantedBy=default.target`）：没有
 桌面会话（未登录图形、注销桌面后）也能运行，不会被图形会话结束带走。
 
-## 协议
+## 协议（libliui-unix/0.2 二进制多路复用帧）
 
-每个连接是双向的、逐行 JSON（NDJSON）：
+自 R8 起协议为 `libliui-unix/0.2`，**不再使用 NDJSON、不再使用 base64 传二进制**，也不保留
+`libliui-unix/0.1` 双协议栈或旧帧 shim。每帧由 **32 字节定长小端头** + JSON 控制体 + 裸二进制
+payload 组成：
 
-```json
-{"op":"hello","protocol":"libliui-unix/0.1"}
-{"op":"environment"}
-{"op":"shell.run","command":"printf hello","timeout_ms":30000}
-{"op":"shell.run.stream","command":"printf hello","timeout_ms":30000}
-{"op":"shell.start","command":"cat","timeout_ms":30000,"stdin":true}
-{"op":"shell.poll","job_id":"session-0123456789abcdef0123456789abcdef","wait_ms":250}
-{"op":"shell.input","job_id":"session-0123456789abcdef0123456789abcdef","data_base64":"aGkK","eof":true}
-{"op":"shell.signal","job_id":"session-0123456789abcdef0123456789abcdef","signal":"TERM"}
-{"op":"shell.stop","job_id":"session-0123456789abcdef0123456789abcdef"}
-{"op":"file.open","path":"/home/user/project.txt","flags":15}
-{"op":"file.read","handle":1,"offset":0,"capacity":65536}
-{"op":"file.write","handle":1,"offset":0,"data_base64":"aGk="}
-{"op":"file.truncate","handle":1,"length":3}
-{"op":"file.stat","handle":1}
-{"op":"file.sync","handle":1,"data_only":true}
-{"op":"file.close","handle":1}
-{"op":"file.canonical","path":"/home/user/../user/project.txt"}
-{"op":"file.rename","from":"/home/user/project.txt.jing-tmp-1-0","to":"/home/user/project.txt","mode":420}
-{"op":"file.remove","path":"/home/user/project.txt.jing-tmp-1-0"}
-{"op":"file.lock","path":"/home/user/project.txt"}
-{"op":"file.unlock","handle":3}
-{"op":"directory.open","path":"/home/user"}
-{"op":"directory.next","handle":2}
-{"op":"directory.close","handle":2}
-```
+| 偏移 | 字段 | 类型 | 说明 |
+|---|---|---|---|
+| 0 | magic | u32 | `0x324E554A`（小端内存字节 `"JUN2"`） |
+| 4 | version | u16 | `2` |
+| 6 | type | u16 | `1`=request，`2`=response，`3`=event，`4`=cancel |
+| 8 | flags | u32 | 保留（当前 0） |
+| 12 | req_id | u64 | 非 0 请求关联键；response/event/cancel 回带同一 `req_id` |
+| 20 | json_len | u32 | 紧随其后的 JSON 控制体字节数（上限 16 MiB） |
+| 24 | body_len | u64 | JSON 之后的裸 payload 字节数（上限 16 MiB） |
 
-响应始终为一行 JSON。成功时：
+- 首帧强制必须是 `type=1`（request）且 `op="hello"`，`protocol` 必须严格等于
+  `"libliui-unix/0.2"`，`capabilities` 必须包含客户端必需能力位 `mux`、`raw_payload`、`resume`；
+  服务端回包 `result.protocol` 与 `result.capabilities`（含 `mux`/`raw_payload`/`resume` 及全部
+  支持的 op 名）也经客户端强校验。版本或能力不符：回明确错误帧后**关闭连接**。
+- 若首字节是 `{`（旧 0.1 NDJSON 客户端）：服务端回一行明确的
+  `{"ok":false,"error":"unsupported protocol: libliui-unix/0.1 is retired, ...","code":2}` 文本后
+  立即关闭连接，绝不解析执行 0.1 业务。
+- 认证：`SO_PEERCRED` 要求对端 uid 与服务端相同；若服务端配置了 `LIBLIUI_UNIXD_TOKEN` /
+  `LIBLIUI_UNIXD_TOKENS`，`hello` 需携带有效 `token`（常数时间比较），token 错误或未认证调用
+  返回 `token authorization required` 错误但保持连接，允许同连接重发 `hello` 携带正确 token。
+- 二进制一律走 `body` 裸字节（零 33% base64 膨胀）：
+  - `file.read`：请求 `{op:"file.read",handle,offset,capacity}` → 响应 JSON `{length,eof}` + 裸 body 数据；
+  - `file.write`：请求 JSON `{op:"file.write",handle,offset}` + **裸 body 文件字节** → 响应 `{written}`；
+  - `shell.run` / 流式 `shell.run.stream` 最终 response：JSON `{exit_code,term_signal,timed_out,truncated,stdout_length,stderr_length}` + 裸 body（前 `stdout_length` 字节为 stdout，余下为 stderr）；
+  - `shell.run.stream` 的 `type=3` 中间事件帧：`req_id` 关联本次请求，JSON `{event:"shell.output",stream:"stdout"|"stderr"}` + **裸 body 输出字节**；多路复用下不同 `req_id` 的事件帧不会混淆；
+  - `shell.input`：请求 JSON `{op:"shell.input",job_id,resume_token,eof}` + **裸 body stdin 字节** → `{written}`；
+  - `shell.poll`：响应 JSON 含 `events`（每项 `{event,stream,seq,offset,length}`）、`next_offset`、`finished`、`pid` 等，所有本次事件字节依次拼接在裸 body，每项用 `offset`/`length` 切片；若 finished 且正常，最终汇总 stdout/stderr 拼在 body 尾部并由内层 `result.stdout_offset`/`stdout_length`/`stderr_offset`/`stderr_length` 定位。
+- 多路复用与背压：
+  - 同一连接允许最多 128 个 `req_id` 并发 in-flight，响应/事件按 `req_id` 乱序返回零错位；
+  - 客户端超时只向服务端发送 `type=4`（CANCEL，`req_id`）并丢弃该 `req_id` 迟到响应，**连接保持健康继续复用**；`CANCEL` 帧同理取消单个请求；坏 JSON 只回该 `req_id` 错误不断连；只有 magic/version/帧方向错误、长度超上限才判定错帧 poisoned 断开整条连接（客户端自动重连）。
+  - 读帧按 32B 定长头与精确长度一次读满，O(n) 无缓冲 `find`/`erase` 重扫，空闲等待不做 100ms 空醒。
 
-```json
-{"ok":true,"result":{"exit_code":0,"term_signal":0,"timed_out":false,"truncated":false,"stdout_base64":"...","stderr_base64":"..."}}
-```
+`hello` 除 `protocol` 与 `capabilities` 外返回 `uid`/`pid` 及主机身份 `host_id`、
+`host_id_source`、`hostname`、`boot_id`（进程内缓存只读一次，供账本执行主机归因；归因不是认证）。
+轻量查询可发 `host.info` 返回同样的主机身份字段（无需在已握手连接上重复发 0.1 hello）。
 
-失败时：
+持久会话 `shell.start` 返回 `{job_id, resume_token}`：
 
-```json
-{"ok":false,"error":"...","code":5}
-```
+- `shell.poll` 必须带 `job_id` + `resume_token`（严格属主校验，常数时间比较；错误或缺失 token
+  返回 `shell session owner mismatch` 拒绝且不弹出任何输出）以及 `offset`（首次传 1）。
+  服务端做**非破坏游标读取**：只有客户端下次请求把 `offset` 推进到上次返回的 `next_offset`，
+  服务端才释放游标之前的缓冲（ack-and-release），因此断线重试同一 `offset` 幂等不丢不重；
+  finished 后的最终结果在 TTL 内仍可查询，不会在首次取空时立即销毁；
+- `shell.input` / `shell.signal` / `shell.stop` / `shell.resize`（新增，参数 `rows`/`cols`）同样必须携带
+  匹配的 `resume_token`，可从任意连接凭 token 发送而不互偷其它客户端的数据。
 
-`hello` 返回 `protocol`、服务进程 `uid`/`pid`、当前能力，以及主机身份字段
-`host_id`（`/etc/machine-id`，缺失时 `/var/lib/dbus/machine-id`，再退回
-hostname）、`host_id_source`（`machine-id` / `hostname` / `unknown`）、
-`hostname` 与 `boot_id`（去连字符小写）；能力列表含 `host.identity`。
-这些字段是执行主机归因线索，不是认证机制（认证仍是 `SO_PEERCRED` /
-sshd / PAM）。`environment` 返回
-模型提示词用的环境文本；`shell.run` 直接调用 `libliui_unix_shell_run`，
-`stdout`/`stderr` 用 base64 传回，避免 shell 输出中的任意字节破坏 JSON。
-`timeout_ms` 为 0 时使用库默认值。
+会话与 socket 解耦（断连 grace 保活）：拥有 session 的连接断开时**不会立即杀任务**，而是把
+session 标记为孤儿进入 grace（默认 **60000ms**，`LIBLIUI_UNIXD_SESSION_GRACE_MS` 可配）；期间远端
+进程持续运行，输出写入服务端三级缓冲。客户端在 grace 内重新连接并凭 `job_id` + `resume_token` +
+`offset` 发起 `shell.poll` 即重新 attach 并恢复游标续拉。超过 grace 仍无任何活跃连接 attach 时，
+服务端才把 `stop` 置位终止并回收该孤儿 session。
 
-`shell.run.stream` 调用 `libliui_unix_shell_run_stream`：先返回若干事件行，
-最后返回与 `shell.run` 相同的最终结果。事件行不是请求响应，读取方必须继续
-读到最终 `ok` 行：
+输出三级无损缓冲（绝不因队列满杀任务）：
 
-```json
-{"event":"shell.output","stream":"stdout","data_base64":"..."}
-{"ok":true,"result":{"exit_code":0,"term_signal":0,"timed_out":false,"truncated":false,"stdout_base64":"...","stderr_base64":"..."}}
-```
+1. **L1 内存环**（默认上限 4 MiB，`LIBLIUI_UNIXD_SESSION_MEM_BUFFER_BYTES` 可配）；
+2. **L2 磁盘分段溢写**（内存环超水位把最老 chunk 溢写到 `$XDG_RUNTIME_DIR/libliui-session-spill/` 下
+   按 1 MiB 滚动的分段文件，总溢写限额默认 128 MiB，`LIBLIUI_UNIXD_SESSION_SPILL_MAX_BYTES`；
+   客户端确认游标推进后已消费分段立即 `unlink` 释放磁盘）；
+3. **L3 停读子进程 fd 内核背压**（当溢写达限额或磁盘溢写失败时置 `read_paused`，shell 执行引擎的
+   `read_gate` 暂停 `read` 子进程 stdout/stderr 管道，内核管道写满后自然阻塞子进程 `write`，
+   **一字节不丢、不杀任务**；恢复消费降低水位后自动恢复读取；10 秒完全无消费兜底触发取消防永久悬挂）。
 
-事件块边界由底层 `read` 决定，可能拆分 UTF-8 或一行文本；客户端必须按字节
-累积。`shell.run` 保持非流式兼容，`hello` 的 `capabilities` 同时列出两者。
-
-`shell.start` 返回持久作业 id，后续操作不再阻塞整条连接：
-
-- `shell.poll` 等待/收集 `shell.output` 事件，返回 `events`、`finished`、
-  `pid`，结束后附最终结果；
-- `shell.input` 向 stdin 管道写入 base64 数据，`eof` 关闭 stdin；
-- `shell.signal` 向进程组发送信号；
-- `shell.stop` 请求取消。
-
-这条会话通道支持普通管道 stdin/信号，也支持 `tty: true` 的 POSIX PTY
-（合并 stdout/stderr、Ctrl-D、窗口大小）；景的远端 `shell_tty` 已接到该
-模式。
-
-会话输出有内存上限：`shell.output` 事件队列最多保留 256 个事件（每个底层
-read chunk 一个事件）。客户端长期不轮询导致队列满时，服务端设置
-`session output queue exceeded` 错误并终止命令，而不是无限增长内存。PTY 的
-最终 stdout 捕获另有 4 MiB 上限，超出时结果 `truncated: true`；普通管道
-路径复用 `libliui_unix` 的 4 MiB 捕获上限。
-
-session 属于发起 `shell.start` 的那条 UDS 连接：该连接断开时，服务端停止
-并移除该连接创建的 session，避免留下无人能 poll 的孤儿进程。连接存活期间，
-其他连接仍可按 `job_id` 使用 `shell.poll`/`shell.input`/`shell.signal`/
-`shell.stop`；景用独立控制连接输入和发送信号依赖这一点。
+PTY 的最终 stdout 汇总捕获保留 4 MiB 上限（超出 `truncated: true`），但事件流仍推送完整输出字节。
 
 unixd 收到 `SIGTERM`/`SIGINT` 退出时关闭 listener，停止所有 session 并等待
 会话线程结束（最多 3 秒），然后 `shutdown` 全部活动客户端 socket 并显式
 join 客户端线程；因此服务重启或 systemd 停止不会把运行中的 shell 命令组
 留成孤儿，也不会在仍有连接线程时直接退出。
 
-已结束但无人 `shell.poll` 的 session 默认保留 5 分钟；超过后主循环清理该
+已结束的 session 在 TTL 内保留最终结果供断连续传重查（不再首次 poll 取空即删），默认保留 5 分钟；超过后主循环清理该
 session，之后对旧 `job_id` 的 poll 返回 `unknown shell session`。可用环境
 变量 `LIBLIUI_UNIXD_SESSION_TTL_MS` 覆盖（毫秒；0 禁用过期），运行中的
 session 不受此 TTL 影响。
@@ -160,14 +142,16 @@ libliui_unix_client_set_timeout_ms(client, 15000);  /* 0 = 无超时 */
 libliui_unix_client_reconnect(client);              /* 重新连接 + hello */
 ```
 
-超时作用于 `request_json`/`environment`/文件目录句柄/`shell_run*` 的请求
-发送与响应读取等待；发送大请求遇到服务端不读时用 `poll(POLLOUT)` 与
-`send(MSG_DONTWAIT)` 守住同一个 deadline（超时返回
-`LIBLIUI_RESULT_PLATFORM` 且 `errno == ETIMEDOUT`）；流式命令仍由服务端的
-`timeout_ms` 约束。`reconnect` 关闭旧连接并按客户端记录的 socket 路径重连、
-重做 `hello`；旧连接上的文件/目录句柄与 shell session 随连接断开失效。
+客户端 `libliui_unix_client` 支持**多线程并发调用**（内部多路复用 reader 线程按 `req_id` 分发响应）。
+`timeout_ms` 默认 15000ms（`set_timeout_ms(0)` 显式禁用超时）。超时作用于 `request_json`/
+`request_binary`/`environment`/文件目录句柄/`shell_run*` 的请求发送与响应读取等待；发送大请求遇到
+服务端不读时用 `poll(POLLOUT)` 与 `send(MSG_DONTWAIT)` 守住同一个 deadline。单请求超时只发 `CANCEL`
+帧取消对应 `req_id` 并丢弃迟到响应（返回 `LIBLIUI_RESULT_PLATFORM` 且 `errno == ETIMEDOUT`），
+**不毒化连接**，后续请求在同一连接上继续正常工作；错帧或断连标 poisoned 后下一次请求前自动重连。
+`reconnect` 显式关闭旧连接重连并重做 0.2 `hello`；旧连接上的文件/目录句柄失效（句柄编码连接标签不会
+撞号），远端 shell session 在服务端 grace 内继续存活，可凭 `resume_token`+`offset` 续拉。
 
-服务端响应发送也受总超时约束：`send_line` 使用单一 deadline，以
+服务端响应发送也受总超时约束：帧发送使用单一 deadline，以
 `poll(POLLOUT)`（100ms 切片，期间检查 `shutting_down`）配合
 `send(MSG_DONTWAIT)` 分块写；客户端停止读取或写满缓冲区时在超时后关闭该
 连接，而不是让连接线程无限阻塞。默认 5000ms，可用
@@ -183,9 +167,9 @@ NO_SYMLINKS 在 Linux 上用 `openat2(RESOLVE_NO_SYMLINKS)` 拒绝路径中的�
 符号链接；PRIVATE 让新建文件使用 0600，而不是 0666 & ~umask。请求带可选
 `root`（绝对目录）时，`path` 按 `openat2(RESOLVE_BENEATH)` 相对该目录解析，
 不能用 `..` 或符号链接逃出根目录；`file.open` 响应仍只返回句柄。
-成功返回连接内唯一的 `handle`。`file.read`
-按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
-数据并返回 `written`。单次读写的载荷上限为 8 MiB，超过上限返回
+成功返回连接内唯一的 `handle`（高 24 位编码连接标签，跨连接句柄绝不会撞号误用）。`file.read`
+按 `offset`、`capacity` 读取，裸 payload 返回文件字节、JSON 返回 `length` 和 `eof`；`file.write` 接收
+裸 payload 字节并返回 `written`（协议路径完全不经 base64）。单次读写的载荷上限为 8 MiB，超过上限返回
 `INVALID_ARGUMENT`。`file.stat` 返回 kind/mode/uid/gid/size/mtime_ms，并追加
 inode/device/ctime_ms/mtime_ns 供编辑并发检查；旧 `libliui_unix_file_stat`
 调用方按 `struct_size` 只读取原有字段。
@@ -197,17 +181,21 @@ inode/device/ctime_ms/mtime_ns 供编辑并发检查；旧 `libliui_unix_file_st
 `file.stage` 接收 `root`、`path`：服务端在目标父目录内用
 随机名创建 `O_EXCL|O_NOFOLLOW|NO_SYMLINKS` 的临时文件并返回连接内句柄；
 客户端通过普通 `file.write`/`file.sync` 写入后调用 `file.commit`。`commit`
-先（可选）校验 `expected_inode`/`expected_device`/`expected_size`/
-`expected_ctime_ms`/`expected_mtime_ns`/`expected_hash`，再 `fchmod`、目录 `fsync` 和
+先（可选）校验 `expected_inode`/`expected_device`/`expected_size`/`expected_ctime_ms`/`expected_mtime_ns`（五项元数据全中即确认版本未变，不再白读最多 64 MiB 全文算 hash，支持任意大小文件；元数据不符立即拒绝），再 `fchmod`、文件 `fsync` 和
 `renameat` 提交；失败或 `file.close` 会清理临时文件。客户端不再提供临时
 文件名，这是景远端 `fs_edit` 的协议级原子替换路径。
-`file.lock` 对 canonical 路径的哈希锁文件加 `flock(LOCK_EX)` 并返回连接内
+`file.lock` 对 canonical 路径的哈希锁文件加非阻塞 `flock(LOCK_EX|LOCK_NB)` 带超时（默认 5000ms）并支持同连接可重入计数，返回连接内
 `handle`，`file.unlock` 释放；锁目录与本地 `FileProvider::lock_path` 相同
 （`$XDG_RUNTIME_DIR/libliui-jing-locks`，无则
 `/tmp/libliui-jing-locks-<uid>`，0700 且校验属主），用于 `fs_edit` 的跨进程
 串行化；每连接最多 64 个锁（`too many open file locks`），连接关闭时释放。
-目录使用 `directory.open`/`directory.next`/`directory.close`，`next` 返回
-base64 名称和 kind，`done: true` 表示结束。文件与目录句柄都按连接隔离；
+目录使用 `directory.open`/`directory.next`/`directory.close`，`next` 把名称裸字节放在响应
+payload、JSON 返回 `kind` 与 `done`（`done: true` 表示结束）。批量接口：
+`fs.stat_path` 支持一次传 `paths`（1–256 个路径）直接 `stat`/`lstat` 返回各项 `stat`（无需 open+stat+close）；
+`fs.list_batch` 传 `path` 与 `limit` 单次 RPC 批量返回整个目录 `entries`（名称字节在裸 payload 中按 `offset`/`length`
+切分，`truncated` 标记超限）。原生 watch 接口：`fs.watch`（`path`、`recursive`，非阻塞 inotify 单次订阅）、
+`fs.watch_poll`（`watch_id`、`wait_ms`、`max_events`，去抖合并事件，溢出返回 `overflow:true, resync:true`
+并自动重建订阅，剩余未返回事件保存在服务端 backlog 供下轮继续拉取不丢弃）、`fs.watch_close`。文件与目录句柄都按连接隔离；
 连接关闭时服务端释放该连接的全部句柄。文件/目录操作的系统错误响应还会
 携带数值 `errno`，客户端用它设置 `errno`。`file.canonical` 不接受句柄，
 按服务端进程 cwd 解析相对路径并做 `weakly_canonical`，返回绝对 `path`；
@@ -300,8 +288,8 @@ libliui_unix_client_directory_close(client, handle);
 
 景在未指定 `--unix-socket` 时使用本地 `fs_*` 句柄；指定后 `fs_*` 改用
 上述远端 provider，远端文件工作区根取 unixd 进程 cwd（环境文本的
-`cwd:`）。远端 `fs_watch` 使用同一 Provider 的持久化快照轮询，返回
-`polling=true`，不冒充内核 inotify；`process_*` 通过 unixd 的
+`cwd:`）。远端 `fs_watch` 使用 unixd 原生非阻塞 inotify `fs.watch`（单次订阅 + `fs.watch_poll` 长轮询），返回
+`polling=false`；千文件目录建订阅加读取变更只需数次 RPC，不再每次全树 open/stat/list 上万次 RPC；`process_*` 通过 unixd 的
 `process.list`/`process.inspect`/`process.tree` 读取执行主机 `/proc`；
 `journal.query` 复用同一 sd-journal 查询器并返回 host_id/hostname/boot_id，
 远端 `operation_context` 也沿该通道查询执行主机。服务不可用或 provider 未实现时仍 fail-closed，不回退到本机进程。本机工作区
@@ -319,10 +307,19 @@ libliui_unix_client_request_json(client, request_json, request_length,
                                  &result_json, &result_length);
 ```
 
-发送和接收 JSON result；C++ ServiceClient 对应 `request_json()`。它让
-`shell.start/poll/input/signal/stop` 等新操作无需继续扩展大量专用 C ABI。
-景的远端 `ShellRunner` 已使用这条 session 路径支持 stdin、信号和
-`tty: true` 的 PTY。
+发送和接收 JSON result（若响应带非空裸 body，会附 `payload_base64` 字段兜底供纯 JSON 调用方读取）；
+C++ ServiceClient 对应 `request_json()`。携带裸二进制请求/响应字节请使用新增 C ABI（SOVERSION 1）：
+
+```c
+libliui_unix_client_request_binary(client, request_json, request_length,
+                                   payload, payload_length,
+                                   &out_result, &out_length,
+                                   &out_payload, &out_payload_length);
+```
+
+它直接收发裸字节（零 base64），`out_result` 与 `out_payload` 均用 `libliui_unix_text_destroy` 释放。
+景的远端 `ShellRunner` 通过它收发 `shell.poll` 事件裸字节与 `shell.input` 裸 stdin，
+结合 `resume_token` 与 `offset` 实现断线重连续传。
 
 流式入口：
 
@@ -411,123 +408,42 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
 记录创建连接；session 对象由 `shared_ptr` 保活，map 删除后 worker/正在 poll
 的连接仍能安全访问。
 
-同步约定与异常处理（2026-12-20 复查并修复了几处旧行为）：
+同步约定与异常处理（R8 `libliui-unix/0.2` 更新）：
 
-- 会话事件队列上限 256 个 chunk；队列满时记录 `session output queue
-  exceeded`、置 `stop` 并终止命令，避免不轮询的客户端拖爆内存；
-- 同一 uid 的其它连接可以按 `job_id` 访问 session（设计允许：景的
-  `shell.input`/`shell.signal` 用独立的惰性重连控制连接，`shell.start`/
-  `shell.poll`/`shell.stop` 用主连接）；job_id 是随机 128-bit token
-  （`session-` + 32 位小写十六进制），不可从序号枚举；知道 id 的同 uid
-  进程仍可访问，没有额外的 ACL/认证；
-- 多个连接同时 `shell.poll` 同一个 session 时，事件从共享队列 `pop`，
-  每个事件只会被一个 poller 取走；首次看到 `finished` 且队列已空的 poll
-  负责从 map 删除 session，之后的 poll 返回 `unknown shell session`；
-  并发 poller 可能各拿到一次最终结果；
-- **发送失败不丢事件**：poll 先把事件从队列取出并构造响应，`send_line`
-  成功后才删除 session；发送失败时把取出的事件按原顺序放回队首并唤醒
-  等待者（旧实现先弹出、发送失败即丢）；
-- **过期 job 号不再拆连接**：`find_session` 失败（未知/已回收 session）
-  只返回错误响应并保持该连接上的其它 session/文件句柄；旧实现从
-  `handle_session_poll/input/signal/stop` 返回 false，会让 `serve_client`
-  结束循环并关闭整条连接；
-- **owner 断开**：`stop_sessions_owned_by(fd)` 停止并移除该连接创建的
-  session；其它连接对旧 `job_id` 的 poll 得到 `unknown shell session`
-  而不是阻塞；owner_fd 在 `close(fd)` 之前处理，所以 fd 号被新连接复用
-  时 map 里已无旧 session；
-- **已结束 session 的 input/signal** 返回 `INVALID_STATE`
-  （`shell session already finished`），不写已关闭 fd、不向可能已回收的
-  pid/pgid 发信号；
-- **shell.input 部分写**：stdin 管道/PTY master 非阻塞，遇 `EAGAIN` 时用
-  `poll(POLLOUT)` 等最多 5 秒继续写完整数据并报告实际 `written`，不再把
-  部分写入当成功（调用方一次请求不会重试，旧实现会静默截断输入）；
-- 锁顺序：`sessions_mutex` 与 `session->mutex` 不嵌套反向获取（`stop`/
-  `shutdown` 先在 `sessions_mutex` 下收集再释放后锁 session）；条件变量等待
-  都带谓词并释放锁；
-- 客户端线程生命周期：主循环定期 join 已结束连接；服务退出时先对活动客户端
-  fd 做 `shutdown`，再 join 全部连接线程。读循环每 100ms poll 检查
-  `shutting_down`；同步 `shell.run` 在服务退出或 peer 断开时通过
-  `continue_fn` 终止进程组；
-- 已知限制：每连接一个线程，默认并发连接上限 64、session 上限 256（分别
-  可用 `LIBLIUI_UNIXD_MAX_CLIENTS` / `LIBLIUI_UNIXD_MAX_SESSIONS` 调整）；
-  同 uid 若获得或泄露了随机 job_id 仍可控制对应 session，没有独立 ACL/
-  认证（跨用户隔离需要独立网关/session token，属于后续工作）。
+- 输出队列改为 L1 内存环 → L2 分段磁盘溢写 → L3 停读子进程 fd 内核背压三级缓冲，不再因队列满
+  杀任务；仅在客户端主动 `shell.stop`/取消、命令自身超时或孤儿 session 超 grace 时终止进程；
+- 所有 session 操作（`shell.poll`/`input`/`signal`/`stop`/`resize`）严格校验不可伪造的
+  `resume_token`（常数时间比较），其它连接仅凭知道 `job_id` 不能读取输出或控制任务；持正确
+  `resume_token` 的不同连接可按各自游标读取而不互偷输出；
+- 文件句柄、目录句柄、stage、watch 与文件锁按连接私有（`RemoteFileSet` 加互斥锁保护多 worker
+  并发），句柄编号编码连接标签，跨连接使用旧句柄一律报 `unknown handle`；
+- 会话状态（`ShellSession`）独立于连接存在，连接断开仅 detach `conn_id` 进入 grace；
+- 每连接一个 reader 线程解析定长帧，快请求由每连接 4 个 worker 线程处理，长阻塞请求（`shell.run`、
+  `shell.poll`、`file.lock`、`shell.input`、`journal.query`、`fs.watch_poll` 等）在独立工作线程执行并
+  响应 `CANCEL` 帧；socket 写统一由写锁保护整帧原子写出。
 
 ## 当前验收
 
-`unixd.protocol` 覆盖：
+`unixd.protocol`、`unixd.multiclient`、`unixd.r7_stability`、`unixd.r8_mux` 覆盖：
 
-- socket 创建与 0600 权限；
-- `hello`、`environment`、`shell.run`；
-- 文件 open/read/write/truncate/stat/sync/close 与目录 open/next/close；
-- `file.canonical` 的 cwd 相对解析与 `weakly_canonical`；
-- 文件/目录句柄按连接隔离，另一连接不能使用已打开的句柄；
-- `shell.run.stream` 的事件行与最终结果；
-- `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；
-- `shell.start` 的 PTY `timeout_ms: 0` 使用默认超时，而不是立即超时；
-- 普通与 PTY session 在客户端不轮询、输出量超过 256 个 chunk 时终止并返回
-  `session output queue exceeded`；
-- 以 `SIGCHLD` ignored 启动的 unixd 中，PTY `shell.start` 终止并返回
-  `shell wait failed`；
-- 发起 session 的连接断开后，该 session 的进程被停止且无法再被 poll；
-- SIGTERM 停止 unixd 时，运行中的 session 子进程必须随服务一起退出；
-- SIGTERM 期间仍有空闲客户端和同步 `shell.run sleep 60` 时，服务必须快速
-  退出并取消该命令的子进程，而不是等待 60 秒超时；
-- 已完成但不再被 poll 的 session 在 TTL 后被清理，运行中 session 仍可被
-  poll/input/signal；
-- `unixd.multiclient`：另一连接可向 owner 的 session 输入；已结束未回收
-  session 的 input/signal 返回 `already finished`；陈旧 job 号只返回错误
-  不关闭连接；owner 断开后 session 停止并移除、其它连接继续可用；
-- 流式客户端取消与静默命令的进程组终止；
-- shell 真实输出、退出码、超时与逐段 stdout/stderr；
-- `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；
-- shell 子进程的 `/proc/<pid>/fd` 不含继承的 socket；客户端本地 shell
-  子进程同样不留服务连接；
-- 在 live socket 上启动第二个 `libliui-unixd` 被拒绝，原服务继续可用；
-- `LIBLIUI_UNIXD_MAX_CLIENTS=2` 时第三个连接收到 `too many unixd clients`，
-  关闭一个已有连接后新连接可重新通过 `hello`；
-- `LIBLIUI_UNIXD_MAX_SESSIONS=2` 时第三次 `shell.start` 收到
-  `too many unixd sessions`，owner 连接断开后新连接可重新创建 session；
-- 连续两个 `shell.start` 返回的 job_id 都是 `session-` 加 32 位小写
-  十六进制随机 token，且互不相同，不再从 `session-N` 序号推断；
-- 假 unixd 只完成 hello 后不读后续请求时，客户端发送 2 MiB
-  `request_json`（200ms 超时）必须在 deadline 附近返回
-  `PLATFORM`/`ETIMEDOUT`，不能等服务端 1.5 秒后关闭连接；
-- 客户端发送大 `shell.run` 后停止读取时，服务端在
-  `LIBLIUI_UNIXD_SEND_TIMEOUT_MS=100` 下退出该连接线程，不留下无限阻塞的
-  send；同 uid 的其它连接仍可正常 `hello`；
-- 非法 JSON、缺少 `op`、字段错误；
-- 同一用户第二个连接；
-- 服务停止和 socket 清理。
-
-该测试不模拟跨 uid 拒绝，也不启动真实 sshd；SSH/PAM 路径是系统账号层面的
-部署约定，而不是本服务内的密码实现。
-
-`jing.agency_remote` 另行验证景从 `--unix-socket` 调用服务端、服务端再调用
-真实 shell 的完整路径，并检查右侧系统流节点；它仍使用本地 UDS 和假模型，
-不是对真实 SSH 登录的替代品。
-
-SSH/PAM 路径的真实传输验收（不改系统 sshd 配置）：
-
-```sh
-tests/integration/ssh_unixd.sh build
-```
-
-该脚本生成临时 host/client key，在当前用户下启动临时 sshd（`UsePAM yes`），
-通过 SSH streamlocal forwarding 连接 `libliui-unixd`，再运行
-`libliui_unix_client_test`。它验证的是 SSH 密钥登录下的 SSH/PAM 账号会话
-路径；没有修改系统账号或 `/etc/ssh`。
-
-SSH 密码/PAM 代码路径的自动验收（同样不修改宿主 sshd/PAM/账号）：
-
-```sh
-tests/integration/ssh_unixd_password.sh build
-```
-
-脚本在私有 user+mount namespace 中把当前用户映射为 namespace root，临时
-bind mount 一个使用 `pam_permit` 的 PAM 服务并启动 `sshd`（`UsePAM yes`、
-`PasswordAuthentication yes`、`PermitRootLogin yes`），再用 `sshpass` 通过
-密码认证建立 streamlocal forwarding，最后运行同一个
-`libliui_unix_client_test`。它验证 OpenSSH 密码认证 + PAM 会话 + 转发的
-代码路径和临时命名空间测试夹具，不验证真实系统账号密码、宿主 PAM 策略或
-密码变更流程；bind mount 只存在于子命名空间。
+- socket 创建 0600 权限、`SO_PEERCRED` 与 `hello` 版本/能力位强校验（含 0.1 NDJSON、错误 protocol、
+  缺 capabilities、客户端连旧 0.1 服务端双向明确拒绝测试）；
+- `environment`、`host.info`、`shell.run`、`shell.run.stream`（EVENT 帧 + 裸 payload）；
+- 文件 `open/read/write/truncate/stat/sync/close/canonical/rename/remove/stage/commit`（裸 payload 读写，
+  commit 元数据全中快速路径与真实并发修改冲突拒绝）、`file.lock`/`unlock`（可重入、超时、断连释放）；
+  文件/目录句柄按连接隔离；
+- `shell.start`/`poll`/`input`/`signal`/`stop`/`resize` 的 `resume_token` 属主隔离（无 token/错 token 拒绝）、
+  `shell.poll` 按 `offset` 非破坏游标读取与 ack 释放、finished 结果 TTL 内保留；
+- 三级缓冲背压不杀任务不丢字节（`unixd.r8_mux` 专项测 L1 32KB / L2 128KB 限额下 0.5s 零消费积压后
+  2 MiB 输出逐字节完整收齐）；
+- 断连 grace 保活与断线续传（协议层断连 5s 后续传字节精确相等；`unixd.multiclient` 超 grace 孤儿回收；
+  `jing.remote_resume` 经 UDS 代理子进程 SIGKILL 断开约 3 秒后重启，景自动重连且 30 个输出块各恰好一次）；
+- 单连接 32 并发乱序请求零错位、CANCEL 与客户端超时不毒化连接（迟到响应丢弃后同连接继续服务）；
+- 原生 inotify `fs.watch`（`unixd.r8_mux` 千文件 watch 总 RPC ≤8 次实测仅 3 次，create/modify/delete 齐全）、
+  `fs.stat_path` / `fs.list_batch`；
+- 二进制传输无 33% base64 膨胀（4 MiB 随机字节实测写/读传输比均 1.00002）；
+- `SIGCHLD` ignored、服务 `SIGTERM` 退出清理所有 session 与子进程、同步 `shell.run` 取消、fd 耗尽
+  EMFILE 注入存活恢复（`unixd.r7_stability`）、慢 `shell.input` 不阻塞其它请求、FIFO `O_NONBLOCK` 拒绝、
+  systemd user unit `Delegate=yes` 沙箱实测等；
+- `unix.abi_symbols`、`unix.abi_headers`、`core.abi_inventory`、`core.llm_api_index` 校验 `libliui_unix`
+  0.2 C ABI（SOVERSION 1，新增 `libliui_unix_client_request_binary`）一致性。

@@ -1094,7 +1094,7 @@ if(LIBLIUI_BUILD_UNIX)
         EXPORT_NAME unix
         OUTPUT_NAME libliui_unix
         VERSION ${PROJECT_VERSION}
-        SOVERSION ${PROJECT_VERSION_MAJOR})
+        SOVERSION 1)
     target_compile_features(libliui_unix PUBLIC cxx_std_26)
     target_compile_definitions(libliui_unix PRIVATE
         LIBLIUI_UNIX_BUILD=1
@@ -2577,7 +2577,8 @@ if(LIBLIUI_BUILD_UNIXD)
         src/unix/process.cpp
         examples/jing/journal_query.cpp)
     target_include_directories(libliui_unixd PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/unix)
     target_link_libraries(libliui_unixd PRIVATE
         libliui_unix nlohmann_json::nlohmann_json Threads::Threads
         PkgConfig::SYSTEMD)

@@ -3,6 +3,8 @@
 // JavaScript runtime.
 
 #include "libliui/unix/unix.h"
+#include "shell_internal.hpp"
+#include <dirent.h>
 #include <sys/prctl.h>
 #include <unordered_map>
 #include <mutex>
@@ -38,6 +40,8 @@
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <thread>
+#include <sstream>
 #include <unistd.h>
 
 #include <nlohmann/json.hpp>
@@ -56,6 +60,197 @@ namespace {
 
 constexpr std::uint32_t default_timeout_ms = 30000;
 constexpr std::size_t max_stream_bytes = 4u * 1024u * 1024u;
+
+// UX-09 / UX-11：cgroup 迁移只沿 /proc/<pid>/task/<tid>/children BFS 遍历本任务后代，
+// 不再每次 attach 全扫 /proc 所有系统进程。
+void collect_descendants_bfs(pid_t root_pid, std::vector<pid_t> &out) {
+    std::vector<pid_t> frontier{root_pid};
+    for (int depth = 0; depth < 16 && !frontier.empty(); ++depth) {
+        std::vector<pid_t> next;
+        for (const pid_t pid : frontier) {
+            if (out.size() >= 512) return;
+            const std::string task_dir =
+                "/proc/" + std::to_string(pid) + "/task";
+            DIR *dir = ::opendir(task_dir.c_str());
+            if (dir == nullptr) continue;
+            while (struct dirent *ent = ::readdir(dir)) {
+                const char *tn = ent->d_name;
+                if (tn[0] < '0' || tn[0] > '9') continue;
+                const std::string cpath =
+                    task_dir + "/" + tn + "/children";
+                int fd = ::open(cpath.c_str(), O_RDONLY | O_CLOEXEC);
+                if (fd < 0) continue;
+                char buf[8192];
+                const ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+                ::close(fd);
+                if (n <= 0) continue;
+                buf[n] = '\0';
+                const char *cur = buf;
+                while (*cur != '\0') {
+                    while (*cur == ' ' || *cur == '\n' || *cur == '\t') ++cur;
+                    if (*cur < '0' || *cur > '9') break;
+                    char *end = nullptr;
+                    const long child = std::strtol(cur, &end, 10);
+                    if (child > 0 && child <= 2147483647L) {
+                        next.push_back(static_cast<pid_t>(child));
+                        out.push_back(static_cast<pid_t>(child));
+                        if (out.size() >= 512) {
+                            ::closedir(dir);
+                            return;
+                        }
+                    }
+                    cur = end != nullptr ? end : cur + 1;
+                }
+            }
+            ::closedir(dir);
+        }
+        frontier = std::move(next);
+    }
+}
+
+struct CgroupHooksState {
+    std::mutex mutex;
+    libliui_unix_internal_cg_create_fn create_fn = nullptr;
+    libliui_unix_internal_cg_attach_fn attach_fn = nullptr;
+    libliui_unix_internal_cg_release_fn release_fn = nullptr;
+    void *userdata = nullptr;
+    std::atomic<bool> builtin_enabled{true};
+};
+CgroupHooksState g_cgroup_hooks;
+
+std::string builtin_cg_read_file(const std::filesystem::path &p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return {};
+    std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return s;
+}
+
+bool builtin_cg_write(const std::filesystem::path &p, const std::string &v) {
+    int fd = ::open(p.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    size_t off = 0;
+    bool ok = true;
+    while (off < v.size()) {
+        ssize_t n = ::write(fd, v.data() + off, v.size() - off);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { ok = false; break; }
+        off += static_cast<size_t>(n);
+    }
+    ::close(fd);
+    return ok;
+}
+
+std::filesystem::path find_builtin_cgroup_parent() {
+    std::ifstream cg("/proc/self/cgroup");
+    std::string line, rel;
+    while (std::getline(cg, line)) {
+        if (line.starts_with("0::")) { rel = line.substr(3); break; }
+    }
+    if (rel.empty() || rel[0] != '/') return {};
+    std::filesystem::path base = std::filesystem::path("/sys/fs/cgroup") / rel.substr(1);
+    for (int i = 0; i < 8; ++i) {
+        std::string sub = builtin_cg_read_file(base / "cgroup.subtree_control");
+        if (!sub.empty() && ::access((base / "cgroup.procs").c_str(), W_OK) == 0) {
+            return base;
+        }
+        if (base == base.parent_path()) break;
+        base = base.parent_path();
+    }
+    return {};
+}
+
+char *builtin_cg_create(void *) {
+    if (!g_cgroup_hooks.builtin_enabled.load(std::memory_order_relaxed)) return nullptr;
+    auto env_u64 = [](const char *name, std::uint64_t def) -> std::uint64_t {
+        const char *v = std::getenv(name);
+        if (!v || !*v) return def;
+        char *end = nullptr;
+        unsigned long long r = std::strtoull(v, &end, 10);
+        if (errno != 0 || end == v || *end != '\0') return def;
+        return static_cast<std::uint64_t>(r);
+    };
+    const std::uint64_t mem = env_u64("LIBLIUI_UNIX_SHELL_MEMORY_MAX", 4ull << 30);
+    const std::uint64_t pids = env_u64("LIBLIUI_UNIX_SHELL_PIDS_MAX", 512);
+    if (mem == 0 && pids == 0) return nullptr;
+    const auto parent = find_builtin_cgroup_parent();
+    if (parent.empty()) return nullptr;
+    static std::atomic<std::uint64_t> seq{0};
+    std::filesystem::path dir;
+    for (int i = 0; i < 8; ++i) {
+        dir = parent / ("unix-shell-" + std::to_string(::getpid()) + "-" + std::to_string(seq.fetch_add(1)));
+        if (::mkdir(dir.c_str(), 0755) == 0) break;
+        dir.clear();
+    }
+    if (dir.empty()) return nullptr;
+    if (mem > 0) {
+        builtin_cg_write(dir / "memory.max", std::to_string(mem));
+        builtin_cg_write(dir / "memory.swap.max", "0");
+    }
+    if (pids > 0) {
+        builtin_cg_write(dir / "pids.max", std::to_string(pids));
+    }
+    return ::strdup(dir.c_str());
+}
+
+void builtin_cg_attach(const char *path, int32_t pid, void *) {
+    if (!path || !*path || pid <= 0) return;
+    const auto dir = std::filesystem::path(path);
+    const std::string procs_file = (dir / "cgroup.procs").string();
+    const std::string self = std::to_string(pid);
+    auto write_procs = [&](const std::string &val) {
+        int fd = ::open(procs_file.c_str(), O_WRONLY | O_CLOEXEC);
+        if (fd < 0) return;
+        (void)::write(fd, val.data(), val.size());
+        ::close(fd);
+    };
+    write_procs(self);
+    for (int pass = 0; pass < 3; ++pass) {
+        std::vector<pid_t> kids;
+        collect_descendants_bfs(pid, kids);
+        for (pid_t k : kids) {
+            if (k > 0 && k != pid) write_procs(std::to_string(k));
+        }
+        if (pass < 2) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+void builtin_cg_release(const char *path, bool kill_remaining, void *) {
+    if (!path || !*path) return;
+    const auto dir = std::filesystem::path(path);
+    if (kill_remaining) {
+        builtin_cg_write(dir / "cgroup.kill", "1");
+    } else {
+        // 正常结束不杀后台守护：把残留 pid 迁回父 cgroup 再删目录。
+        const auto parent = dir.parent_path();
+        const std::string procs = builtin_cg_read_file(dir / "cgroup.procs");
+        std::istringstream iss(procs);
+        std::string pid_s;
+        while (iss >> pid_s) {
+            builtin_cg_write(parent / "cgroup.procs", pid_s);
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove(dir, ec);
+}
+
+struct ManagedCgroup {
+    std::string path;
+    std::filesystem::path current_pgrp_ignored;
+    bool active = false;
+    bool should_kill = false;
+    libliui_unix_internal_cg_create_fn create_fn = nullptr;
+    libliui_unix_internal_cg_release_fn release_fn = nullptr;
+    void *userdata = nullptr;
+
+    ~ManagedCgroup() {
+        if (!active) return;
+        if (release_fn != nullptr) {
+            release_fn(path.c_str(), should_kill, userdata);
+        } else {
+            builtin_cg_release(path.c_str(), should_kill, nullptr);
+        }
+    }
+};
 
 bool valid_text(const char *text, std::uint32_t length) noexcept {
     return text != nullptr || length == 0;
@@ -659,7 +854,9 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                          void *continue_userdata = nullptr,
                          int32_t stdin_fd = -1,
                          libliui_unix_shell_started_fn started_fn = nullptr,
-                         void *started_userdata = nullptr) {
+                         void *started_userdata = nullptr,
+                         libliui_unix_internal_read_gate_fn read_gate = nullptr,
+                         void *gate_ud = nullptr) {
     CommandOutcome outcome;
     outcome.value.struct_size = sizeof(outcome.value);
     outcome.value.exit_code = -1;
@@ -689,14 +886,7 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     }
     Fd err_read{err_pipe[0]};
     Fd err_write{err_pipe[1]};
-    for (const int fd : {out_read.value, out_write.value, err_read.value,
-                         err_write.value}) {
-        const int flags = ::fcntl(fd, F_GETFD, 0);
-        if (flags < 0 || ::fcntl(fd, F_SETFD, flags | FD_CLOEXEC) != 0) {
-            outcome.result = LIBLIUI_RESULT_PLATFORM;
-            return outcome;
-        }
-    }
+    // UX-09：pipe2(O_CLOEXEC) 已原子设置 close-on-exec，去掉每 spawn 8 次冗余 fcntl。
 
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attributes;
@@ -765,8 +955,9 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     }
 
     pid_t pid = -1;
-    std::vector<std::string> environment_storage;
+    // UX-09：只过滤敏感 token 并构造指针数组（不深拷字符串、不分配 N 个 string）。
     std::vector<char *> environment;
+    environment.reserve(64);
     for (char **entry = environ; entry != nullptr && *entry != nullptr;
          ++entry) {
         const std::string_view text(*entry);
@@ -775,13 +966,41 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
             text.starts_with("LIBLIUI_UNIXD_TOKENS=")) {
             continue;
         }
-        environment_storage.emplace_back(*entry);
-    }
-    environment.reserve(environment_storage.size() + 1);
-    for (std::string &entry : environment_storage) {
-        environment.push_back(entry.data());
+        environment.push_back(*entry);
     }
     environment.push_back(nullptr);
+    libliui_unix_internal_cg_create_fn cg_create = nullptr;
+    libliui_unix_internal_cg_attach_fn cg_attach = nullptr;
+    libliui_unix_internal_cg_release_fn cg_release = nullptr;
+    void *cg_ud = nullptr;
+    {
+        std::lock_guard lock(g_cgroup_hooks.mutex);
+        cg_create = g_cgroup_hooks.create_fn;
+        cg_attach = g_cgroup_hooks.attach_fn;
+        cg_release = g_cgroup_hooks.release_fn;
+        cg_ud = g_cgroup_hooks.userdata;
+    }
+    ManagedCgroup managed_cg;
+    managed_cg.create_fn = cg_create;
+    managed_cg.release_fn = cg_release;
+    managed_cg.userdata = cg_ud;
+    char *created_cg = nullptr;
+    if (cg_create != nullptr) {
+        created_cg = cg_create(cg_ud);
+        if (created_cg != nullptr) {
+            managed_cg.path = created_cg;
+            std::free(created_cg);
+            managed_cg.active = true;
+        }
+    } else {
+        created_cg = builtin_cg_create(nullptr);
+        if (created_cg != nullptr) {
+            managed_cg.path = created_cg;
+            std::free(created_cg);
+            managed_cg.active = true;
+        }
+    }
+
     const int spawn_result = ::posix_spawn(
         &pid, shell.c_str(), &actions, &attributes, argv.data(),
         environment.data());
@@ -791,6 +1010,13 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
         return outcome;
     }
     close_if_open(stdin_owner);
+    if (managed_cg.active) {
+        if (cg_attach != nullptr) {
+            cg_attach(managed_cg.path.c_str(), static_cast<std::int32_t>(pid), cg_ud);
+        } else {
+            builtin_cg_attach(managed_cg.path.c_str(), static_cast<std::int32_t>(pid), nullptr);
+        }
+    }
     if (started_fn != nullptr) {
         started_fn(started_userdata, static_cast<std::int32_t>(pid));
     }
@@ -873,6 +1099,19 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
             kill_deadline = now;
         }
 
+        // L3 背压：read_gate 返回 false 时本轮不把对应 fd 放进 poll，暂停读子进程管道。
+        const bool out_paused = out_open && read_gate != nullptr && !read_gate(gate_ud, 0);
+        const bool err_paused = err_open && read_gate != nullptr && !read_gate(gate_ud, 1);
+        static thread_local std::chrono::steady_clock::time_point pause_since{};
+        if (out_paused || err_paused) {
+            if (pause_since == std::chrono::steady_clock::time_point{}) pause_since = now;
+            if (now - pause_since > std::chrono::seconds(10)) {
+                stop_requested = true;
+            }
+        } else {
+            pause_since = std::chrono::steady_clock::time_point{};
+        }
+
         // 正常结束（非超时取消）：宽限 300ms 后若 tracked 孙进程仍活持管则主动清理释放管道读 EOF。
         if (reaped && !timed_out && !stop_requested && !kill_sent &&
             (out_open || err_open) && now >= drain_deadline) {
@@ -898,7 +1137,8 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                     kill_process_group(pid, SIGKILL);
                     signal_tracked_pids(tracked, SIGKILL);
                 }
-            } else {
+            } else if (!out_paused && !err_paused) {
+                // 仅在未处于背压暂停时执行无孙进程清读端（已 drain 完毕）。
                 close_if_open(out_read);
                 close_if_open(err_read);
                 out_open = false;
@@ -916,11 +1156,15 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
         }
 
         std::array<pollfd, 2> poll_fds{};
+        int idx_out = -1;
+        int idx_err = -1;
         nfds_t count = 0;
-        if (out_open) {
+        if (out_open && !out_paused) {
+            idx_out = static_cast<int>(count);
             poll_fds[count++] = pollfd{out_read.value, POLLIN | POLLHUP, 0};
         }
-        if (err_open) {
+        if (err_open && !err_paused) {
+            idx_err = static_cast<int>(count);
             poll_fds[count++] = pollfd{err_read.value, POLLIN | POLLHUP, 0};
         }
         const int poll_timeout = 20;
@@ -937,6 +1181,11 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
             }
             std::array<char, 8192> buffer{};
             while (true) {
+                if (read_gate != nullptr &&
+                    !read_gate(gate_ud,
+                               stream == LIBLIUI_UNIX_STREAM_STDERR ? 1 : 0)) {
+                    return;
+                }
                 const ssize_t count_read =
                     ::read(fd.value, buffer.data(), buffer.size());
                 if (count_read > 0) {
@@ -966,17 +1215,13 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                 }
             }
         };
-        if (out_open && poll_fds[0].revents != 0) {
+        if (idx_out >= 0 && out_open && poll_fds[idx_out].revents != 0) {
             drain(out_read, out_open, stdout_capture,
                   LIBLIUI_UNIX_STREAM_STDOUT);
         }
-        if (err_open) {
-            const pollfd &entry =
-                count == 2 ? poll_fds[1] : poll_fds[0];
-            if (entry.revents != 0) {
-                drain(err_read, err_open, stderr_capture,
-                      LIBLIUI_UNIX_STREAM_STDERR);
-            }
+        if (idx_err >= 0 && err_open && poll_fds[idx_err].revents != 0) {
+            drain(err_read, err_open, stderr_capture,
+                  LIBLIUI_UNIX_STREAM_STDERR);
         }
     }
     if (!reaped) {
@@ -989,6 +1234,7 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
         signal_tracked_pids(tracked, SIGKILL);
     }
     reap_tracked_pids(tracked);
+    managed_cg.should_kill = timed_out || stop_requested || cancel_started;
     close_if_open(out_read);
     close_if_open(err_read);
 
@@ -1035,7 +1281,9 @@ libliui_result run_shell_result(const char *command,
                                 int32_t stdin_fd,
                                 libliui_unix_shell_started_fn started_fn,
                                 void *started_userdata,
-                                libliui_unix_run_result *out_result) {
+                                libliui_unix_run_result *out_result,
+                                libliui_unix_internal_read_gate_fn read_gate = nullptr,
+                                void *gate_ud = nullptr) {
     if (out_result == nullptr ||
         out_result->struct_size < sizeof(*out_result) ||
         !valid_text(command, command_length)) {
@@ -1061,7 +1309,7 @@ libliui_result run_shell_result(const char *command,
             run_shell(std::string_view(command, command_length),
                       timeout_ms, callback, userdata, continue_fn,
                       continue_userdata, stdin_fd, started_fn,
-                      started_userdata);
+                      started_userdata, read_gate, gate_ud);
         if (outcome.result != LIBLIUI_RESULT_OK) {
             return outcome.result;
         }
@@ -1105,6 +1353,15 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
     }
     Fd master{*master_result};
     const std::string shell = bash_command_shell_path();
+    std::vector<char *> environment;
+    for (char **entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+        const std::string_view text(*entry);
+        if (text.starts_with("LIBLIUI_UNIX_TOKEN=") ||
+            text.starts_with("LIBLIUI_UNIXD_TOKEN=") ||
+            text.starts_with("LIBLIUI_UNIXD_TOKENS=")) continue;
+        environment.push_back(*entry);
+    }
+    environment.push_back(nullptr);
     const pid_t pid = ::fork();
     if (pid < 0) {
         outcome.result = LIBLIUI_RESULT_PLATFORM;
@@ -1131,8 +1388,13 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
         }
         (void)::close(master.value);
         (void)::signal(SIGPIPE, SIG_DFL);
-        ::execl(shell.c_str(), shell.c_str(), "-c",
-                command_copy.c_str(), static_cast<char *>(nullptr));
+#if defined(__linux__) && defined(SYS_close_range)
+        (void)::syscall(SYS_close_range, 3u, ~0u, 0u);
+#endif
+        char *pty_argv[] = {const_cast<char *>(shell.c_str()),
+                            const_cast<char *>("-c"),
+                            const_cast<char *>(command_copy.c_str()), nullptr};
+        ::execve(shell.c_str(), pty_argv, environment.data());
         ::_exit(127);
     }
     if (!set_nonblocking(master.value)) {
@@ -1706,6 +1968,36 @@ libliui_unix_shell_run_stream_io(
         command, command_length, timeout_ms, callback, userdata,
         continue_fn, continue_userdata, stdin_fd, started_fn,
         started_userdata, out_result);
+}
+
+extern "C" libliui_result
+libliui_unix_internal_shell_run_gated(
+    const char *command, uint32_t command_length, uint32_t timeout_ms,
+    int32_t stdin_fd, libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
+    libliui_unix_shell_started_fn started_fn, void *started_userdata,
+    libliui_unix_internal_read_gate_fn read_gate, void *gate_ud,
+    libliui_unix_run_result *out_result) {
+    return run_shell_result(
+        command, command_length, timeout_ms, callback, userdata,
+        continue_fn, continue_userdata, stdin_fd, started_fn,
+        started_userdata, out_result, read_gate, gate_ud);
+}
+
+extern "C" void libliui_unix_internal_set_cgroup_hooks(
+    libliui_unix_internal_cg_create_fn create_fn,
+    libliui_unix_internal_cg_attach_fn attach_fn,
+    libliui_unix_internal_cg_release_fn release_fn,
+    void *userdata) {
+    std::lock_guard lock(g_cgroup_hooks.mutex);
+    g_cgroup_hooks.create_fn = create_fn;
+    g_cgroup_hooks.attach_fn = attach_fn;
+    g_cgroup_hooks.release_fn = release_fn;
+    g_cgroup_hooks.userdata = userdata;
+}
+
+extern "C" void libliui_unix_internal_set_builtin_cgroup_enabled(int enabled) {
+    g_cgroup_hooks.builtin_enabled.store(enabled != 0, std::memory_order_relaxed);
 }
 
 extern "C" libliui_result

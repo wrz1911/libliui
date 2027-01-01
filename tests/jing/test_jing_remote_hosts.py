@@ -17,6 +17,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+from pathlib import Path
 import tempfile
 import threading
 import time
@@ -191,18 +192,10 @@ class Rpc:
 
 
 def unix_hello(path: str) -> dict:
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.settimeout(5)
-    sock.connect(path)
-    sock.sendall(b'{"op":"hello","protocol":"libliui-unix/0.1"}\n')
-    data = b""
-    while b"\n" not in data:
-        chunk = sock.recv(4096)
-        if not chunk:
-            break
-        data += chunk
-    sock.close()
-    return json.loads(data.split(b"\n", 1)[0].decode("utf-8"))["result"]
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unixd"))
+    from wire02 import WireClient
+    with WireClient(path, timeout=5.0) as c:
+        return c.hello_result
 
 
 def operation_for(db_path: str, command: str):

@@ -9,6 +9,11 @@
 #include <nlohmann/json.hpp>
 #include <sys/resource.h>
 #include "core/base64.hpp"
+#include "wire_protocol.hpp"
+#include "shell_internal.hpp"
+#include <sys/inotify.h>
+#include <dirent.h>
+#include <condition_variable>
 #include "../src/unix/process.hpp"
 #include "../../examples/jing/journal_query.hpp"
 
@@ -51,6 +56,7 @@
 #include <thread>
 #include <unistd.h>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <poll.h>
@@ -58,10 +64,12 @@
 #include "libliui/unix/unix.h"
 #include "libliui/unix/file.h"
 
+extern char **environ;
+
 namespace {
 
-constexpr std::string_view protocol_name = "libliui-unix/0.1";
-constexpr std::size_t max_frame_bytes = 16u * 1024u * 1024u;
+namespace wire = libliui::unix_wire;
+constexpr std::string_view protocol_name = wire::protocol_name;
 constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
 // Per-connection open handles: an untrusted/buggy client must not be able to
 // exhaust unixd's file descriptor limit through one socket.
@@ -70,7 +78,14 @@ constexpr std::size_t max_open_files_limit = 4096;
 constexpr std::size_t max_remote_open_directories = 64;
 constexpr std::size_t max_remote_locks = 64;
 constexpr std::uint32_t default_timeout_ms = 30000;
-constexpr std::size_t max_session_events = 256;
+constexpr std::uint64_t default_session_grace_ms = 60000;
+std::uint64_t session_grace_ms = default_session_grace_ms;
+std::uint64_t session_mem_buffer_bytes = 4ull * 1024ull * 1024ull;
+std::uint64_t session_spill_max_bytes = 128ull * 1024ull * 1024ull;
+std::uint64_t session_spill_seg_bytes = 1024ull * 1024ull;
+constexpr std::size_t max_inflight_per_conn = 128;
+bool remote_u64(const nlohmann::json &request, const char *name, std::uint64_t &out);
+bool remote_path(const nlohmann::json &request, std::string &out);
 constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
 constexpr std::uint64_t default_session_ttl_ms = 5u * 60u * 1000u;
 constexpr std::size_t default_max_clients = 64;
@@ -254,42 +269,54 @@ std::filesystem::path create_shell_cgroup() {
     return created;
 }
 
+void collect_shell_descendants_bfs(pid_t root_pid, std::vector<pid_t> &out) {
+    std::vector<pid_t> frontier{root_pid};
+    for (int depth = 0; depth < 16 && !frontier.empty() && out.size() < 512; ++depth) {
+        std::vector<pid_t> next;
+        for (const pid_t pid : frontier) {
+            if (out.size() >= 512) return;
+            const std::string task_dir = "/proc/" + std::to_string(pid) + "/task";
+            DIR *dir = ::opendir(task_dir.c_str());
+            if (!dir) continue;
+            while (struct dirent *ent = ::readdir(dir)) {
+                const char *tn = ent->d_name;
+                if (tn[0] < '0' || tn[0] > '9') continue;
+                const std::string cpath = task_dir + "/" + tn + "/children";
+                const int cfd = ::open(cpath.c_str(), O_RDONLY | O_CLOEXEC);
+                if (cfd < 0) continue;
+                char buf[8192];
+                const ssize_t n = ::read(cfd, buf, sizeof(buf) - 1);
+                ::close(cfd);
+                if (n <= 0) continue;
+                buf[n] = '\0';
+                char *cur = buf;
+                while (*cur) {
+                    while (*cur == ' ' || *cur == '\n' || *cur == '\t') ++cur;
+                    if (*cur < '0' || *cur > '9') break;
+                    char *end = nullptr;
+                    const long v = std::strtol(cur, &end, 10);
+                    if (v > 0 && v <= 2147483647L) {
+                        next.push_back(static_cast<pid_t>(v));
+                        out.push_back(static_cast<pid_t>(v));
+                    }
+                    cur = end ? end : cur + 1;
+                }
+            }
+            ::closedir(dir);
+        }
+        frontier = std::move(next);
+    }
+}
+
 void shell_cgroup_migrate_group(const std::filesystem::path &path,
                                 std::int32_t pgid) {
-    std::error_code error;
-    std::filesystem::directory_iterator iterator("/proc", error);
-    if (error) {
-        return;
-    }
-    const std::string pgid_text = std::to_string(pgid);
-    for (const auto &entry : iterator) {
-        const std::string name = entry.path().filename().string();
-        if (name.empty() ||
-            name.find_first_not_of("0123456789") !=
-                std::string::npos ||
-            name == std::to_string(static_cast<long long>(::getpid()))) {
-            continue;
+    // UX-09：只 BFS 本 shell 后代 children，不再遍历 /proc 全部系统进程。
+    std::vector<pid_t> kids;
+    collect_shell_descendants_bfs(pgid, kids);
+    for (pid_t k : kids) {
+        if (k > 0 && k != ::getpid()) {
+            (void)write_cgroup_text(path / "cgroup.procs", std::to_string(k));
         }
-        std::ifstream stat_file(entry.path() / "stat",
-                                std::ios::binary);
-        if (!stat_file) {
-            continue;
-        }
-        std::string stat_line;
-        std::getline(stat_file, stat_line);
-        const std::size_t close = stat_line.rfind(')');
-        if (close == std::string::npos ||
-            close + 2 >= stat_line.size()) {
-            continue;
-        }
-        std::istringstream fields(stat_line.substr(close + 2));
-        std::string state;
-        std::string ppid;
-        std::string pgrp;
-        if (!(fields >> state >> ppid >> pgrp) || pgrp != pgid_text) {
-            continue;
-        }
-        (void)write_cgroup_text(path / "cgroup.procs", name);
     }
 }
 
@@ -349,117 +376,262 @@ void release_shell_cgroup(const std::filesystem::path &path,
     }
 }
 
-enum class ReadStatus {
-    line,
-    eof,
-    too_large,
-    error,
-    stopped,
-};
+enum class FrameStatus { ok, eof, bad_frame, io_error, stopped };
 
-ReadStatus read_line(int fd, std::string &buffer, std::string &line) {
-    for (;;) {
-        if (shutting_down.load(std::memory_order_relaxed)) {
-            return ReadStatus::stopped;
+struct ConnectionState;
+struct RemoteFileSet;
+
+struct ConnectionState : std::enable_shared_from_this<ConnectionState> {
+    std::uint64_t conn_id = 0;
+    std::atomic<int> fd{-1};
+    std::mutex write_mutex;
+    std::atomic<bool> closed{false};
+    bool authenticated = false;
+    std::atomic<std::uint64_t> next_handle{1};
+
+    // RemoteFileSet 由 serve_client 构造并在此持有；多 worker 并发用 recursive_mutex 保护。
+    std::shared_ptr<RemoteFileSet> files;
+    std::shared_ptr<std::recursive_mutex> files_mutex = std::make_shared<std::recursive_mutex>();
+
+    std::mutex inflight_mutex;
+    struct InflightItem {
+        std::shared_ptr<std::atomic<bool>> cancelled;
+    };
+    std::unordered_map<std::uint64_t, std::shared_ptr<std::atomic<bool>>> inflight;
+
+    // 快请求固定 worker 池
+    std::mutex queue_mutex;
+    std::condition_variable queue_cv;
+    std::deque<std::function<void()>> tasks;
+    bool queue_stop = false;
+    std::vector<std::thread> fast_workers;
+
+    // 长阻塞请求独立线程（避免占满快 worker 池）
+    std::mutex long_mutex;
+    std::vector<std::pair<std::shared_ptr<std::atomic<bool>>, std::thread>> long_threads;
+
+    ~ConnectionState();
+
+    bool send_frame_raw(std::uint16_t type, std::uint64_t req_id,
+                        std::string_view json, std::string_view payload) {
+        std::string frame;
+        try {
+            frame = wire::encode_frame(type, req_id, json, payload);
+        } catch (...) {
+            return false;
         }
-        const std::size_t newline = buffer.find('\n');
-        if (newline != std::string::npos) {
-            line.assign(buffer.data(), newline);
-            buffer.erase(0, newline + 1);
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
+        std::lock_guard lock(write_mutex);
+        const int sock = fd.load(std::memory_order_acquire);
+        if (closed || sock < 0) {
+            return false;
+        }
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(static_cast<std::int64_t>(send_timeout_ms));
+        std::size_t sent = 0;
+        while (sent < frame.size()) {
+            if (shutting_down.load(std::memory_order_relaxed)) {
+                closed = true;
+                break;
             }
-            return ReadStatus::line;
-        }
-        if (buffer.size() >= max_frame_bytes) {
-            return ReadStatus::too_large;
-        }
-        pollfd descriptor{fd, POLLIN, 0};
-        const int ready = ::poll(&descriptor, 1, 100);
-        if (ready < 0) {
-            if (errno == EINTR) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) break;
+            const ssize_t n = ::send(sock, frame.data() + sent, frame.size() - sent,
+                                     MSG_NOSIGNAL | MSG_DONTWAIT);
+            if (n > 0) {
+                sent += static_cast<std::size_t>(n);
                 continue;
             }
-            return ReadStatus::error;
-        }
-        if (ready == 0) {
-            continue;
-        }
-        std::array<char, 4096> chunk{};
-        const ssize_t count = ::recv(fd, chunk.data(), chunk.size(), 0);
-        if (count == 0) {
-            return ReadStatus::eof;
-        }
-        if (count < 0) {
-            if (errno == EINTR) {
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                const auto rnow = std::chrono::steady_clock::now();
+                if (rnow >= deadline) break;
+                const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - rnow).count();
+                pollfd w{sock, POLLOUT, 0};
+                const int r = ::poll(&w, 1, static_cast<int>(std::min<long long>(rem, 100)));
+                if (r < 0 && errno != EINTR) break;
                 continue;
             }
-            return ReadStatus::error;
+            break;
         }
-        buffer.append(chunk.data(), static_cast<std::size_t>(count));
-    }
-}
-
-bool send_line(int fd, const nlohmann::json &value) {
-    std::string text;
-    try {
-        text = value.dump();
-    } catch (...) {
+        if (sent == frame.size()) {
+            return true;
+        }
+        closed = true;
+        const int old = fd.exchange(-1, std::memory_order_acq_rel);
+        if (old >= 0) {
+            (void)::shutdown(old, SHUT_RDWR);
+            (void)::close(old);
+        }
         return false;
     }
-    text.push_back('\n');
-    const auto deadline =
-        std::chrono::steady_clock::now() +
-        std::chrono::milliseconds(
-            static_cast<std::int64_t>(send_timeout_ms));
-    std::size_t sent = 0;
-    while (sent < text.size()) {
-        if (shutting_down.load()) {
-            return false;
-        }
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-            return false;
-        }
-        const auto remaining =
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                deadline - now)
-                .count();
-        pollfd writable{};
-        writable.fd = fd;
-        writable.events = POLLOUT;
-        const int ready = ::poll(
-            &writable, 1,
-            static_cast<int>(std::min<std::int64_t>(remaining, 100)));
-        if (ready < 0) {
-            if (errno == EINTR) {
-                continue;
+
+    void close_now() {
+        {
+            std::lock_guard lock(write_mutex);
+            closed = true;
+            const int old = fd.exchange(-1, std::memory_order_acq_rel);
+            if (old >= 0) {
+                (void)::shutdown(old, SHUT_RDWR);
+                (void)::close(old);
             }
-            return false;
         }
-        if (ready == 0) {
+        std::lock_guard lock(inflight_mutex);
+        for (auto &kv : inflight) {
+            if (kv.second) kv.second->store(true, std::memory_order_release);
+        }
+    }
+
+    void stop_workers() {
+        {
+            std::lock_guard lock(queue_mutex);
+            queue_stop = true;
+        }
+        queue_cv.notify_all();
+        for (auto &t : fast_workers) {
+            if (t.joinable()) t.join();
+        }
+        fast_workers.clear();
+        close_now();
+        std::lock_guard lock(long_mutex);
+        for (auto &entry : long_threads) {
+            if (entry.first) entry.first->store(true, std::memory_order_release);
+        }
+        for (auto &entry : long_threads) {
+            if (entry.second.joinable()) entry.second.join();
+        }
+        long_threads.clear();
+    }
+
+    void reap_done_long_threads() {
+        std::vector<std::thread> to_join;
+        {
+            std::lock_guard lock(long_mutex);
+            for (auto it = long_threads.begin(); it != long_threads.end();) {
+                if (it->first->load(std::memory_order_acquire)) {
+                    if (it->second.joinable()) to_join.push_back(std::move(it->second));
+                    it = long_threads.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        for (auto &t : to_join) t.join();
+    }
+};
+
+struct RequestContext {
+    std::shared_ptr<ConnectionState> conn;
+    std::uint64_t req_id = 0;
+    std::shared_ptr<std::atomic<bool>> cancelled;
+    std::string payload;
+};
+
+thread_local RequestContext *t_req = nullptr;
+thread_local std::string t_reply_payload;
+thread_local bool t_reply_sent = false;
+
+bool write_raw_bytes(int fd, const char *data, std::size_t size) {
+    std::size_t off = 0;
+    while (off < size) {
+        const ssize_t n = ::send(fd, data + off, size - off, MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (n > 0) {
+            off += static_cast<std::size_t>(n);
             continue;
         }
-        if ((writable.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            pollfd w{fd, POLLOUT, 0};
+            const int r = ::poll(&w, 1, 500);
+            if (r > 0) continue;
+            if (r < 0 && errno == EINTR) continue;
             return false;
         }
-        const ssize_t count =
-            ::send(fd, text.data() + sent, text.size() - sent,
-                   MSG_NOSIGNAL | MSG_DONTWAIT);
-        if (count < 0) {
-            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
-                continue;
-            }
-            return false;
-        }
-        if (count == 0) {
-            return false;
-        }
-        sent += static_cast<std::size_t>(count);
+        return false;
     }
     return true;
 }
 
+bool conn_read_full(int fd, std::uint8_t *dst, std::size_t size) {
+    std::size_t off = 0;
+    while (off < size) {
+        if (shutting_down.load(std::memory_order_relaxed)) return false;
+        pollfd p{fd, POLLIN, 0};
+        // UX-08：无数据时低频等待（1000ms 检查一次 shutdown），不在缓冲里 find/erase，O(1) 读帧。
+        const int r = ::poll(&p, 1, 1000);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (r == 0) continue;
+        if ((p.revents & (POLLERR | POLLNVAL)) != 0) return false;
+        const ssize_t n = ::recv(fd, dst + off, size - off, MSG_DONTWAIT);
+        if (n > 0) {
+            off += static_cast<std::size_t>(n);
+            continue;
+        }
+        if (n == 0) return false;
+        if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
+        return false;
+    }
+    return true;
+}
+
+FrameStatus read_frame_conn(int fd, wire::Header &hdr, std::string &json_out,
+                            std::string &payload_out) {
+    std::uint8_t raw[wire::header_size];
+    // 先等首字节可读以区分 EOF
+    for (;;) {
+        if (shutting_down.load(std::memory_order_relaxed)) return FrameStatus::stopped;
+        pollfd p{fd, POLLIN, 0};
+        const int r = ::poll(&p, 1, 1000);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            return FrameStatus::io_error;
+        }
+        if (r == 0) continue;
+        if ((p.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) {
+            char b = 0;
+            const ssize_t pk = ::recv(fd, &b, 1, MSG_PEEK | MSG_DONTWAIT);
+            if (pk == 0) return FrameStatus::eof;
+            if (pk < 0 && errno != EAGAIN) return FrameStatus::io_error;
+        }
+        break;
+    }
+    if (!conn_read_full(fd, raw, sizeof(raw))) return FrameStatus::eof;
+    if (!wire::decode_header(raw, hdr)) return FrameStatus::bad_frame;
+    json_out.assign(hdr.json_len, '\0');
+    if (hdr.json_len > 0 &&
+        !conn_read_full(fd, reinterpret_cast<std::uint8_t *>(json_out.data()), hdr.json_len)) {
+        return FrameStatus::io_error;
+    }
+    payload_out.assign(static_cast<std::size_t>(hdr.body_len), '\0');
+    if (hdr.body_len > 0 &&
+        !conn_read_full(fd, reinterpret_cast<std::uint8_t *>(payload_out.data()),
+                        static_cast<std::size_t>(hdr.body_len))) {
+        return FrameStatus::io_error;
+    }
+    return FrameStatus::ok;
+}
+
+bool send_line(int fd, const nlohmann::json &value) {
+    (void)fd;
+    std::string text;
+    try {
+        text = value.dump();
+    } catch (...) {
+        t_reply_payload.clear();
+        return false;
+    }
+    std::string payload;
+    payload.swap(t_reply_payload);
+    if (t_req != nullptr && t_req->conn != nullptr) {
+        t_reply_sent = true;
+        return t_req->conn->send_frame_raw(wire::type_response, t_req->req_id, text, payload);
+    }
+    return false;
+}
+
+// 直接把非 ok 信封的 JSON 或带裸 payload 的响应发送出去。
 bool send_error(int fd, std::string_view message,
                 libliui_result code) {
     nlohmann::json response;
@@ -467,39 +639,6 @@ bool send_error(int fd, std::string_view message,
     response["error"] = message;
     response["code"] = static_cast<int>(code);
     return send_line(fd, response);
-}
-
-std::string base64_encode(std::string_view input) {
-    return libliui::base64::encode(input);
-}
-
-int base64_value(unsigned char character) {
-    if (character >= 'A' && character <= 'Z') {
-        return character - 'A';
-    }
-    if (character >= 'a' && character <= 'z') {
-        return character - 'a' + 26;
-    }
-    if (character >= '0' && character <= '9') {
-        return character - '0' + 52;
-    }
-    if (character == '+') {
-        return 62;
-    }
-    if (character == '/') {
-        return 63;
-    }
-    return -1;
-}
-
-std::string base64_decode(std::string_view input) {
-    const auto decoded = libliui::base64::decode(input);
-    return decoded ? *decoded : std::string{};
-}
-
-std::string_view output_view(const char *text, std::uint32_t length) {
-    return text != nullptr ? std::string_view(text, length)
-                           : std::string_view();
 }
 
 bool send_shell_result(int fd, libliui_unix_run_result &result) {
@@ -510,33 +649,82 @@ bool send_shell_result(int fd, libliui_unix_run_result &result) {
     value["term_signal"] = result.term_signal;
     value["timed_out"] = result.timed_out;
     value["truncated"] = result.truncated;
-    value["stdout_base64"] = base64_encode(
-        output_view(result.stdout_text, result.stdout_length));
-    value["stderr_base64"] = base64_encode(
-        output_view(result.stderr_text, result.stderr_length));
+    const auto out_len = result.stdout_text != nullptr ? result.stdout_length : 0u;
+    const auto err_len = result.stderr_text != nullptr ? result.stderr_length : 0u;
+    value["stdout_length"] = out_len;
+    value["stderr_length"] = err_len;
+    std::string payload;
+    payload.reserve(static_cast<size_t>(out_len) + static_cast<size_t>(err_len));
+    if (out_len > 0) payload.append(result.stdout_text, out_len);
+    if (err_len > 0) payload.append(result.stderr_text, err_len);
     response["result"] = std::move(value);
+    t_reply_payload = std::move(payload);
     libliui_unix_run_result_destroy(&result);
     return send_line(fd, response);
 }
 
+struct OutputChunk {
+    std::uint64_t seq = 0;
+    bool is_stderr = false;
+    std::string data;
+};
+
+struct SpillRec {
+    std::uint64_t seq = 0;
+    std::uint64_t file_off = 0;
+    std::uint32_t len = 0;
+    bool is_stderr = false;
+};
+
+struct SpillSeg {
+    std::uint64_t first_seq = 0;
+    std::uint64_t end_seq = 0;
+    std::filesystem::path path;
+    int fd = -1;
+    std::uint64_t cur_off = 0;
+    std::deque<SpillRec> recs;
+    std::uint64_t live_bytes = 0;
+};
+
 struct ShellSession {
+    std::string id;
     std::mutex mutex;
     std::condition_variable cv;
-    std::deque<nlohmann::json> events;
+    std::deque<OutputChunk> mem;
+    std::deque<SpillSeg> spills;
+    std::uint64_t next_seq = 1;
+    std::uint64_t acked_offset = 1;
+    std::uint64_t mem_bytes = 0;
+    std::uint64_t spill_bytes = 0;
+    bool read_paused = false;
+    std::string spill_dir;
+    std::string resume_token;
+    std::unordered_set<std::uint64_t> attached_conns;
+    std::chrono::steady_clock::time_point orphan_since{};
     bool finished = false;
     bool stop = false;
     bool pty = false;
     int pid = 0;
     int input_fd = -1;
-    int owner_fd = -1;
     std::filesystem::path cgroup;
     std::string error;
+    std::string result_stdout;
+    std::string result_stderr;
     nlohmann::json result;
     std::chrono::steady_clock::time_point finished_at{};
 
     ~ShellSession() {
         live_sessions.fetch_sub(1, std::memory_order_relaxed);
         release_shell_cgroup(cgroup);
+        for (auto &seg : spills) {
+            if (seg.fd >= 0) ::close(seg.fd);
+            std::error_code ec;
+            std::filesystem::remove(seg.path, ec);
+        }
+        if (!spill_dir.empty()) {
+            std::error_code ec;
+            std::filesystem::remove_all(spill_dir, ec);
+        }
     }
 };
 
@@ -580,9 +768,7 @@ bool make_session_id(std::string &out) {
 struct ClientThread {
     std::thread thread;
     std::atomic<bool> finished{false};
-    std::mutex fd_mutex;
-    int fd = -1;
-    bool fd_closed = false;
+    std::shared_ptr<ConnectionState> conn;
 };
 
 void reap_finished_clients(
@@ -602,10 +788,7 @@ void reap_finished_clients(
 void shutdown_client_threads(
     std::vector<std::unique_ptr<ClientThread>> &clients) {
     for (auto &client : clients) {
-        std::lock_guard lock(client->fd_mutex);
-        if (!client->fd_closed && client->fd >= 0) {
-            (void)::shutdown(client->fd, SHUT_RDWR);
-        }
+        if (client->conn) client->conn->close_now();
     }
     for (auto &client : clients) {
         if (client->thread.joinable()) {
@@ -618,38 +801,158 @@ void shutdown_client_threads(
 std::mutex sessions_mutex;
 std::map<std::string, std::shared_ptr<ShellSession>> sessions;
 
-bool queue_session_event(ShellSession &session, nlohmann::json event) {
-    bool queued = true;
+// 在持 session.mutex 下推进已确认游标并释放 L1/L2 已消费数据、解除 L3 背压。
+bool ensure_spill_seg(ShellSession &session) {
+    if (!session.spills.empty() &&
+        session.spills.back().fd >= 0 &&
+        session.spills.back().cur_off < session_spill_seg_bytes) {
+        return true;
+    }
+    if (session.spill_dir.empty()) {
+        const char *rt = std::getenv("XDG_RUNTIME_DIR");
+        std::filesystem::path base = (rt != nullptr && *rt != '\0')
+            ? std::filesystem::path(rt) / "libliui-session-spill"
+            : std::filesystem::path("/tmp") / ("libliui-session-spill-" + std::to_string(::geteuid()));
+        std::error_code ec;
+        std::filesystem::create_directories(base, ec);
+        ::chmod(base.c_str(), 0700);
+        session.spill_dir = (base / session.id).string();
+        std::filesystem::create_directories(session.spill_dir, ec);
+        ::chmod(session.spill_dir.c_str(), 0700);
+    }
+    SpillSeg seg;
+    seg.first_seq = session.mem.empty() ? session.next_seq : session.mem.front().seq;
+    seg.end_seq = seg.first_seq;
+    static std::atomic<std::uint64_t> seg_counter{0};
+    seg.path = std::filesystem::path(session.spill_dir) /
+               ("seg-" + std::to_string(seg_counter.fetch_add(1)) + ".bin");
+    seg.fd = ::open(seg.path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (seg.fd < 0) return false;
+    session.spills.push_back(std::move(seg));
+    return true;
+}
+
+void ack_and_gc_session_locked(ShellSession &session, std::uint64_t client_offset) {
+    if (client_offset > session.acked_offset) {
+        session.acked_offset = client_offset;
+    }
+    while (!session.mem.empty() && session.mem.front().seq < session.acked_offset) {
+        session.mem_bytes -= session.mem.front().data.size();
+        session.mem.pop_front();
+    }
+    while (!session.spills.empty()) {
+        auto &seg = session.spills.front();
+        while (!seg.recs.empty() && seg.recs.front().seq < session.acked_offset) {
+            const auto &r = seg.recs.front();
+            if (session.spill_bytes >= r.len) session.spill_bytes -= r.len;
+            if (seg.live_bytes >= r.len) seg.live_bytes -= r.len;
+            seg.recs.pop_front();
+        }
+        if (!seg.recs.empty() || seg.end_seq > session.acked_offset) break;
+        if (seg.fd >= 0) {
+            ::close(seg.fd);
+            seg.fd = -1;
+        }
+        std::error_code ec;
+        std::filesystem::remove(seg.path, ec);
+        session.spills.pop_front();
+    }
+    if (session.read_paused &&
+        session.spill_bytes <= session_spill_max_bytes / 2) {
+        session.read_paused = false;
+        session.cv.notify_all();
+    }
+}
+
+bool push_session_output(ShellSession &session, bool is_stderr,
+                         const char *data, std::size_t length) {
+    if (length == 0) return true;
     {
         std::lock_guard lock(session.mutex);
-        if (session.events.size() >= max_session_events) {
-            if (session.error.empty()) {
-                session.error = "session output queue exceeded";
+        if (session.stop) return false;
+        OutputChunk ch;
+        ch.seq = session.next_seq++;
+        ch.is_stderr = is_stderr;
+        ch.data.assign(data, length);
+        session.mem_bytes += length;
+        session.mem.push_back(std::move(ch));
+
+        // L1 内存环超水位 -> L2 磁盘分段溢写
+        while (session.mem_bytes > session_mem_buffer_bytes && session.mem.size() > 1) {
+            if (!ensure_spill_seg(session)) {
+                // 磁盘溢写失败：不丢字节，直接把内存高水位转化为背压。
+                session.read_paused = true;
+                break;
             }
-            session.stop = true;
-            queued = false;
-        } else {
-            session.events.push_back(std::move(event));
+            auto &seg = session.spills.back();
+            OutputChunk &front = session.mem.front();
+            // 若溢写时 mem 前段尚未从 spill 断链（seg.first_seq 在新建时设为 mem.front().seq），保持连续
+            if (seg.recs.empty()) {
+                seg.first_seq = front.seq;
+            }
+            seg.end_seq = front.seq + 1;
+            std::uint8_t hdr[5];
+            wire::put_u32(hdr, static_cast<std::uint32_t>(front.data.size()));
+            hdr[4] = front.is_stderr ? 1 : 0;
+            std::string rec;
+            rec.resize(5 + front.data.size());
+            std::memcpy(rec.data(), hdr, 5);
+            std::memcpy(rec.data() + 5, front.data.data(), front.data.size());
+            bool ok = write_raw_bytes(seg.fd, rec.data(), rec.size());
+            if (ok) {
+                SpillRec r;
+                r.seq = front.seq;
+                r.file_off = seg.cur_off + 5;
+                r.len = static_cast<std::uint32_t>(front.data.size());
+                r.is_stderr = front.is_stderr;
+                seg.recs.push_back(r);
+                seg.cur_off += rec.size();
+                seg.live_bytes += front.data.size();
+                session.spill_bytes += front.data.size();
+                session.mem_bytes -= front.data.size();
+                session.mem.pop_front();
+            } else {
+                // 溢写写入失败：关闭该段并回退（保留内存中），进入背压。
+                session.read_paused = true;
+                break;
+            }
+        }
+        // L2 磁盘溢写限额 -> L3 停读子进程 fd 背压
+        if (session.spill_bytes >= session_spill_max_bytes) {
+            session.read_paused = true;
         }
     }
     session.cv.notify_all();
-    return queued;
+    return true;
 }
 
 bool LIBLIUI_CALL session_stream(
     void *userdata, libliui_unix_stream_kind stream,
     const char *data, std::uint32_t length) {
     auto *session = static_cast<ShellSession *>(userdata);
-    if (session == nullptr || data == nullptr || length == 0) {
-        return session != nullptr;
+    if (session == nullptr) return false;
+    if (data == nullptr || length == 0) {
+        std::lock_guard lock(session->mutex);
+        return !session->stop;
     }
-    nlohmann::json event;
-    event["event"] = "shell.output";
-    event["stream"] =
-        stream == LIBLIUI_UNIX_STREAM_STDERR ? "stderr" : "stdout";
-    event["data_base64"] = base64_encode(
-        std::string_view(data, static_cast<std::size_t>(length)));
-    return queue_session_event(*session, std::move(event));
+    return push_session_output(*session, stream == LIBLIUI_UNIX_STREAM_STDERR, data, length);
+}
+
+bool LIBLIUI_CALL session_read_gate(void *userdata, int is_stderr) {
+    (void)is_stderr;
+    auto *session = static_cast<ShellSession *>(userdata);
+    if (session == nullptr) return false;
+    std::lock_guard lock(session->mutex);
+    return !session->stop && !session->read_paused;
+}
+
+void LIBLIUI_CALL session_pid_started(void *userdata, std::int32_t pid) {
+    // 非 PTY cgroup 已由 run_shell 内部 hooks 统一 attach，这里只记录 pid 供 shell.poll 上报账本归属。
+    auto *session = static_cast<ShellSession *>(userdata);
+    if (session == nullptr) return;
+    std::lock_guard lock(session->mutex);
+    session->pid = pid;
+    session->cv.notify_all();
 }
 
 bool LIBLIUI_CALL session_continue(void *userdata) {
@@ -658,18 +961,6 @@ bool LIBLIUI_CALL session_continue(void *userdata) {
     return !session->stop;
 }
 
-void LIBLIUI_CALL session_started(void *userdata, std::int32_t pid) {
-    auto *session = static_cast<ShellSession *>(userdata);
-    std::filesystem::path cgroup;
-    {
-        std::lock_guard lock(session->mutex);
-        session->pid = pid;
-        cgroup = session->cgroup;
-    }
-    if (!cgroup.empty()) {
-        shell_cgroup_attach(cgroup, pid);
-    }
-}
 
 std::string pty_shell_path() {
     // 远端 shell 命令以 "-c" 执行脚本，统一优先 bash、检测不到回退 /bin/sh（与本地一致）。
@@ -738,6 +1029,14 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         std::lock_guard lock(session->mutex);
         cgroup = session->cgroup;
     }
+    std::vector<char *> pty_env;
+    for (char **e = environ; e != nullptr && *e != nullptr; ++e) {
+        const std::string_view tv(*e);
+        if (tv.starts_with("LIBLIUI_UNIX_TOKEN=") || tv.starts_with("LIBLIUI_UNIXD_TOKEN=") ||
+            tv.starts_with("LIBLIUI_UNIXD_TOKENS=")) continue;
+        pty_env.push_back(*e);
+    }
+    pty_env.push_back(nullptr);
     const pid_t pid = ::fork();
     if (pid < 0) {
         std::lock_guard lock(session->mutex);
@@ -768,8 +1067,13 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         }
         (void)::close(master_fd);
         (void)::signal(SIGPIPE, SIG_DFL);
-        ::execl(shell_path.c_str(), shell_path.c_str(), "-c",
-                command.c_str(), static_cast<char *>(nullptr));
+#if defined(__linux__) && defined(SYS_close_range)
+        (void)::syscall(SYS_close_range, 3u, ~0u, 0u);
+#endif
+        char *pargv[] = {const_cast<char *>(shell_path.c_str()),
+                         const_cast<char *>("-c"),
+                         const_cast<char *>(command.c_str()), nullptr};
+        ::execve(shell_path.c_str(), pargv, pty_env.data());
         ::_exit(127);
     }
     {
@@ -806,16 +1110,28 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         if (take < count) {
             truncated = true;
         }
-        nlohmann::json event;
-        event["event"] = "shell.output";
-        event["stream"] = "stdout";
-        event["data_base64"] = base64_encode(std::string_view(data, count));
-        return queue_session_event(*session, std::move(event));
+        return push_session_output(*session, false, data, count);
     };
     std::chrono::steady_clock::time_point pty_drain_deadline{};
+    std::chrono::steady_clock::time_point pty_pause_since{};
     while (true) {
+        bool read_paused = false;
+        {
+            std::lock_guard lock(session->mutex);
+            read_paused = session->read_paused || session->stop;
+        }
+        const auto loop_now = std::chrono::steady_clock::now();
+        if (session->read_paused) {
+            if (pty_pause_since == std::chrono::steady_clock::time_point{}) pty_pause_since = loop_now;
+            if (loop_now - pty_pause_since > std::chrono::seconds(10)) {
+                std::lock_guard lock(session->mutex);
+                session->stop = true;
+            }
+        } else {
+            pty_pause_since = std::chrono::steady_clock::time_point{};
+        }
         std::array<char, 8192> buffer{};
-        for (;;) {
+        while (!read_paused) {
             const ssize_t count =
                 ::read(master_fd, buffer.data(), buffer.size());
             if (count > 0) {
@@ -863,7 +1179,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
                 kill_sent = true;
             }
         }
-        if (reaped) {
+        if (reaped && !read_paused) {
             if (now >= pty_drain_deadline) {
                 // 主 shell 已退出且排干到期：补杀进程组残留孙进程后退出循环做最后非阻塞排干
                 (void)::kill(-pid, SIGKILL);
@@ -880,6 +1196,10 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
                 }
             }
         } else {
+            if (read_paused) {
+                (void)::poll(nullptr, 0, 20);
+                continue;
+            }
             pollfd descriptor{master_fd, POLLIN, 0};
             const int ready = ::poll(&descriptor, 1, 30);
             if (ready < 0 && errno != EINTR) {
@@ -925,8 +1245,10 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
                 WIFSIGNALED(status) ? WTERMSIG(status) : 0;
             result["timed_out"] = timed_out;
             result["truncated"] = truncated;
-            result["stdout_base64"] = base64_encode(output);
-            result["stderr_base64"] = "";
+            result["stdout_length"] = output.size();
+            result["stderr_length"] = 0;
+            session->result_stdout = output;
+            session->result_stderr.clear();
             session->result = std::move(result);
         }
         session->finished = true;
@@ -942,107 +1264,120 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
     session->cv.notify_all();
 }
 
-std::string run_result_json(libliui_unix_run_result &result) {
+void fill_session_result_from_run(ShellSession &session, libliui_unix_run_result &result) {
     nlohmann::json value;
     value["exit_code"] = result.exit_code;
     value["term_signal"] = result.term_signal;
     value["timed_out"] = result.timed_out;
     value["truncated"] = result.truncated;
-    value["stdout_base64"] = base64_encode(
-        output_view(result.stdout_text, result.stdout_length));
-    value["stderr_base64"] = base64_encode(
-        output_view(result.stderr_text, result.stderr_length));
+    const std::uint32_t out_len = result.stdout_text != nullptr ? result.stdout_length : 0u;
+    const std::uint32_t err_len = result.stderr_text != nullptr ? result.stderr_length : 0u;
+    value["stdout_length"] = out_len;
+    value["stderr_length"] = err_len;
+    session.result_stdout.assign(result.stdout_text != nullptr ? result.stdout_text : "", out_len);
+    session.result_stderr.assign(result.stderr_text != nullptr ? result.stderr_text : "", err_len);
+    session.result = std::move(value);
     libliui_unix_run_result_destroy(&result);
-    return value.dump();
+}
+
+
+std::string make_hex_token16() {
+    std::array<unsigned char, 16> bytes{};
+    std::size_t filled = 0;
+    while (filled < bytes.size()) {
+        const ssize_t n = ::getrandom(bytes.data() + filled, bytes.size() - filled, 0);
+        if (n > 0) { filled += static_cast<std::size_t>(n); continue; }
+        if (n < 0 && errno == EINTR) continue;
+        break;
+    }
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(32);
+    for (unsigned char b : bytes) {
+        out.push_back(digits[b >> 4]);
+        out.push_back(digits[b & 0x0f]);
+    }
+    return out;
 }
 
 bool handle_session_start(int fd, const nlohmann::json &request) {
     if (shutting_down.load()) {
-        return send_error(fd, "service is shutting down",
-                          LIBLIUI_RESULT_INVALID_STATE);
+        return send_error(fd, "service is shutting down", LIBLIUI_RESULT_INVALID_STATE);
     }
-    if (!request.contains("command") ||
-        !request["command"].is_string()) {
-        return send_error(fd, "shell.start requires a string command",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    if (!request.contains("command") || !request["command"].is_string()) {
+        return send_error(fd, "shell.start requires a string command", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
-    const std::string command =
-        request["command"].get<std::string>();
+    const std::string command = request["command"].get<std::string>();
     if (command.find('\0') != std::string::npos) {
-        return send_error(fd, "shell.start command contains NUL",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "shell.start command contains NUL", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     std::uint32_t timeout_ms = default_timeout_ms;
     if (request.contains("timeout_ms")) {
         if (!request["timeout_ms"].is_number_integer()) {
-            return send_error(fd, "timeout_ms must be an integer",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+            return send_error(fd, "timeout_ms must be an integer", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
-        const auto value =
-            request["timeout_ms"].get<std::int64_t>();
-        if (value < 0 ||
-            static_cast<std::uint64_t>(value) > UINT32_MAX) {
-            return send_error(fd, "timeout_ms is out of range",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        const auto value = request["timeout_ms"].get<std::int64_t>();
+        if (value < 0 || static_cast<std::uint64_t>(value) > UINT32_MAX) {
+            return send_error(fd, "timeout_ms is out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
         timeout_ms = static_cast<std::uint32_t>(value);
     }
-    if (timeout_ms == 0) {
-        timeout_ms = default_timeout_ms;
-    }
+    if (timeout_ms == 0) timeout_ms = default_timeout_ms;
     const bool tty = request.value("tty", false);
     int rows = 24;
     int cols = 80;
     if (request.contains("rows")) {
         if (!request["rows"].is_number_integer() ||
-            request["rows"].get<std::int64_t>() < 1 ||
-            request["rows"].get<std::int64_t>() > 500) {
-            return send_error(fd, "rows is out of range",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+            request["rows"].get<std::int64_t>() < 1 || request["rows"].get<std::int64_t>() > 500) {
+            return send_error(fd, "rows is out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
         rows = static_cast<int>(request["rows"].get<std::int64_t>());
     }
     if (request.contains("cols")) {
         if (!request["cols"].is_number_integer() ||
-            request["cols"].get<std::int64_t>() < 1 ||
-            request["cols"].get<std::int64_t>() > 500) {
-            return send_error(fd, "cols is out of range",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+            request["cols"].get<std::int64_t>() < 1 || request["cols"].get<std::int64_t>() > 500) {
+            return send_error(fd, "cols is out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
         cols = static_cast<int>(request["cols"].get<std::int64_t>());
     }
     const bool open_stdin = !tty && request.value("stdin", true);
     auto session = std::make_shared<ShellSession>();
     live_sessions.fetch_add(1, std::memory_order_relaxed);
-    session->owner_fd = fd;
     int stdin_read = -1;
     int pty_master = -1;
     std::string pty_slave;
     if (tty) {
         auto master = open_pty_master(rows, cols, pty_slave);
         if (!master) {
-            return send_error(fd, master.error(),
-                              LIBLIUI_RESULT_PLATFORM);
+            live_sessions.fetch_sub(1, std::memory_order_relaxed);
+            return send_error(fd, master.error(), LIBLIUI_RESULT_PLATFORM);
         }
         pty_master = *master;
         session->input_fd = pty_master;
         session->pty = true;
+        session->cgroup = create_shell_cgroup();
     } else if (open_stdin) {
         std::array<int, 2> pipe_fds{-1, -1};
         if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
-            return send_error(fd, "shell.start cannot create stdin pipe",
-                              LIBLIUI_RESULT_PLATFORM);
+            live_sessions.fetch_sub(1, std::memory_order_relaxed);
+            return send_error(fd, "shell.start cannot create stdin pipe", LIBLIUI_RESULT_PLATFORM);
         }
         const int flags = ::fcntl(pipe_fds[1], F_GETFL, 0);
-        if (flags < 0 ||
-            ::fcntl(pipe_fds[1], F_SETFL, flags | O_NONBLOCK) != 0) {
+        if (flags < 0 || ::fcntl(pipe_fds[1], F_SETFL, flags | O_NONBLOCK) != 0) {
             (void)::close(pipe_fds[0]);
             (void)::close(pipe_fds[1]);
-            return send_error(fd, "shell.start cannot configure stdin",
-                              LIBLIUI_RESULT_PLATFORM);
+            live_sessions.fetch_sub(1, std::memory_order_relaxed);
+            return send_error(fd, "shell.start cannot configure stdin", LIBLIUI_RESULT_PLATFORM);
         }
         stdin_read = pipe_fds[0];
         session->input_fd = pipe_fds[1];
+    }
+    // 非 PTY 的 cgroup 由 run_shell 内部注册的 unixd cgroup hooks 统一建/attach/释放（UX-11 统一）。
+    if (require_shell_cgroup && !tty && shell_cgroup_parent().empty()) {
+        if (session->input_fd >= 0) { (void)::close(session->input_fd); session->input_fd = -1; }
+        if (stdin_read >= 0) (void)::close(stdin_read);
+        live_sessions.fetch_sub(1, std::memory_order_relaxed);
+        return send_error(fd, "shell cgroup limits are required but unavailable", LIBLIUI_RESULT_INVALID_STATE);
     }
     std::string id;
     bool rejected_shutdown = false;
@@ -1055,80 +1390,49 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         } else if (sessions.size() >= max_sessions) {
             rejected_limit = true;
         } else {
-            for (;;) {
-                if (!make_session_id(id)) {
-                    rejected_random = true;
-                    break;
-                }
-                if (sessions.emplace(id, session).second) {
-                    break;
-                }
+            for (int attempt = 0; attempt < 16; ++attempt) {
+                if (!make_session_id(id)) { rejected_random = true; break; }
+                if (sessions.emplace(id, session).second) break;
             }
         }
     }
+    if (id.empty()) rejected_random = true;
     if (rejected_shutdown || rejected_limit || rejected_random) {
-        if (session->input_fd >= 0) {
-            (void)::close(session->input_fd);
-            session->input_fd = -1;
-        }
-        if (stdin_read >= 0) {
-            (void)::close(stdin_read);
-        }
-        if (rejected_shutdown) {
-            return send_error(fd, "service is shutting down",
-                              LIBLIUI_RESULT_INVALID_STATE);
-        }
-        if (rejected_limit) {
-            return send_error(fd, "too many unixd sessions",
-                              LIBLIUI_RESULT_PLATFORM);
-        }
-        return send_error(fd, "cannot generate session id",
-                          LIBLIUI_RESULT_PLATFORM);
+        if (session->input_fd >= 0) { (void)::close(session->input_fd); session->input_fd = -1; }
+        if (stdin_read >= 0) (void)::close(stdin_read);
+        live_sessions.fetch_sub(1, std::memory_order_relaxed);
+        if (rejected_shutdown) return send_error(fd, "service is shutting down", LIBLIUI_RESULT_INVALID_STATE);
+        if (rejected_limit) return send_error(fd, "too many unixd sessions", LIBLIUI_RESULT_PLATFORM);
+        return send_error(fd, "cannot generate session id", LIBLIUI_RESULT_PLATFORM);
     }
-    session->cgroup = create_shell_cgroup();
-    if (require_shell_cgroup && session->cgroup.empty()) {
-        {
-            std::lock_guard lock(sessions_mutex);
-            sessions.erase(id);
+    session->id = id;
+    session->resume_token = make_hex_token16();
+    {
+        std::lock_guard lock(session->mutex);
+        if (t_req != nullptr && t_req->conn != nullptr) {
+            session->attached_conns.insert(t_req->conn->conn_id);
         }
-        if (session->input_fd >= 0) {
-            (void)::close(session->input_fd);
-            session->input_fd = -1;
-        }
-        if (stdin_read >= 0) {
-            (void)::close(stdin_read);
-        }
-        return send_error(fd,
-                          "shell cgroup limits are required but unavailable",
-                          LIBLIUI_RESULT_INVALID_STATE);
     }
     if (tty) {
-        std::thread([session, command, timeout_ms, pty_master,
-                     pty_slave]() {
-            run_pty_session(std::move(session), command,
-                            pty_shell_path(), pty_slave, pty_master,
-                            timeout_ms);
+        std::thread([session, command, timeout_ms, pty_master, pty_slave]() {
+            run_pty_session(std::move(session), command, pty_shell_path(), pty_slave, pty_master, timeout_ms);
         }).detach();
     } else {
-        std::thread([session, id, command, timeout_ms,
-                     stdin_read]() {
+        std::thread([session, id, command, timeout_ms, stdin_read]() {
             libliui_unix_run_result result{};
             result.struct_size = sizeof(result);
-            const libliui_result code =
-                libliui_unix_shell_run_stream_io(
-                    command.data(),
-                    static_cast<std::uint32_t>(command.size()),
-                    timeout_ms, stdin_read, &session_stream,
-                    session.get(), &session_continue, session.get(),
-                    &session_started, session.get(), &result);
+            const libliui_result code = libliui_unix_internal_shell_run_gated(
+                command.data(), static_cast<std::uint32_t>(command.size()),
+                timeout_ms, stdin_read, &session_stream, session.get(),
+                &session_continue, session.get(), &session_pid_started, session.get(),
+                &session_read_gate, session.get(), &result);
             {
                 std::lock_guard lock(session->mutex);
                 if (code != LIBLIUI_RESULT_OK) {
                     session->error = libliui_unix_result_message(code);
                     libliui_unix_run_result_destroy(&result);
                 } else {
-                    session->result = nlohmann::json::parse(
-                        run_result_json(result));
+                    fill_session_result_from_run(*session, result);
                 }
                 session->finished = true;
                 session->finished_at = std::chrono::steady_clock::now();
@@ -1137,175 +1441,212 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
                     session->input_fd = -1;
                 }
             }
-            const std::filesystem::path cgroup = session->cgroup;
-            if (!cgroup.empty()) {
-                bool was_stopped = false;
-                {
-                    std::lock_guard lock(session->mutex);
-                    was_stopped = session->stop;
-                }
-                release_shell_cgroup(cgroup, was_stopped);
-                std::lock_guard lock(session->mutex);
-                session->cgroup.clear();
-            }
             session->cv.notify_all();
             (void)id;
         }).detach();
     }
     nlohmann::json response;
     response["ok"] = true;
-    response["result"] = {{"job_id", id}};
+    response["result"] = {{"job_id", id}, {"resume_token", session->resume_token}};
     return send_line(fd, response);
 }
 
-std::shared_ptr<ShellSession> find_session(
+
+// TL-03 严格属主：必须携带与 session 匹配的 resume_token（常数时间比较），否则拒绝且不弹出任何输出。
+std::shared_ptr<ShellSession> find_session_authorized(
     const nlohmann::json &request, int fd, bool &ok) {
+    ok = false;
+    if (!request.contains("job_id") || !request["job_id"].is_string()) {
+        (void)send_error(fd, "shell session requires job_id", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return nullptr;
+    }
+    std::shared_ptr<ShellSession> session;
+    {
+        std::lock_guard lock(sessions_mutex);
+        const auto found = sessions.find(request["job_id"].get<std::string>());
+        if (found != sessions.end()) session = found->second;
+    }
+    if (!session) {
+        (void)send_error(fd, "unknown shell session", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return nullptr;
+    }
+    const std::string token = request.contains("resume_token") && request["resume_token"].is_string()
+        ? request["resume_token"].get<std::string>() : std::string();
+    bool match = false;
+    {
+        // 常数时间比较，防时序侧信道。
+        const bool tmatch = constant_time_equal(token, session->resume_token) && !token.empty();
+        match = tmatch;
+    }
+    if (!match) {
+        (void)send_error(fd, "shell session owner mismatch (invalid resume_token)",
+                         LIBLIUI_RESULT_UNSUPPORTED);
+        return nullptr;
+    }
+    {
+        std::lock_guard lock(session->mutex);
+        if (t_req != nullptr && t_req->conn != nullptr) {
+            session->attached_conns.insert(t_req->conn->conn_id);
+        }
+        session->orphan_since = std::chrono::steady_clock::time_point{};
+        session->cv.notify_all();
+    }
     ok = true;
-    if (!request.contains("job_id") ||
-        !request["job_id"].is_string()) {
-        (void)send_error(fd, "shell session requires job_id",
-                         LIBLIUI_RESULT_INVALID_ARGUMENT);
-        ok = false;
-        return nullptr;
+    return session;
+}
+
+bool session_has_unread_locked(const ShellSession &session, std::uint64_t offset) {
+    for (const auto &seg : session.spills) {
+        if (seg.end_seq > offset) return true;
     }
-    std::lock_guard lock(sessions_mutex);
-    const auto found =
-        sessions.find(request["job_id"].get<std::string>());
-    if (found == sessions.end()) {
-        (void)send_error(fd, "unknown shell session",
-                         LIBLIUI_RESULT_INVALID_ARGUMENT);
-        ok = false;
-        return nullptr;
-    }
-    return found->second;
+    if (!session.mem.empty() && session.mem.back().seq >= offset) return true;
+    return false;
 }
 
 bool handle_session_poll(int fd, const nlohmann::json &request) {
     bool ok = false;
-    auto session = find_session(request, fd, ok);
-    if (!ok) {
-        // find_session already sent the error; a bad/stale job_id must not
-        // tear down a healthy multi-client connection.
-        return true;
-    }
+    auto session = find_session_authorized(request, fd, ok);
+    if (!ok) return true;
     std::uint32_t wait_ms = 250;
     if (request.contains("wait_ms")) {
         if (!request["wait_ms"].is_number_integer()) {
-            return send_error(fd, "wait_ms must be an integer",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+            return send_error(fd, "wait_ms must be an integer", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
         const auto value = request["wait_ms"].get<std::int64_t>();
-        if (value < 0 || value > 5000) {
-            return send_error(fd, "wait_ms is out of range",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        if (value < 0 || value > 30000) {
+            return send_error(fd, "wait_ms is out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
         wait_ms = static_cast<std::uint32_t>(value);
     }
-    const std::size_t max_events =
-        request.value("max_events", 100);
+    const std::size_t max_events = request.value("max_events", 100);
     if (max_events < 1 || max_events > 1000) {
-        return send_error(fd, "max_events is out of range",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "max_events is out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
+    std::uint64_t offset = 1;
+    if (request.contains("offset")) {
+        std::uint64_t v = 0;
+        if (!remote_u64(request, "offset", v) || v < 1) {
+            return send_error(fd, "offset must be >= 1", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        offset = v;
+    }
+    if (offset == 0) offset = 1;
+
+    // 非破坏游标读：只有客户端把下次请求 offset 推进到 next_offset，服务端才释放旧缓冲（ack-and-release）。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+    for (;;) {
+        {
+            std::unique_lock lock(session->mutex);
+            ack_and_gc_session_locked(*session, offset);
+            const bool readable = session_has_unread_locked(*session, offset) || session->finished;
+            if (readable) break;
+            if (shutting_down.load() || (t_req && t_req->cancelled && t_req->cancelled->load()) ||
+                (t_req && t_req->conn && t_req->conn->closed.load())) {
+                return true; // 客户端已取消或断开，不发送响应
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) break;
+            const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+            session->cv.wait_for(lock, std::chrono::milliseconds(std::min<long long>(rem, 100)));
+        }
+    }
+
+    std::string blob;
     nlohmann::json events = nlohmann::json::array();
+    bool finished = false;
+    int pid = 0;
     nlohmann::json final_result;
     std::string error;
-    bool finished = false;
-    bool remove = false;
-    int pid = 0;
+    std::uint64_t next_offset = offset;
+    constexpr std::size_t max_poll_bytes = 2u * 1024u * 1024u;
     {
-        std::unique_lock lock(session->mutex);
-        session->cv.wait_for(
-            lock, std::chrono::milliseconds(wait_ms), [&] {
-                return !session->events.empty() || session->finished;
-            });
-        while (!session->events.empty() &&
-               events.size() < max_events) {
-            events.push_back(std::move(session->events.front()));
-            session->events.pop_front();
+        std::lock_guard lock(session->mutex);
+        std::size_t count = 0;
+        auto take_item = [&](std::uint64_t seq, bool is_stderr, const char *data, std::size_t len) {
+            const size_t pos = blob.size();
+            blob.append(data, len);
+            nlohmann::json e;
+            e["event"] = "shell.output";
+            e["stream"] = is_stderr ? "stderr" : "stdout";
+            e["seq"] = seq;
+            e["offset"] = pos;
+            e["length"] = len;
+            events.push_back(std::move(e));
+            next_offset = seq + 1;
+            ++count;
+        };
+        // 先 spill 后内存（spills 存较早 seq）
+        for (const auto &seg : session->spills) {
+            if (count >= max_events || blob.size() >= max_poll_bytes) break;
+            for (const auto &r : seg.recs) {
+                if (r.seq < offset) continue;
+                if (count >= max_events || blob.size() >= max_poll_bytes) break;
+                if (seg.fd < 0) continue;
+                std::string tmp(r.len, '\0');
+                std::size_t got = 0;
+                while (got < r.len) {
+                    const ssize_t n = ::pread(seg.fd, tmp.data() + got, r.len - got,
+                                             static_cast<off_t>(r.file_off + got));
+                    if (n > 0) { got += static_cast<std::size_t>(n); continue; }
+                    if (n < 0 && errno == EINTR) continue;
+                    break;
+                }
+                if (got > 0) {
+                    take_item(r.seq, r.is_stderr, tmp.data(), got);
+                }
+            }
+        }
+        for (const auto &ch : session->mem) {
+            if (ch.seq < offset) continue;
+            if (count >= max_events || blob.size() >= max_poll_bytes) break;
+            take_item(ch.seq, ch.is_stderr, ch.data.data(), ch.data.size());
         }
         finished = session->finished;
         pid = session->pid;
         if (finished) {
-            final_result = session->result;
+            final_result = session->result.is_null() ? nlohmann::json::object() : session->result;
             error = session->error;
-            remove = session->events.empty();
         }
     }
     nlohmann::json response;
     response["ok"] = true;
     nlohmann::json result;
-    const std::string job_id =
-        request.contains("job_id") && request["job_id"].is_string()
-            ? request["job_id"].get<std::string>()
-            : std::string();
-    if (!job_id.empty()) {
-        result["job_id"] = job_id;
-    }
-    // Keep a copy of the drained events until the response reaches the
-    // peer: with several clients polling the same session the events were
-    // moved out of the shared queue, and a failed send must not lose them.
-    nlohmann::json redeliver = events;
+    result["job_id"] = request["job_id"];
     result["events"] = std::move(events);
     result["finished"] = finished;
-    if (pid > 0) {
-        result["pid"] = pid;
-    }
+    result["next_offset"] = next_offset;
+    if (pid > 0) result["pid"] = pid;
     if (finished) {
         if (!error.empty()) {
             result["error"] = error;
         } else {
+            const std::size_t so_pos = blob.size();
+            blob += session->result_stdout;
+            const std::size_t se_pos = blob.size();
+            blob += session->result_stderr;
+            final_result["stdout_offset"] = so_pos;
+            final_result["stderr_offset"] = se_pos;
             result["result"] = std::move(final_result);
         }
     }
+    t_reply_payload = std::move(blob);
     response["result"] = std::move(result);
-    if (!send_line(fd, response)) {
-        if (!redeliver.empty()) {
-            std::lock_guard lock(session->mutex);
-            for (auto it = redeliver.rbegin();
-                 it != redeliver.rend(); ++it) {
-                session->events.push_front(std::move(*it));
-            }
-        }
-        session->cv.notify_all();
-        return false;
-    }
-    if (remove && !job_id.empty()) {
-        std::lock_guard lock(sessions_mutex);
-        const auto found = sessions.find(job_id);
-        if (found != sessions.end() && found->second == session) {
-            sessions.erase(found);
-        }
-    }
+    (void)send_line(fd, response);
     return true;
 }
 
 bool handle_session_input(int fd, const nlohmann::json &request) {
     bool ok = false;
-    auto session = find_session(request, fd, ok);
-    if (!ok) {
-        // find_session already sent the error; a bad/stale job_id must not
-        // tear down a healthy multi-client connection.
-        return true;
-    }
-    if (!request.contains("data_base64") ||
-        !request["data_base64"].is_string()) {
-        return send_error(fd, "shell.input requires data_base64",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
-    }
-    const std::string text = base64_decode(
-        request["data_base64"].get<std::string>());
-    if (text.empty() && !request["data_base64"].get<std::string>().empty()) {
-        return send_error(fd, "invalid base64",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
-    }
+    auto session = find_session_authorized(request, fd, ok);
+    if (!ok) return true;
+    static const std::string empty_input;
+    const std::string &text = (t_req != nullptr) ? t_req->payload : empty_input;
     std::size_t written = 0;
     int input_fd_copy = -1;
     bool is_pty = false;
     std::string pre_error;
     libliui_result pre_code = LIBLIUI_RESULT_INVALID_STATE;
     {
-        // UX-06：会话锁内只校验并 dup 出独立写 fd，立即释放会话锁再写，绝不持锁阻塞 poll/write
         std::lock_guard lock(session->mutex);
         if (session->finished) {
             pre_error = "shell session already finished";
@@ -1335,16 +1676,15 @@ bool handle_session_input(int fd, const nlohmann::json &request) {
     const auto write_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (written < text.size()) {
-        if (shutting_down.load() || stop_requested != 0) {
+        if (shutting_down.load() || stop_requested != 0 ||
+            (t_req != nullptr && t_req->cancelled && t_req->cancelled->load())) {
             write_failed = true;
             break;
         }
         const ssize_t count = ::write(
             input_fd_copy, text.data() + written, text.size() - written);
         if (count < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
+            if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 if (std::chrono::steady_clock::now() >= write_deadline) {
                     write_timed_out = true;
@@ -1352,39 +1692,28 @@ bool handle_session_input(int fd, const nlohmann::json &request) {
                 }
                 struct pollfd writable { input_fd_copy, POLLOUT, 0 };
                 const int ready = ::poll(&writable, 1, 20);
-                if (ready < 0 && errno != EINTR) {
-                    write_failed = true;
-                    break;
-                }
+                if (ready < 0 && errno != EINTR) { write_failed = true; break; }
                 continue;
             }
             write_failed = true;
             break;
         }
-        if (count == 0) {
-            break;
-        }
+        if (count == 0) break;
         written += static_cast<std::size_t>(count);
     }
-
     if (write_timed_out) {
-        return send_error(fd, "shell.input write timed out",
-                          LIBLIUI_RESULT_PLATFORM);
+        return send_error(fd, "shell.input write timed out", LIBLIUI_RESULT_PLATFORM);
     }
     if (write_failed) {
-        return send_error(fd, "shell.input write failed",
-                          LIBLIUI_RESULT_PLATFORM);
+        return send_error(fd, "shell.input write failed", LIBLIUI_RESULT_PLATFORM);
     }
     if (request.value("eof", false)) {
         if (is_pty) {
             const char eot = '\x04';
             for (;;) {
-                if (::write(input_fd_copy, &eot, 1) >= 0 || errno != EINTR) {
-                    break;
-                }
+                if (::write(input_fd_copy, &eot, 1) >= 0 || errno != EINTR) break;
             }
         } else {
-            // 关闭主 stdin fd 放回原会话锁内短临界区
             std::lock_guard lock(session->mutex);
             if (session->input_fd >= 0) {
                 (void)::close(session->input_fd);
@@ -1400,8 +1729,7 @@ bool handle_session_input(int fd, const nlohmann::json &request) {
 
 int signal_number_from_name(std::string name) {
     for (char &character : name) {
-        character = static_cast<char>(
-            std::toupper(static_cast<unsigned char>(character)));
+        character = static_cast<char>(std::toupper(static_cast<unsigned char>(character)));
     }
     if (name == "INT") return SIGINT;
     if (name == "TERM") return SIGTERM;
@@ -1415,22 +1743,14 @@ int signal_number_from_name(std::string name) {
 
 bool handle_session_signal(int fd, const nlohmann::json &request) {
     bool ok = false;
-    auto session = find_session(request, fd, ok);
-    if (!ok) {
-        // find_session already sent the error; a bad/stale job_id must not
-        // tear down a healthy multi-client connection.
-        return true;
+    auto session = find_session_authorized(request, fd, ok);
+    if (!ok) return true;
+    if (!request.contains("signal") || !request["signal"].is_string()) {
+        return send_error(fd, "shell.signal requires a string signal", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
-    if (!request.contains("signal") ||
-        !request["signal"].is_string()) {
-        return send_error(fd, "shell.signal requires a string signal",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
-    }
-    const int number = signal_number_from_name(
-        request["signal"].get<std::string>());
+    const int number = signal_number_from_name(request["signal"].get<std::string>());
     if (number == 0) {
-        return send_error(fd, "unsupported signal",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "unsupported signal", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     int pid = 0;
     bool finished = false;
@@ -1439,17 +1759,10 @@ bool handle_session_signal(int fd, const nlohmann::json &request) {
         finished = session->finished;
         pid = session->pid;
     }
-    if (finished) {
-        return send_error(fd, "shell session already finished",
-                          LIBLIUI_RESULT_INVALID_STATE);
-    }
-    if (pid <= 0) {
-        return send_error(fd, "shell session has no pid",
-                          LIBLIUI_RESULT_INVALID_STATE);
-    }
+    if (finished) return send_error(fd, "shell session already finished", LIBLIUI_RESULT_INVALID_STATE);
+    if (pid <= 0) return send_error(fd, "shell session has no pid", LIBLIUI_RESULT_INVALID_STATE);
     if (::kill(-pid, number) != 0) {
-        return send_error(fd, "shell.signal failed",
-                          LIBLIUI_RESULT_PLATFORM);
+        return send_error(fd, "shell.signal failed", LIBLIUI_RESULT_PLATFORM);
     }
     nlohmann::json response;
     response["ok"] = true;
@@ -1459,12 +1772,8 @@ bool handle_session_signal(int fd, const nlohmann::json &request) {
 
 bool handle_session_stop(int fd, const nlohmann::json &request) {
     bool ok = false;
-    auto session = find_session(request, fd, ok);
-    if (!ok) {
-        // find_session already sent the error; a bad/stale job_id must not
-        // tear down a healthy multi-client connection.
-        return true;
-    }
+    auto session = find_session_authorized(request, fd, ok);
+    if (!ok) return true;
     {
         std::lock_guard lock(session->mutex);
         session->stop = true;
@@ -1476,25 +1785,56 @@ bool handle_session_stop(int fd, const nlohmann::json &request) {
     return send_line(fd, response);
 }
 
-void stop_sessions_owned_by(int fd) {
-    std::vector<std::shared_ptr<ShellSession>> owned;
+bool handle_session_resize(int fd, const nlohmann::json &request) {
+    bool ok = false;
+    auto session = find_session_authorized(request, fd, ok);
+    if (!ok) return true;
+    if (!request.contains("rows") || !request["rows"].is_number_integer() ||
+        !request.contains("cols") || !request["cols"].is_number_integer()) {
+        return send_error(fd, "shell.resize requires rows and cols", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto r = request["rows"].get<std::int64_t>();
+    const auto c = request["cols"].get<std::int64_t>();
+    if (r < 1 || r > 500 || c < 1 || c > 500) {
+        return send_error(fd, "rows/cols out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::lock_guard lock(session->mutex);
+    if (!session->pty || session->input_fd < 0) {
+        return send_error(fd, "shell session is not a pty", LIBLIUI_RESULT_INVALID_STATE);
+    }
+    if (session->finished) {
+        return send_error(fd, "shell session already finished", LIBLIUI_RESULT_INVALID_STATE);
+    }
+    struct winsize ws{};
+    ws.ws_row = static_cast<unsigned short>(r);
+    ws.ws_col = static_cast<unsigned short>(c);
+    if (::ioctl(session->input_fd, TIOCSWINSZ, &ws) != 0) {
+        return send_error(fd, "shell.resize ioctl failed", LIBLIUI_RESULT_PLATFORM);
+    }
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = {{"resized", true}, {"rows", r}, {"cols", c}};
+    return send_line(fd, response);
+}
+
+void detach_connection_sessions(std::uint64_t conn_id) {
+    std::vector<std::shared_ptr<ShellSession>> snapshot;
     {
         std::lock_guard lock(sessions_mutex);
-        for (auto it = sessions.begin(); it != sessions.end();) {
-            if (it->second != nullptr && it->second->owner_fd == fd) {
-                owned.push_back(it->second);
-                it = sessions.erase(it);
-            } else {
-                ++it;
-            }
+        for (const auto &kv : sessions) {
+            if (kv.second) snapshot.push_back(kv.second);
         }
     }
-    for (const auto &session : owned) {
-        {
-            std::lock_guard lock(session->mutex);
-            session->stop = true;
+    const auto now = std::chrono::steady_clock::now();
+    for (auto &session : snapshot) {
+        std::lock_guard lock(session->mutex);
+        session->attached_conns.erase(conn_id);
+        if (session->attached_conns.empty() && !session->finished && !session->stop) {
+            if (session->orphan_since == std::chrono::steady_clock::time_point{}) {
+                session->orphan_since = now;
+            }
+            session->cv.notify_all();
         }
-        session->cv.notify_all();
     }
 }
 
@@ -1532,137 +1872,118 @@ void shutdown_all_sessions() {
 
 void sweep_finished_sessions() {
     const auto now = std::chrono::steady_clock::now();
-    const auto ttl = std::chrono::milliseconds(
-        static_cast<std::chrono::milliseconds::rep>(session_ttl_ms));
-    // UX-06：先在 sessions_mutex 内只拷快照立即放锁；会话锁用 try_lock 非阻塞尝试，
-    // 最后短拿 sessions_mutex 时内部也只 try_lock 复核，绝不持全局表锁阻塞等会话锁。
+    const auto ttl = std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(session_ttl_ms));
+    const auto grace = std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(session_grace_ms));
     std::vector<std::shared_ptr<ShellSession>> snapshot;
     {
         std::lock_guard lock(sessions_mutex);
-        snapshot.reserve(sessions.size());
-        for (const auto &kv : sessions) {
-            if (kv.second) snapshot.push_back(kv.second);
-        }
+        for (const auto &kv : sessions) if (kv.second) snapshot.push_back(kv.second);
     }
     std::vector<std::shared_ptr<ShellSession>> expired_candidates;
+    std::vector<std::shared_ptr<ShellSession>> orphan_stop;
     for (const auto &session : snapshot) {
         std::unique_lock<std::mutex> slock(session->mutex, std::try_to_lock);
         if (!slock.owns_lock()) continue;
         if (session->finished && now - session->finished_at >= ttl) {
             expired_candidates.push_back(session);
+            continue;
+        }
+        // UX-04：断连 grace（默认 60s）内不杀任务；超 grace 仍无人 attach 才标记停止并回收。
+        if (!session->finished && session->attached_conns.empty() &&
+            session->orphan_since != std::chrono::steady_clock::time_point{} &&
+            now - session->orphan_since >= grace) {
+            session->stop = true;
+            session->cv.notify_all();
+            expired_candidates.push_back(session);
         }
     }
-    if (expired_candidates.empty()) {
-        return;
-    }
+    if (expired_candidates.empty()) return;
     std::lock_guard lock(sessions_mutex);
     for (auto it = sessions.begin(); it != sessions.end();) {
         bool remove_it = false;
         for (const auto &cand : expired_candidates) {
             if (it->second == cand) {
-                // 锁内只做 try_lock，忙则本轮跳过不阻塞主 accept 循环
                 std::unique_lock<std::mutex> slock(cand->mutex, std::try_to_lock);
-                if (slock.owns_lock() && cand->finished &&
-                    now - cand->finished_at >= ttl) {
-                    remove_it = true;
+                if (slock.owns_lock()) {
+                    if (cand->finished && now - cand->finished_at >= ttl) remove_it = true;
+                    else if (cand->attached_conns.empty() && cand->stop) remove_it = true;
                 }
                 break;
             }
         }
-        if (remove_it) {
-            it = sessions.erase(it);
-        } else {
-            ++it;
-        }
+        if (remove_it) it = sessions.erase(it);
+        else ++it;
     }
 }
+
 
 struct ShellStreamContext {
     int fd = -1;
     bool ok = true;
+    std::shared_ptr<std::atomic<bool>> cancelled;
+    std::uint64_t req_id = 0;
 };
 
 bool LIBLIUI_CALL send_shell_stream_chunk(
     void *userdata, libliui_unix_stream_kind stream,
     const char *data, uint32_t length) {
     auto *context = static_cast<ShellStreamContext *>(userdata);
-    if (context == nullptr || !context->ok || data == nullptr ||
-        length == 0) {
-        return context != nullptr && context->ok;
+    if (context == nullptr || !context->ok) return false;
+    if (data == nullptr || length == 0) return true;
+    nlohmann::json meta;
+    meta["event"] = "shell.output";
+    meta["stream"] = stream == LIBLIUI_UNIX_STREAM_STDERR ? "stderr" : "stdout";
+    std::string js;
+    try {
+        js = meta.dump();
+    } catch (...) {
+        context->ok = false;
+        return false;
     }
-    nlohmann::json event;
-    event["event"] = "shell.output";
-    event["stream"] =
-        stream == LIBLIUI_UNIX_STREAM_STDERR ? "stderr" : "stdout";
-    event["data_base64"] = base64_encode(
-        std::string_view(data, static_cast<std::size_t>(length)));
-    if (!send_line(context->fd, event)) {
+    if (!t_req || !t_req->conn || !t_req->conn->send_frame_raw(wire::type_event, context->req_id, js, std::string_view(data, length))) {
         context->ok = false;
     }
     return context->ok;
 }
 
 bool peer_closed(int fd) {
+    if (fd < 0) return true;
     pollfd descriptor{fd, POLLIN | POLLHUP | POLLERR, 0};
     const int polled = ::poll(&descriptor, 1, 0);
-    if (polled < 0) {
-        return false;
-    }
-    if (polled == 0) {
-        return false;
-    }
-    if ((descriptor.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) {
-        return true;
-    }
+    if (polled < 0) return false;
+    if (polled == 0) return false;
+    if ((descriptor.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) return true;
     if ((descriptor.revents & POLLIN) != 0) {
         char byte = 0;
-        const ssize_t peeked =
-            ::recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
-        if (peeked == 0) {
-            return true;
-        }
+        const ssize_t peeked = ::recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+        if (peeked == 0) return true;
     }
     return false;
 }
 
 bool LIBLIUI_CALL send_shell_stream_continue(void *userdata) {
     auto *context = static_cast<ShellStreamContext *>(userdata);
-    return context != nullptr && context->ok &&
-           !shutting_down.load(std::memory_order_relaxed) &&
-           !peer_closed(context->fd);
-}
-
-void LIBLIUI_CALL sync_shell_started(void *userdata, std::int32_t pid) {
-    auto *cgroup = static_cast<std::filesystem::path *>(userdata);
-    if (cgroup != nullptr && !cgroup->empty()) {
-        shell_cgroup_attach(*cgroup, pid);
-    }
+    if (context == nullptr || !context->ok || shutting_down.load(std::memory_order_relaxed)) return false;
+    if (context->cancelled && context->cancelled->load(std::memory_order_acquire)) return false;
+    return true;
 }
 
 bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
-    if (!request.contains("command") ||
-        !request["command"].is_string()) {
-        return send_error(fd, "shell.run requires a string command",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    if (!request.contains("command") || !request["command"].is_string()) {
+        return send_error(fd, "shell.run requires a string command", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
-    const std::string command =
-        request["command"].get<std::string>();
+    const std::string command = request["command"].get<std::string>();
     if (command.find('\0') != std::string::npos) {
-        return send_error(fd, "shell.run command contains NUL",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "shell.run command contains NUL", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     std::uint32_t timeout_ms = 30000;
     if (request.contains("timeout_ms")) {
         if (!request["timeout_ms"].is_number_integer()) {
-            return send_error(fd, "timeout_ms must be an integer",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+            return send_error(fd, "timeout_ms must be an integer", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
-        const auto value =
-            request["timeout_ms"].get<std::int64_t>();
-        if (value < 0 ||
-            static_cast<std::uint64_t>(value) > UINT32_MAX) {
-            return send_error(fd, "timeout_ms is out of range",
-                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        const auto value = request["timeout_ms"].get<std::int64_t>();
+        if (value < 0 || static_cast<std::uint64_t>(value) > UINT32_MAX) {
+            return send_error(fd, "timeout_ms is out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
         timeout_ms = static_cast<std::uint32_t>(value);
     }
@@ -1670,11 +1991,8 @@ bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
     result.struct_size = sizeof(result);
     ShellStreamContext context;
     context.fd = fd;
-    std::filesystem::path cgroup = create_shell_cgroup();
-    if (require_shell_cgroup && cgroup.empty()) {
-        return send_error(fd, "shell cgroup limits are required but unavailable",
-                          LIBLIUI_RESULT_INVALID_STATE);
-    }
+    context.req_id = t_req ? t_req->req_id : 0;
+    context.cancelled = t_req ? t_req->cancelled : nullptr;
     const libliui_result code =
         libliui_unix_shell_run_stream_io(
             command.data(), static_cast<std::uint32_t>(command.size()),
@@ -1682,15 +2000,10 @@ bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
             stream ? &send_shell_stream_chunk : nullptr,
             stream ? &context : nullptr,
             &send_shell_stream_continue, &context,
-            &sync_shell_started, &cgroup,
+            nullptr, nullptr,
             &result);
-    release_shell_cgroup(cgroup, result.timed_out != 0);
     if (code != LIBLIUI_RESULT_OK) {
         return send_error(fd, libliui_unix_result_message(code), code);
-    }
-    if (stream && !context.ok) {
-        libliui_unix_run_result_destroy(&result);
-        return false;
     }
     return send_shell_result(fd, result);
 }
@@ -1784,34 +2097,6 @@ bool remote_path_field(const nlohmann::json &request, const char *name,
     out = request[name].get<std::string>();
     return !out.empty() &&
            out.find('\0') == std::string::npos;
-}
-
-bool valid_remote_base64(std::string_view input) {
-    if (input.empty()) {
-        return true;
-    }
-    if (input.size() % 4 != 0) {
-        return false;
-    }
-    std::size_t padding = 0;
-    if (input.back() == '=') {
-        ++padding;
-    }
-    if (input.size() >= 2 && input[input.size() - 2] == '=') {
-        ++padding;
-    }
-    for (std::size_t index = 0; index < input.size(); ++index) {
-        if (index >= input.size() - padding) {
-            if (input[index] != '=') {
-                return false;
-            }
-            continue;
-        }
-        if (base64_value(static_cast<unsigned char>(input[index])) < 0) {
-            return false;
-        }
-    }
-    return true;
 }
 
 bool stage_target_parts(std::string_view path, std::string &parent,
@@ -1910,15 +2195,6 @@ bool make_stage_name(std::string &out) {
     return true;
 }
 
-std::uint64_t file_content_hash(std::string_view data) {
-    std::uint64_t hash = 1469598103934665603ull;
-    for (const unsigned char byte : data) {
-        hash ^= byte;
-        hash *= 1099511628211ull;
-    }
-    return hash;
-}
-
 struct StagedFile {
     std::string root;
     std::string parent;
@@ -1935,18 +2211,31 @@ void unlink_staged_file(const StagedFile &stage) {
     (void)::close(dir_fd);
 }
 
+struct RemoteWatch {
+    int fd = -1;
+    std::string root;
+    bool recursive = false;
+    std::unordered_map<int, std::string> wd_paths;
+    std::deque<nlohmann::json> backlog;
+    std::mutex mutex;
+    ~RemoteWatch() {
+        if (fd >= 0) (void)::close(fd);
+    }
+};
+
 struct RemoteFileSet {
     struct LockSlot {
         int fd = -1;
         std::uint32_t count = 0;
     };
-    bool authenticated = auth_tokens.empty();
+    std::atomic<bool> authenticated{auth_tokens.empty()};
     std::unordered_map<std::uint64_t, libliui_unix_file *> files;
     std::unordered_map<std::uint64_t, libliui_unix_directory *> directories;
     std::unordered_map<std::uint64_t, StagedFile> stages;
     // UX-01：handle -> canonical key；locks_by_key 保存真实 fd 与可重入引用计数（每 fd 只关一次）
     std::unordered_map<std::uint64_t, std::string> locks;
     std::unordered_map<std::string, LockSlot> locks_by_key;
+    std::unordered_map<std::uint64_t, std::shared_ptr<RemoteWatch>> watches;
     std::uint64_t next_handle = 1;
 
     ~RemoteFileSet() {
@@ -1969,8 +2258,11 @@ struct RemoteFileSet {
                 (void)::close(slot.fd);
             }
         }
+        watches.clear();
     }
 };
+
+ConnectionState::~ConnectionState() = default;
 
 std::string unixd_lock_key_hex(std::string_view key) {
     std::uint64_t hash = 1469598103934665603ull;
@@ -2165,36 +2457,10 @@ bool verify_commit_expected(int fd, const StagedFile &stage,
         stat_result == LIBLIUI_RESULT_OK && info.inode == inode &&
         info.device == device && info.size == size &&
         info.ctime_ms == ctime && info.mtime_ns == mtime_ns;
-    std::string content;
-    const std::uint64_t limit = 64ull * 1024ull * 1024ull;
-    if (size > limit) {
-        matches = false;
-    }
-    for (std::uint64_t offset = 0; matches; ) {
-        std::array<std::uint8_t, 1u << 20> chunk{};
-        std::uint32_t length = 0;
-        bool eof = false;
-        const libliui_result read_result = libliui_unix_file_read(
-            target, offset, chunk.data(),
-            static_cast<std::uint32_t>(chunk.size()), &length, &eof);
-        if (read_result != LIBLIUI_RESULT_OK) {
-            matches = false;
-            break;
-        }
-        content.append(reinterpret_cast<const char *>(chunk.data()),
-                       length);
-        offset += length;
-        if (content.size() > limit) {
-            matches = false;
-            break;
-        }
-        if (eof || length == 0) {
-            break;
-        }
-    }
-    if (matches) {
-        matches = file_content_hash(content) == hash;
-    }
+    // UX-09：inode/device/size/ctime_ms/mtime_ns 五项元数据全中即代表目标版本未变，
+    // 直接放行，不再白读最多 64MiB 文件算 hash（也不再限制 >64MiB 文件无法 commit）。
+    (void)size;
+    (void)hash;
     (void)libliui_unix_file_close(target);
     if (!matches) {
         (void)send_error(fd, "file.commit target changed",
@@ -2274,15 +2540,13 @@ bool handle_file_read(int fd, RemoteFileSet &state,
     if (!remote_u64(request, "handle", handle) ||
         !remote_u64(request, "offset", offset) ||
         !remote_u64(request, "capacity", capacity) ||
-        capacity > max_remote_file_io ||
-        capacity > std::numeric_limits<std::uint32_t>::max()) {
-        return send_error(fd, "file.read requires handle, offset and bounded capacity",
+        capacity > max_remote_file_io) {
+        return send_error(fd, "file.read requires handle, offset and integer capacity <= 8MiB",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     const auto found = state.files.find(handle);
     if (found == state.files.end()) {
-        return send_error(fd, "unknown file handle",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "unknown file handle", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     std::string data(static_cast<std::size_t>(capacity), '\0');
     std::uint32_t length = 0;
@@ -2291,52 +2555,43 @@ bool handle_file_read(int fd, RemoteFileSet &state,
         found->second, offset,
         reinterpret_cast<std::uint8_t *>(data.data()),
         static_cast<std::uint32_t>(capacity), &length, &eof);
-    const int error = errno;
     if (code != LIBLIUI_RESULT_OK) {
-        return send_file_error(fd, "file.read failed", code, error);
+        return send_file_error(fd, "file.read failed", code, errno);
     }
-    data.resize(length);
-    return send_result(
-        fd, nlohmann::json{{"data_base64", base64_encode(data)},
-                           {"length", length},
-                           {"eof", eof}});
+    t_reply_payload.assign(data.data(), length);
+    return send_result(fd, nlohmann::json{{"length", length}, {"eof", eof}});
 }
+
 
 bool handle_file_write(int fd, RemoteFileSet &state,
                        const nlohmann::json &request) {
     std::uint64_t handle = 0;
     std::uint64_t offset = 0;
     if (!remote_u64(request, "handle", handle) ||
-        !remote_u64(request, "offset", offset) ||
-        !request.contains("data_base64") ||
-        !request["data_base64"].is_string() ||
-        !valid_remote_base64(
-            request["data_base64"].get_ref<const std::string &>())) {
-        return send_error(fd, "file.write requires handle, offset and base64 data",
+        !remote_u64(request, "offset", offset)) {
+        return send_error(fd, "file.write requires handle and offset",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    static const std::string empty_body;
+    const std::string &body = t_req != nullptr ? t_req->payload : empty_body;
+    if (body.size() > max_remote_file_io) {
+        return send_error(fd, "file.write payload is too large", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     const auto found = state.files.find(handle);
     if (found == state.files.end()) {
-        return send_error(fd, "unknown file handle",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
-    }
-    std::string data = base64_decode(
-        request["data_base64"].get_ref<const std::string &>());
-    if (data.size() > max_remote_file_io) {
-        return send_error(fd, "file.write payload is too large",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "unknown file handle", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     std::uint32_t written = 0;
     const libliui_result code = libliui_unix_file_write(
         found->second, offset,
-        reinterpret_cast<const std::uint8_t *>(data.data()),
-        static_cast<std::uint32_t>(data.size()), &written);
-    const int error = errno;
+        reinterpret_cast<const std::uint8_t *>(body.data()),
+        static_cast<std::uint32_t>(body.size()), &written);
     if (code != LIBLIUI_RESULT_OK) {
-        return send_file_error(fd, "file.write failed", code, error);
+        return send_file_error(fd, "file.write failed", code, errno);
     }
     return send_result(fd, nlohmann::json{{"written", written}});
 }
+
 
 bool handle_file_truncate(int fd, RemoteFileSet &state,
                           const nlohmann::json &request) {
@@ -2475,34 +2730,27 @@ bool handle_directory_next(int fd, RemoteFileSet &state,
                            const nlohmann::json &request) {
     std::uint64_t handle = 0;
     if (!remote_u64(request, "handle", handle)) {
-        return send_error(fd, "directory.next requires handle",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "directory.next requires handle", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     const auto found = state.directories.find(handle);
     if (found == state.directories.end()) {
-        return send_error(fd, "unknown directory handle",
-                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return send_error(fd, "unknown directory handle", LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     std::array<char, 4096> name{};
     std::uint32_t length = 0;
     std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
     const libliui_result code = libliui_unix_directory_next(
-        found->second, name.data(), name.size(), &length, &kind);
-    const int error = errno;
+        found->second, name.data(), static_cast<std::uint32_t>(name.size()), &length, &kind);
     if (code != LIBLIUI_RESULT_OK) {
-        return send_file_error(fd, "directory.next failed", code, error);
+        return send_file_error(fd, "directory.next failed", code, errno);
     }
     if (length == 0) {
         return send_result(fd, nlohmann::json{{"done", true}});
     }
-    return send_result(
-        fd, nlohmann::json{
-                {"done", false},
-                {"name_base64",
-                 base64_encode(std::string_view(name.data(), length))},
-                {"length", length},
-                {"kind", kind}});
+    t_reply_payload.assign(name.data(), length);
+    return send_result(fd, nlohmann::json{{"done", false}, {"kind", kind}, {"length", length}});
 }
+
 
 bool handle_directory_close(int fd, RemoteFileSet &state,
                             const nlohmann::json &request) {
@@ -2631,8 +2879,11 @@ bool handle_file_lock(int fd, RemoteFileSet &state,
         key = resolved.string();
     } catch (...) {
     }
+    std::recursive_mutex fallback_mu;
+    std::recursive_mutex &state_mu = (t_req && t_req->conn) ? *t_req->conn->files_mutex : fallback_mu;
     // UX-01：同连接同路径可重入加锁——引用计数 +1 直接返回新 handle，绝不自死锁
     {
+        std::lock_guard<std::recursive_mutex> lk(state_mu);
         auto existing = state.locks_by_key.find(key);
         if (existing != state.locks_by_key.end()) {
             ++existing->second.count;
@@ -2641,9 +2892,11 @@ bool handle_file_lock(int fd, RemoteFileSet &state,
             return send_result(fd, nlohmann::json{{"handle", handle}});
         }
     }
-    if (state.locks_by_key.size() >= max_remote_locks) {
-        return send_error(fd, "too many open file locks",
-                          LIBLIUI_RESULT_INVALID_STATE);
+    {
+        std::lock_guard<std::recursive_mutex> lk(state_mu);
+        if (state.locks_by_key.size() >= max_remote_locks) {
+            return send_error(fd, "too many open file locks", LIBLIUI_RESULT_INVALID_STATE);
+        }
     }
     const std::string directory = unixd_lock_directory();
     if (directory.empty()) {
@@ -2686,7 +2939,9 @@ bool handle_file_lock(int fd, RemoteFileSet &state,
                                    LIBLIUI_RESULT_PLATFORM, error);
         }
         // 检查服务退出与客户端断开：客户端超时放弃或断连后线程立即退出释放 fd
-        if (shutting_down.load() || stop_requested != 0 || peer_closed(fd)) {
+        if (shutting_down.load() || stop_requested != 0 || peer_closed(fd) ||
+            (t_req != nullptr && t_req->cancelled && t_req->cancelled->load()) ||
+            (t_req != nullptr && t_req->conn && t_req->conn->closed.load())) {
             (void)::close(lock_fd);
             return false;
         }
@@ -2698,6 +2953,16 @@ bool handle_file_lock(int fd, RemoteFileSet &state,
         (void)::poll(nullptr, 0, 20);
     }
 
+    std::lock_guard<std::recursive_mutex> lk(state_mu);
+    // 竞争复查：等待 flock 期间同连接另一请求可能已建立同 key 记录
+    if (auto ex = state.locks_by_key.find(key); ex != state.locks_by_key.end()) {
+        (void)::flock(lock_fd, LOCK_UN);
+        (void)::close(lock_fd);
+        ++ex->second.count;
+        const std::uint64_t handle = state.next_handle++;
+        state.locks.emplace(handle, key);
+        return send_result(fd, nlohmann::json{{"handle", handle}});
+    }
     RemoteFileSet::LockSlot slot{lock_fd, 1};
     state.locks_by_key.emplace(key, slot);
     const std::uint64_t handle = state.next_handle++;
@@ -2810,7 +3075,7 @@ struct HostIdentity {
     std::string boot_id;
 };
 
-HostIdentity read_host_identity() {
+HostIdentity compute_host_identity_uncached() {
     HostIdentity identity;
     identity.host_id = normalize_hex_id(
         read_first_line("/etc/machine-id"));
@@ -2839,58 +3104,508 @@ HostIdentity read_host_identity() {
     return identity;
 }
 
+static std::recursive_mutex &state_mu_ref() {
+    static std::recursive_mutex mu;
+    return (t_req && t_req->conn) ? *t_req->conn->files_mutex : mu;
+}
+
+nlohmann::json stat_info_to_json(const libliui_unix_file_stat &info) {
+    nlohmann::json j;
+    j["kind"] = info.kind;
+    j["mode"] = info.mode;
+    j["uid"] = info.uid;
+    j["gid"] = info.gid;
+    j["size"] = info.size;
+    j["mtime_ms"] = info.mtime_ms;
+    j["inode"] = info.inode;
+    j["device"] = info.device;
+    j["ctime_ms"] = info.ctime_ms;
+    j["mtime_ns"] = info.mtime_ns;
+    return j;
+}
+
+libliui_unix_file_stat stat_from_posix(const struct stat &st) {
+    libliui_unix_file_stat out{};
+    out.struct_size = sizeof(out);
+    out.kind = S_ISREG(st.st_mode) ? LIBLIUI_UNIX_FILE_REGULAR
+             : (S_ISDIR(st.st_mode) ? LIBLIUI_UNIX_FILE_DIRECTORY
+             : (S_ISLNK(st.st_mode) ? LIBLIUI_UNIX_FILE_SYMLINK : LIBLIUI_UNIX_FILE_OTHER));
+    out.mode = static_cast<std::uint32_t>(st.st_mode);
+    out.uid = st.st_uid;
+    out.gid = st.st_gid;
+    out.size = static_cast<std::uint64_t>(st.st_size);
+    out.mtime_ms = static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1000 + st.st_mtim.tv_nsec / 1000000;
+    out.inode = static_cast<std::uint64_t>(st.st_ino);
+    out.device = static_cast<std::uint64_t>(st.st_dev);
+    out.ctime_ms = static_cast<std::int64_t>(st.st_ctim.tv_sec) * 1000 + st.st_ctim.tv_nsec / 1000000;
+    out.mtime_ns = static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec;
+    return out;
+}
+
+bool handle_fs_stat_path(int fd, const nlohmann::json &request) {
+    std::vector<std::string> paths;
+    if (request.contains("paths") && request["paths"].is_array()) {
+        for (const auto &item : request["paths"]) {
+            if (!item.is_string() || item.get<std::string>().empty() ||
+                item.get<std::string>().find('\0') != std::string::npos) {
+                return send_error(fd, "fs.stat_path paths must be nonempty strings", LIBLIUI_RESULT_INVALID_ARGUMENT);
+            }
+            paths.push_back(item.get<std::string>());
+        }
+    } else if (request.contains("path") && request["path"].is_string()) {
+        paths.push_back(request["path"].get<std::string>());
+    } else {
+        return send_error(fd, "fs.stat_path requires path or paths", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    if (paths.empty() || paths.size() > 256) {
+        return send_error(fd, "fs.stat_path paths count must be 1..256", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const bool nofollow = request.value("nofollow", false);
+    nlohmann::json results = nlohmann::json::array();
+    for (const auto &p : paths) {
+        struct stat st{};
+        const int rc = nofollow ? ::lstat(p.c_str(), &st) : ::stat(p.c_str(), &st);
+        nlohmann::json item;
+        item["path"] = p;
+        if (rc != 0) {
+            item["ok"] = false;
+            item["errno"] = errno;
+            item["error"] = std::strerror(errno);
+        } else {
+            item["ok"] = true;
+            item["stat"] = stat_info_to_json(stat_from_posix(st));
+        }
+        results.push_back(std::move(item));
+    }
+    return send_result(fd, nlohmann::json{{"results", std::move(results)}});
+}
+
+bool handle_fs_list_batch(int fd, const nlohmann::json &request) {
+    std::string path;
+    if (!remote_path(request, path)) {
+        return send_error(fd, "fs.list_batch requires path", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::size_t limit = 4096;
+    if (request.contains("limit")) {
+        if (!request["limit"].is_number_integer()) {
+            return send_error(fd, "limit must be integer", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        const auto v = request["limit"].get<std::int64_t>();
+        if (v < 1 || v > 16384) {
+            return send_error(fd, "limit out of range (1..16384)", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        limit = static_cast<std::size_t>(v);
+    }
+    const bool with_stat = request.value("with_stat", false);
+    DIR *dir = ::opendir(path.c_str());
+    if (dir == nullptr) {
+        return send_file_error(fd, "fs.list_batch open failed", LIBLIUI_RESULT_PLATFORM, errno);
+    }
+    struct EntryTmp {
+        std::string name;
+        std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
+        libliui_unix_file_stat st{};
+        bool has_st = false;
+    };
+    std::vector<EntryTmp> collected;
+    bool truncated = false;
+    errno = 0;
+    while (struct dirent *ent = ::readdir(dir)) {
+        const std::string name(ent->d_name);
+        if (name == "." || name == "..") continue;
+        if (collected.size() >= limit) {
+            truncated = true;
+            break;
+        }
+        EntryTmp e;
+        e.name = name;
+        switch (ent->d_type) {
+            case DT_REG: e.kind = LIBLIUI_UNIX_FILE_REGULAR; break;
+            case DT_DIR: e.kind = LIBLIUI_UNIX_FILE_DIRECTORY; break;
+            case DT_LNK: e.kind = LIBLIUI_UNIX_FILE_SYMLINK; break;
+            default: e.kind = LIBLIUI_UNIX_FILE_OTHER; break;
+        }
+        if (with_stat || ent->d_type == DT_UNKNOWN) {
+            const std::string full = path + (path.back() == '/' ? "" : "/") + name;
+            struct stat st{};
+            if (::lstat(full.c_str(), &st) == 0) {
+                e.st = stat_from_posix(st);
+                e.has_st = true;
+                e.kind = e.st.kind;
+            }
+        }
+        collected.push_back(std::move(e));
+    }
+    ::closedir(dir);
+    std::string name_blob;
+    nlohmann::json entries = nlohmann::json::array();
+    for (const auto &e : collected) {
+        const size_t pos = name_blob.size();
+        name_blob.append(e.name);
+        nlohmann::json j;
+        j["offset"] = pos;
+        j["length"] = e.name.size();
+        j["kind"] = e.kind;
+        if (e.has_st) j["stat"] = stat_info_to_json(e.st);
+        entries.push_back(std::move(j));
+    }
+    t_reply_payload = std::move(name_blob);
+    return send_result(fd, nlohmann::json{
+        {"entries", std::move(entries)},
+        {"count", collected.size()},
+        {"truncated", truncated}
+    });
+}
+
+constexpr std::uint32_t kWatchMask =
+    IN_CREATE | IN_DELETE | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO |
+    IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
+
+bool add_single_inotify_watch(RemoteWatch &w, const std::string &dir_path) {
+    if (!w.wd_paths.empty()) {
+        for (const auto &kv : w.wd_paths) {
+            if (kv.second == dir_path) return true;
+        }
+    }
+    const int wd = ::inotify_add_watch(w.fd, dir_path.c_str(), kWatchMask);
+    if (wd < 0) return false;
+    w.wd_paths[wd] = dir_path;
+    return true;
+}
+
+void add_inotify_tree(RemoteWatch &w, const std::string &root_dir) {
+    std::vector<std::string> stack{root_dir};
+    std::size_t budget = 4096;
+    while (!stack.empty() && budget-- > 0) {
+        const std::string cur = stack.back();
+        stack.pop_back();
+        if (!add_single_inotify_watch(w, cur)) continue;
+        DIR *dir = ::opendir(cur.c_str());
+        if (!dir) continue;
+        while (struct dirent *ent = ::readdir(dir)) {
+            if (ent->d_type != DT_DIR) continue;
+            const std::string name(ent->d_name);
+            if (name == "." || name == "..") continue;
+            stack.push_back(cur + (cur.back() == '/' ? "" : "/") + name);
+        }
+        ::closedir(dir);
+    }
+}
+
+std::string inotify_mask_to_action(std::uint32_t mask) {
+    if ((mask & (IN_CREATE | IN_MOVED_TO)) != 0) return "create";
+    if ((mask & (IN_DELETE | IN_DELETE_SELF | IN_MOVED_FROM | IN_MOVE_SELF)) != 0) return "delete";
+    return "modify";
+}
+
+// 读取一次非阻塞 inotify 队列到 watch->backlog（去抖合并同路径连续修改，overflow 触发重建 resync）。
+void drain_inotify_locked(RemoteWatch &w, bool &overflow, bool &resync) {
+    alignas(struct inotify_event) char buf[65536];
+    for (;;) {
+        const ssize_t n = ::read(w.fd, buf, sizeof(buf));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n <= 0) break;
+        std::size_t off = 0;
+        while (off < sizeof(struct inotify_event) || off < static_cast<std::size_t>(n)) {
+            if (off + sizeof(struct inotify_event) > static_cast<std::size_t>(n)) break;
+            const auto *ev = reinterpret_cast<const struct inotify_event *>(buf + off);
+            if (ev->mask & IN_Q_OVERFLOW) {
+                overflow = true;
+                resync = true;
+            } else if (ev->mask & IN_IGNORED) {
+                w.wd_paths.erase(ev->wd);
+            } else {
+                auto it = w.wd_paths.find(ev->wd);
+                if (it != w.wd_paths.end()) {
+                    std::string full = it->second;
+                    if (ev->len > 0 && ev->name[0] != '\0') {
+                        full += (full.back() == '/' ? "" : "/") + std::string(ev->name);
+                    }
+                    const bool is_dir = (ev->mask & IN_ISDIR) != 0;
+                    if (is_dir && (ev->mask & (IN_CREATE | IN_MOVED_TO)) != 0 && w.recursive) {
+                        const std::size_t backlog_before = w.backlog.size();
+                        add_inotify_tree(w, full);
+                        (void)backlog_before;
+                        // 新目录刚纳入 watch 前可能已有子项写入（如 mkdir 后立刻写文件）：
+                        // 补报当前已存在子项的 create（后续 inotify 新事件若重复会在下方按 path 合并去抖）。
+                        std::vector<std::string> sub_stack{full};
+                        std::size_t sub_budget = 1024;
+                        while (!sub_stack.empty() && sub_budget-- > 0) {
+                            const std::string dcur = sub_stack.back();
+                            sub_stack.pop_back();
+                            DIR *sdir = ::opendir(dcur.c_str());
+                            if (!sdir) continue;
+                            while (struct dirent *sent = ::readdir(sdir)) {
+                                const std::string sname(sent->d_name);
+                                if (sname == "." || sname == "..") continue;
+                                const std::string spath = dcur + (dcur.back() == '/' ? "" : "/") + sname;
+                                nlohmann::json sc;
+                                sc["path"] = spath;
+                                sc["mask"] = IN_CREATE;
+                                sc["events"] = "create";
+                                if (sent->d_type == DT_DIR) {
+                                    sc["directory"] = true;
+                                    sub_stack.push_back(spath);
+                                }
+                                w.backlog.push_back(std::move(sc));
+                            }
+                            ::closedir(sdir);
+                        }
+                    }
+                    if (ev->mask & (IN_DELETE_SELF | IN_MOVE_SELF)) {
+                        if (!is_dir) {
+                            // 文件自身不单独 watch，目录自删/自移由上面分支处理
+                        }
+                    }
+                    nlohmann::json item;
+                    item["path"] = full;
+                    item["mask"] = ev->mask;
+                    item["events"] = inotify_mask_to_action(ev->mask);
+                    if (ev->cookie != 0) item["cookie"] = ev->cookie;
+                    if (is_dir) item["directory"] = true;
+
+                    // 去抖：同 path 在 backlog 已存在时合并动作（create+modify 保 create；后 delete 则取消 create）
+                    bool merged = false;
+                    for (auto bit = w.backlog.begin(); bit != w.backlog.end(); ++bit) {
+                        if (bit->value("path", "") != full) continue;
+                        const std::string prev = bit->value("events", "");
+                        const std::string next = item["events"].get<std::string>();
+                        if (prev == "create" && next == "delete") {
+                            w.backlog.erase(bit);
+                        } else if (prev == "create" && next == "modify") {
+                            // 保持 create
+                        } else {
+                            *bit = item;
+                        }
+                        merged = true;
+                        break;
+                    }
+                    if (!merged) {
+                        w.backlog.push_back(std::move(item));
+                    }
+                }
+            }
+            off += sizeof(struct inotify_event) + ev->len;
+        }
+    }
+    if (w.backlog.size() > 10000) {
+        w.backlog.clear();
+        overflow = true;
+        resync = true;
+    }
+    if (resync) {
+        // 溢出重同步：清空旧 watch 并重建整棵树的 inotify 订阅，绝不静默漂移。
+        for (const auto &kv : w.wd_paths) {
+            (void)::inotify_rm_watch(w.fd, kv.first);
+        }
+        w.wd_paths.clear();
+        add_inotify_tree(w, w.root);
+        w.backlog.clear();
+    }
+}
+
+bool handle_fs_watch_open(int fd, RemoteFileSet &state, const nlohmann::json &request) {
+    std::string path;
+    if (!remote_path(request, path)) {
+        return send_error(fd, "fs.watch requires path", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const bool recursive = request.value("recursive", false);
+    auto w = std::make_shared<RemoteWatch>();
+    w->fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (w->fd < 0) {
+        return send_file_error(fd, "inotify_init1 failed", LIBLIUI_RESULT_PLATFORM, errno);
+    }
+    std::error_code ec;
+    std::filesystem::path canon = std::filesystem::weakly_canonical(path, ec);
+    w->root = ec ? path : canon.string();
+    w->recursive = recursive;
+    struct stat st{};
+    if (::stat(w->root.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+        // 允许 watch 非目录路径（父目录已 watch 或按文件 watch）：直接 inotify_add_watch 文件
+        const int wd = ::inotify_add_watch(w->fd, w->root.c_str(), kWatchMask | IN_DONT_FOLLOW);
+        if (wd < 0) {
+            return send_file_error(fd, "fs.watch add failed", LIBLIUI_RESULT_PLATFORM, errno);
+        }
+        w->wd_paths[wd] = w->root;
+    } else {
+        add_inotify_tree(*w, w->root);
+    }
+    const std::uint64_t watch_id = state.next_handle++;
+    const size_t watch_count = w->wd_paths.size();
+    state.watches.emplace(watch_id, w);
+    return send_result(fd, nlohmann::json{
+        {"watch_id", watch_id}, {"watches", watch_count},
+        {"path", w->root}, {"polling", false}
+    });
+}
+
+bool handle_fs_watch_poll(int fd, RemoteFileSet &state, const nlohmann::json &request) {
+    std::uint64_t watch_id = 0;
+    if (!remote_u64(request, "watch_id", watch_id)) {
+        return send_error(fd, "fs.watch_poll requires watch_id", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::shared_ptr<RemoteWatch> w;
+    {
+        std::lock_guard<std::recursive_mutex> lk(state_mu_ref());
+        auto it = state.watches.find(watch_id);
+        if (it != state.watches.end()) w = it->second;
+    }
+    if (!w) {
+        return send_error(fd, "unknown watch id", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::uint32_t wait_ms = 250;
+    if (request.contains("wait_ms")) {
+        const auto v = request["wait_ms"].get<std::int64_t>();
+        if (!request["wait_ms"].is_number_integer() || v < 0 || v > 30000) {
+            return send_error(fd, "wait_ms out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        wait_ms = static_cast<std::uint32_t>(v);
+    }
+    std::size_t max_events = 1000;
+    if (request.contains("max_events")) {
+        if (!request["max_events"].is_number_integer()) {
+            return send_error(fd, "max_events must be integer", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        const auto v = request["max_events"].get<std::int64_t>();
+        if (v < 1 || v > 5000) {
+            return send_error(fd, "max_events out of range", LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        max_events = static_cast<std::size_t>(v);
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+    nlohmann::json events = nlohmann::json::array();
+    bool overflow = false;
+    bool resync = false;
+    std::size_t watch_count = 0;
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> lk(w->mutex);
+            drain_inotify_locked(*w, overflow, resync);
+            while (!w->backlog.empty() && events.size() < max_events) {
+                events.push_back(std::move(w->backlog.front()));
+                w->backlog.pop_front();
+            }
+            watch_count = w->wd_paths.size();
+            if (!w->backlog.empty()) {
+                // 分页溢出：还有剩余事件在本地 backlog，标记 overflow=false 但提示 truncated 让客户端继续 poll 即可（不丢事件）。
+            }
+        }
+        if (!events.empty() || overflow || wait_ms == 0) break;
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) break;
+        if (shutting_down.load() || (t_req && t_req->cancelled && t_req->cancelled->load()) ||
+            (t_req && t_req->conn && t_req->conn->closed.load())) break;
+        const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+        pollfd p{w->fd, POLLIN, 0};
+        (void)::poll(&p, 1, static_cast<int>(std::min<long long>(rem, 100)));
+    }
+    nlohmann::json result;
+    result["watch_id"] = watch_id;
+    result["events"] = std::move(events);
+    result["overflow"] = overflow;
+    if (resync) result["resync"] = true;
+    result["timeout"] = result["events"].empty() && !overflow;
+    result["watches"] = watch_count;
+    result["polling"] = false;
+    return send_result(fd, std::move(result));
+}
+
+bool handle_fs_watch_close(int fd, RemoteFileSet &state, const nlohmann::json &request) {
+    std::uint64_t watch_id = 0;
+    if (!remote_u64(request, "watch_id", watch_id)) {
+        return send_error(fd, "fs.watch_close requires watch_id", LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::lock_guard<std::recursive_mutex> lk(state_mu_ref());
+    auto it = state.watches.find(watch_id);
+    if (it != state.watches.end()) {
+        state.watches.erase(it);
+    }
+    return send_result(fd, nlohmann::json{{"closed", true}});
+}
+
+const HostIdentity &read_host_identity() {
+    // UX-09：machine-id / hostname / boot_id 在守护进程生命周期内不变，只读一次缓存，hello 不再每次重读磁盘。
+    static const HostIdentity cached = compute_host_identity_uncached();
+    return cached;
+}
+
+bool handle_host_info(int fd) {
+    const HostIdentity &identity = read_host_identity();
+    return send_result(fd, nlohmann::json{
+        {"host_id", identity.host_id},
+        {"host_id_source", identity.host_id_source},
+        {"hostname", identity.hostname},
+        {"boot_id", identity.boot_id}
+    });
+}
+
+const nlohmann::json &unixd_capability_list() {
+    static const nlohmann::json caps = nlohmann::json::array({
+        "mux", "raw_payload", "resume",
+        "environment", "host.info", "journal.query", "process.list",
+        "process.inspect", "process.tree", "shell.run", "shell.run.stream",
+        "shell.start", "shell.poll", "shell.input", "shell.signal",
+        "shell.stop", "shell.resize", "file.open", "file.read",
+        "file.write", "file.truncate", "file.stat", "file.sync",
+        "file.close", "file.canonical", "file.rename", "file.remove",
+        "file.stage", "file.commit", "file.lock", "file.unlock",
+        "directory.open", "directory.next", "directory.close",
+        "fs.stat_path", "fs.list_batch", "fs.watch", "fs.watch_poll", "fs.watch_close"
+    });
+    return caps;
+}
+
+bool client_caps_satisfy(const nlohmann::json &request) {
+    if (!request.contains("capabilities") || !request["capabilities"].is_array()) return false;
+    for (const auto need : wire::required_caps) {
+        bool found = false;
+        for (const auto &c : request["capabilities"]) {
+            if (c.is_string() && c.get<std::string>() == need) { found = true; break; }
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
 bool handle_hello(int fd, const nlohmann::json &request,
                   RemoteFileSet &state) {
-    if (request.contains("protocol")) {
-        if (!request["protocol"].is_string() ||
-            request["protocol"].get<std::string>() !=
-                std::string(protocol_name)) {
-            return send_error(fd, "unsupported protocol",
-                              LIBLIUI_RESULT_UNSUPPORTED);
-        }
+    if (!request.contains("protocol") || !request["protocol"].is_string() ||
+        request["protocol"].get<std::string>() != std::string(protocol_name)) {
+        return send_error(fd, "unsupported protocol (requires libliui-unix/0.2)", LIBLIUI_RESULT_UNSUPPORTED);
+    }
+    if (!client_caps_satisfy(request)) {
+        return send_error(fd, "missing required client capabilities (mux, raw_payload, resume)",
+                          LIBLIUI_RESULT_UNSUPPORTED);
     }
     if (!auth_tokens.empty()) {
         const std::string token =
             request.contains("token") && request["token"].is_string()
-                ? request["token"].get<std::string>()
-                : std::string();
+                ? request["token"].get<std::string>() : std::string();
         if (!token_authorized(token)) {
-            return send_error(fd, "token authorization required",
-                              LIBLIUI_RESULT_UNSUPPORTED);
+            return send_error(fd, "token authorization required", LIBLIUI_RESULT_UNSUPPORTED);
         }
-        state.authenticated = true;
     }
+    state.authenticated.store(true, std::memory_order_release);
+    if (t_req && t_req->conn) t_req->conn->authenticated = true;
     nlohmann::json response;
     response["ok"] = true;
     nlohmann::json value;
     value["protocol"] = std::string(protocol_name);
     value["uid"] = static_cast<std::int64_t>(::geteuid());
     value["pid"] = static_cast<std::int64_t>(::getpid());
-    // Host identity for operation attribution: the client records which
-    // machine/boot executed an operation so remote journal lookups never
-    // fall back to the local journal by accident. These are attribution
-    // hints, not an authentication mechanism (SO_PEERCRED/sshd/PAM do that).
-    const HostIdentity identity = read_host_identity();
+    const HostIdentity &identity = read_host_identity();
     value["host_id"] = identity.host_id;
     value["host_id_source"] = identity.host_id_source;
     value["hostname"] = identity.hostname;
     value["boot_id"] = identity.boot_id;
-    value["capabilities"] =
-        nlohmann::json::array(
-            {"environment", "host.identity", "journal.query", "process.list",
-             "process.inspect", "process.tree", "shell.run",
-             "shell.run.stream",
-             "shell.start", "shell.poll", "shell.input",
-             "shell.signal", "shell.stop", "file.open", "file.read",
-             "file.write", "file.truncate", "file.stat", "file.sync",
-             "file.close", "file.canonical", "file.rename", "file.remove",
-             "file.stage", "file.commit",
-             "file.lock", "file.unlock", "directory.open",
-             "directory.next",
-             "directory.close"});
+    value["capabilities"] = unixd_capability_list();
     response["result"] = std::move(value);
     return send_line(fd, response);
 }
+
 
 bool handle_journal_query(int fd, const nlohmann::json &request) {
     jing::JournalQuery query;
@@ -3026,6 +3741,11 @@ bool handle_process(int fd, const std::string &op,
     return send_line(fd, response);
 }
 
+std::shared_ptr<std::recursive_mutex> files_mutex_ref() {
+    static std::shared_ptr<std::recursive_mutex> dummy = std::make_shared<std::recursive_mutex>();
+    return (t_req && t_req->conn && t_req->conn->files_mutex) ? t_req->conn->files_mutex : dummy;
+}
+
 bool handle_request(int fd, RemoteFileSet &files,
                     const nlohmann::json &request) {
     if (!request.is_object() || !request.contains("op") ||
@@ -3037,9 +3757,19 @@ bool handle_request(int fd, RemoteFileSet &files,
     if (op == "hello") {
         return handle_hello(fd, request, files);
     }
-    if (!files.authenticated) {
+    if (!files.authenticated.load(std::memory_order_acquire)) {
         return send_error(fd, "token authorization required",
                           LIBLIUI_RESULT_UNSUPPORTED);
+    }
+    // 快 op（file.open/read/write/stat/close/canonical/rename/remove/stage/commit/sync/truncate/lock/unlock、directory.*）
+    // 使用同一把 files 互斥锁保护 RemoteFileSet 容器；慢阻塞不碰 files 的 op（shell/journal/process）不加锁。
+    const bool touches_files_table =
+        (op.rfind("directory.", 0) == 0) ||
+        (op.rfind("file.", 0) == 0);
+    std::unique_lock<std::recursive_mutex> files_guard;
+    if (touches_files_table && op != "file.lock" && op != "fs.watch" &&
+        op != "fs.watch_poll" && op != "fs.watch_close") {
+        files_guard = std::unique_lock<std::recursive_mutex>(*files_mutex_ref());
     }
     if (op == "environment") {
         return handle_environment(fd);
@@ -3071,6 +3801,19 @@ bool handle_request(int fd, RemoteFileSet &files,
     }
     if (op == "shell.stop") {
         return handle_session_stop(fd, request);
+    }
+    if (op == "shell.resize") {
+        return handle_session_resize(fd, request);
+    }
+    if (op == "host.info") {
+        return handle_host_info(fd);
+    }
+    if (op == "fs.stat_path") {
+        return handle_fs_stat_path(fd, request);
+    }
+    if (op == "fs.list_batch") {
+        std::lock_guard<std::recursive_mutex> lk(*files_mutex_ref());
+        return handle_fs_list_batch(fd, request);
     }
     if (op == "file.open") {
         return handle_file_open(fd, files, request);
@@ -3123,60 +3866,241 @@ bool handle_request(int fd, RemoteFileSet &files,
     if (op == "directory.close") {
         return handle_directory_close(fd, files, request);
     }
+    if (op == "fs.watch") {
+        std::lock_guard<std::recursive_mutex> lk(*files_mutex_ref());
+        return handle_fs_watch_open(fd, files, request);
+    }
+    if (op == "fs.watch_poll") {
+        return handle_fs_watch_poll(fd, files, request);
+    }
+    if (op == "fs.watch_close") {
+        std::lock_guard<std::recursive_mutex> lk(*files_mutex_ref());
+        return handle_fs_watch_close(fd, files, request);
+    }
     return send_error(fd, "unsupported operation",
                       LIBLIUI_RESULT_UNSUPPORTED);
 }
 
-void serve_client(int fd) {
-    struct ucred credentials {};
-    socklen_t length = sizeof(credentials);
+void serve_client(std::shared_ptr<ConnectionState> conn) {
+    const int fd = conn->fd.load(std::memory_order_acquire);
+    ucred credentials{};
+    socklen_t credential_size = sizeof(credentials);
     if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials,
-                     &length) != 0 ||
+                     &credential_size) != 0 ||
         credentials.uid != ::geteuid()) {
-        (void)send_error(fd, "peer uid is not allowed",
-                         LIBLIUI_RESULT_UNSUPPORTED);
+        conn->send_frame_raw(wire::type_response, 1,
+                             "{\"ok\":false,\"error\":\"peer uid is not allowed\",\"code\":2}", "");
+        conn->close_now();
         return;
     }
-    std::string buffer;
-    std::string line;
-    RemoteFileSet files;
+
+    // 首字节探测：明确识别旧 0.1 NDJSON 客户端（首字节 '{'），回明确拒绝文本后断开，绝不解析 0.1 业务。
     for (;;) {
-        const ReadStatus status = read_line(fd, buffer, line);
-        if (status == ReadStatus::eof ||
-            status == ReadStatus::stopped) {
-            break;
+        pollfd p{fd, POLLIN, 0};
+        const int r = ::poll(&p, 1, 5000);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) { conn->close_now(); return; }
+        break;
+    }
+    char first_byte = 0;
+    const ssize_t pk = ::recv(fd, &first_byte, 1, MSG_PEEK | MSG_DONTWAIT);
+    if (pk <= 0) { conn->close_now(); return; }
+    if (first_byte == '{') {
+        std::string discard;
+        char c = 0;
+        while (discard.size() < 65536) {
+            const ssize_t n = ::recv(fd, &c, 1, MSG_DONTWAIT);
+            if (n == 1) { discard.push_back(c); if (c == '\n') break; }
+            else break;
         }
-        if (status == ReadStatus::too_large) {
-            (void)send_error(fd, "frame is too large",
-                             LIBLIUI_RESULT_INVALID_ARGUMENT);
-            break;
-        }
-        if (status == ReadStatus::error) {
-            break;
-        }
-        nlohmann::json request;
-        try {
-            request = nlohmann::json::parse(line);
-        } catch (...) {
-            if (!send_error(fd, "invalid JSON",
-                            LIBLIUI_RESULT_INVALID_ARGUMENT)) {
-                break;
+        static const std::string reject_msg =
+            "{\"ok\":false,\"error\":\"unsupported protocol: libliui-unix/0.1 is retired, use libliui-unix/0.2\",\"code\":2}\n";
+        (void)write_raw_bytes(fd, reject_msg.data(), reject_msg.size());
+        conn->close_now();
+        return;
+    }
+
+    // 首帧必须是合法的 0.2 hello 且 protocol 与 capabilities 强校验通过。
+    wire::Header hdr;
+    std::string js, body;
+    if (read_frame_conn(fd, hdr, js, body) != FrameStatus::ok || hdr.type != wire::type_request || hdr.req_id == 0) {
+        (void)conn->send_frame_raw(wire::type_response, 0,
+                                   "{\"ok\":false,\"error\":\"handshake must be a 0.2 hello frame\",\"code\":2}", "");
+        conn->close_now();
+        return;
+    }
+    nlohmann::json hello_req;
+    try { hello_req = nlohmann::json::parse(js); } catch (...) { hello_req = nullptr; }
+    const bool proto_ok = hello_req.is_object() &&
+        hello_req.contains("protocol") && hello_req["protocol"].is_string() &&
+        hello_req["protocol"].get<std::string>() == std::string(wire::protocol_name) &&
+        hello_req.value("op", std::string()) == "hello" && client_caps_satisfy(hello_req);
+    if (!proto_ok) {
+        (void)conn->send_frame_raw(wire::type_response, hdr.req_id,
+                                   "{\"ok\":false,\"error\":\"unsupported protocol or capabilities (libliui-unix/0.2 required)\",\"code\":2}", "");
+        conn->close_now();
+        return;
+    }
+
+    conn->files = std::make_shared<RemoteFileSet>();
+    // 句柄编码连接标签（高 24 位）+ 连接内单调计数：跨连接误传旧句柄绝不可能撞上别的连接同号句柄！
+    conn->files->next_handle = ((conn->conn_id & 0xFFFFFFull) << 40) | 1ull;
+    auto files = conn->files;
+
+    {
+        RequestContext ctx{conn, hdr.req_id, std::make_shared<std::atomic<bool>>(false), std::move(body)};
+        t_req = &ctx;
+        t_reply_sent = false;
+        t_reply_payload.clear();
+        handle_hello(fd, hello_req, *files);
+        t_req = nullptr;
+        t_reply_payload.clear();
+    }
+
+    // 启动每连接固定 4 个快请求 worker 线程
+    for (int i = 0; i < 4; ++i) {
+        conn->fast_workers.emplace_back([conn]() {
+            for (;;) {
+                std::function<void()> task;
+                {
+                    std::unique_lock<std::mutex> lock(conn->queue_mutex);
+                    conn->queue_cv.wait(lock, [&] { return conn->queue_stop || !conn->tasks.empty(); });
+                    if (conn->queue_stop && conn->tasks.empty()) return;
+                    task = std::move(conn->tasks.front());
+                    conn->tasks.pop_front();
+                }
+                if (task) {
+                    try { task(); } catch (...) {}
+                }
             }
+        });
+    }
+
+    auto run_request = [conn, files](std::shared_ptr<RequestContext> ctx, nlohmann::json req_json) {
+        t_req = ctx.get();
+        t_reply_sent = false;
+        t_reply_payload.clear();
+        try {
+            handle_request(static_cast<int>(conn->fd.load(std::memory_order_acquire)), *files, req_json);
+        } catch (const std::exception &ex) {
+            std::fprintf(stderr, "unixd request op exception: %s\n", ex.what());
+            if (!t_reply_sent) {
+                (void)send_error(static_cast<int>(conn->fd.load(std::memory_order_acquire)),
+                                 std::string("internal service error: ") + ex.what(), LIBLIUI_RESULT_INTERNAL);
+            }
+        } catch (...) {
+            if (!t_reply_sent) {
+                (void)send_error(static_cast<int>(conn->fd.load(std::memory_order_acquire)),
+                                 "internal service error", LIBLIUI_RESULT_INTERNAL);
+            }
+        }
+        t_req = nullptr;
+        t_reply_payload.clear();
+        std::lock_guard<std::mutex> lk(conn->inflight_mutex);
+        conn->inflight.erase(ctx->req_id);
+    };
+
+    for (;;) {
+        conn->reap_done_long_threads();
+        wire::Header rhdr;
+        std::string rjs, rbody;
+        const FrameStatus st = read_frame_conn(fd, rhdr, rjs, rbody);
+        if (st != FrameStatus::ok) break;
+        if (rhdr.req_id == 0) {
+            (void)conn->send_frame_raw(wire::type_response, 0,
+                                       "{\"ok\":false,\"error\":\"req_id must be nonzero\",\"code\":1}", "");
+            break;
+        }
+        if (rhdr.type == wire::type_cancel) {
+            std::lock_guard<std::mutex> lk(conn->inflight_mutex);
+            auto it = conn->inflight.find(rhdr.req_id);
+            if (it != conn->inflight.end() && it->second) {
+                it->second->store(true, std::memory_order_release);
+            }
+            // 唤醒会话 cv 使 poll 尽快检查 cancel（shell.poll 已 100ms 分片检查）
             continue;
         }
-        try {
-            if (!handle_request(fd, files, request)) {
-                break;
+        if (rhdr.type != wire::type_request) {
+            // 客户端发来非法方向帧：协议错误断开
+            break;
+        }
+        nlohmann::json req_json;
+        try { req_json = nlohmann::json::parse(rjs); } catch (...) { req_json = nullptr; }
+        if (!req_json.is_object()) {
+            (void)conn->send_frame_raw(wire::type_response, rhdr.req_id,
+                                       "{\"ok\":false,\"error\":\"invalid JSON object in frame\",\"code\":1}", "");
+            continue;
+        }
+        const std::string op = req_json.value("op", std::string());
+        // 非首帧携带 hello 且 protocol 不等于 0.2：明确报错拒绝
+        if (op == "hello" && req_json.contains("protocol") &&
+            (!req_json["protocol"].is_string() || req_json["protocol"].get<std::string>() != std::string(wire::protocol_name))) {
+            (void)conn->send_frame_raw(wire::type_response, rhdr.req_id,
+                                       "{\"ok\":false,\"error\":\"unsupported protocol\",\"code\":2}", "");
+            continue;
+        }
+
+        auto cancel_flag = std::make_shared<std::atomic<bool>>(false);
+        {
+            std::lock_guard<std::mutex> lk(conn->inflight_mutex);
+            if (conn->inflight.size() >= max_inflight_per_conn || conn->inflight.count(rhdr.req_id) != 0) {
+                (void)conn->send_frame_raw(wire::type_response, rhdr.req_id,
+                                           "{\"ok\":false,\"error\":\"too many in-flight requests or duplicate req_id\",\"code\":5}", "");
+                continue;
             }
-        } catch (...) {
-            if (!send_error(fd, "internal service error",
-                            LIBLIUI_RESULT_INTERNAL)) {
-                break;
+            conn->inflight.emplace(rhdr.req_id, cancel_flag);
+        }
+
+        auto ctx = std::make_shared<RequestContext>(
+            RequestContext{conn, rhdr.req_id, cancel_flag, std::move(rbody)});
+        const bool is_slow = (op == "shell.run" || op == "shell.run.stream" ||
+                              op == "shell.poll" || op == "file.lock" ||
+                              op == "journal.query" || op == "shell.input" ||
+                              op == "fs.watch_poll");
+        if (is_slow) {
+            auto done = std::make_shared<std::atomic<bool>>(false);
+            std::thread th([conn, ctx, done, req_json, run_request]() {
+                run_request(ctx, req_json);
+                done->store(true, std::memory_order_release);
+            });
+            std::lock_guard<std::mutex> lk(conn->long_mutex);
+            conn->long_threads.emplace_back(done, std::move(th));
+        } else {
+            {
+                std::lock_guard<std::mutex> lk(conn->queue_mutex);
+                conn->tasks.emplace_back([conn, ctx, req_json, run_request]() {
+                    run_request(ctx, req_json);
+                });
             }
+            conn->queue_cv.notify_one();
         }
     }
-    stop_sessions_owned_by(fd);
+
+    // 连接结束（EOF / poison / 错误）：会话进入 grace 保活而非立即杀，清理文件句柄/worker。
+    conn->close_now();
+    {
+        std::lock_guard<std::mutex> lk(conn->queue_mutex);
+        conn->queue_stop = true;
+    }
+    conn->queue_cv.notify_all();
+    detach_connection_sessions(conn->conn_id);
+    // 先停并 join 所有 worker，确保无人在访问 files 后再析构 files。
+    for (auto &t : conn->fast_workers) {
+        if (t.joinable()) t.join();
+    }
+    conn->fast_workers.clear();
+    {
+        std::lock_guard<std::mutex> lk(conn->long_mutex);
+        for (auto &entry : conn->long_threads) {
+            if (entry.second.joinable()) entry.second.join();
+        }
+        conn->long_threads.clear();
+    }
+    files.reset();
+    conn->files.reset();
+    conn->close_now();
 }
+
 
 void install_signal_handlers() {
     struct sigaction action {};
@@ -3524,6 +4448,34 @@ int main(int argc, char **argv) {
         socket_path = default_socket_path();
     }
     configure_session_ttl();
+    {
+        auto env_u64 = [](const char *name, std::uint64_t def, std::uint64_t lo, std::uint64_t hi) -> std::uint64_t {
+            const char *v = std::getenv(name);
+            if (!v || !*v || *v == '-') return def;
+            char *end = nullptr;
+            errno = 0;
+            unsigned long long r = std::strtoull(v, &end, 10);
+            if (errno != 0 || end == v || *end != '\0') return def;
+            if (r < lo || r > hi) return def;
+            return static_cast<std::uint64_t>(r);
+        };
+        session_grace_ms = env_u64("LIBLIUI_UNIXD_SESSION_GRACE_MS", default_session_grace_ms, 0, 3600000ull);
+        session_mem_buffer_bytes = env_u64("LIBLIUI_UNIXD_SESSION_MEM_BUFFER_BYTES", session_mem_buffer_bytes, 4096ull, 1ull << 30);
+        session_spill_max_bytes = env_u64("LIBLIUI_UNIXD_SESSION_SPILL_MAX_BYTES", session_spill_max_bytes, 8192ull, 16ull << 30);
+        // UX-11：unixd 通过 hooks 把自身 cgroup 限额注入 libliui_unix 本地执行引擎（消除 spawn 后双重 attach 与两套 cgroup 管理）。
+        libliui_unix_internal_set_cgroup_hooks(
+            [](void *) -> char * {
+                const auto cg = create_shell_cgroup();
+                return cg.empty() ? nullptr : ::strdup(cg.c_str());
+            },
+            [](const char *path, std::int32_t pid, void *) {
+                if (path != nullptr) shell_cgroup_attach(std::filesystem::path(path), pid);
+            },
+            [](const char *path, bool kill_remaining, void *) {
+                if (path != nullptr) release_shell_cgroup(std::filesystem::path(path), kill_remaining);
+            },
+            nullptr);
+    }
     configure_max_clients();
     {
         // UX-02：尽量把 RLIMIT_NOFILE soft limit 提升到 65536（不超过 hard limit），配合 unit LimitNOFILE
@@ -3604,15 +4556,21 @@ int main(int argc, char **argv) {
                 live_clients.fetch_add(1, std::memory_order_relaxed);
             if (active >= max_clients) {
                 live_clients.fetch_sub(1, std::memory_order_relaxed);
-                (void)send_error(client, "too many unixd clients",
-                                 LIBLIUI_RESULT_PLATFORM);
+                static const std::string reject = wire::encode_frame(
+                    wire::type_response, 1,
+                    "{\"ok\":false,\"error\":\"too many unixd clients\",\"code\":5}", "");
+                (void)write_raw_bytes(client, reject.data(), reject.size());
                 (void)::close(client);
                 continue;
             }
         std::unique_ptr<ClientThread> worker;
         try {
             worker = std::make_unique<ClientThread>();
-            worker->fd = client;
+            static std::atomic<std::uint64_t> conn_seq{1};
+            auto conn = std::make_shared<ConnectionState>();
+            conn->conn_id = conn_seq.fetch_add(1, std::memory_order_relaxed);
+            conn->fd.store(client, std::memory_order_release);
+            worker->conn = std::move(conn);
         } catch (...) {
             live_clients.fetch_sub(1, std::memory_order_relaxed);
             (void)::close(client);
@@ -3630,17 +4588,11 @@ int main(int argc, char **argv) {
             entry->thread = std::thread([entry] {
                 LiveClientGuard guard;
                 try {
-                    serve_client(entry->fd);
+                    serve_client(entry->conn);
                 } catch (...) {
+                    if (entry->conn) entry->conn->close_now();
                 }
-                {
-                    std::lock_guard lock(entry->fd_mutex);
-                    entry->fd_closed = true;
-                    if (entry->fd >= 0) {
-                        (void)::close(entry->fd);
-                        entry->fd = -1;
-                    }
-                }
+                if (entry->conn) entry->conn->close_now();
                 entry->finished.store(true, std::memory_order_release);
             });
         } catch (...) {

@@ -12,6 +12,9 @@
 #include <filesystem>
 #include <linux/openat2.h>
 #include <optional>
+#include <mutex>
+#include <span>
+#include <vector>
 #include <system_error>
 #include <sys/file.h>
 #include <sys/random.h>
@@ -321,24 +324,115 @@ private:
     int fd_ = -1;
 };
 
+
+// R8③：RemoteFileProvider 常驻多路复用连接池（默认 4 条，JING_REMOTE_UNIXD_POOL_SIZE 可配 4~8）。
+// 每条底层 libliui_unix_client 自身已是线程安全多路复用连接；文件/锁句柄绑定其中一条连接（句柄亲和），
+// 持 shared_ptr<ServiceClient> 保证句柄存活期间该池连接不被销毁。
+class RemotePool {
+public:
+    explicit RemotePool(std::string socket_path) : socket_path_(std::move(socket_path)) {}
+
+    std::size_t target_size() const {
+        const char *env = std::getenv("JING_REMOTE_UNIXD_POOL_SIZE");
+        if (env != nullptr && *env != '\0') {
+            long v = std::strtol(env, nullptr, 10);
+            if (v >= 4 && v <= 8) return static_cast<std::size_t>(v);
+        }
+        return 4;
+    }
+
+    std::shared_ptr<libliui::native::ServiceClient> acquire() {
+        std::lock_guard lock(mutex_);
+        if (clients_.empty()) {
+            const std::size_t want = target_size();
+            for (std::size_t i = 0; i < want; ++i) {
+                auto c = libliui::native::ServiceClient::connect(socket_path_);
+                if (c) {
+                    (void)c->set_timeout_ms(15000);
+                    clients_.push_back(std::make_shared<libliui::native::ServiceClient>(std::move(*c)));
+                } else if (clients_.empty() && i == 0) {
+                    last_error_ = c.error().message;
+                }
+            }
+        }
+        if (clients_.empty()) return nullptr;
+        const std::size_t idx = rr_.fetch_add(1, std::memory_order_relaxed) % clients_.size();
+        return clients_[idx];
+    }
+
+    std::string last_error() const {
+        std::lock_guard lock(mutex_);
+        return last_error_.empty() ? std::string("cannot connect unixd pool") : last_error_;
+    }
+
+private:
+    std::string socket_path_;
+    mutable std::mutex mutex_;
+    std::vector<std::shared_ptr<libliui::native::ServiceClient>> clients_;
+    std::atomic<std::size_t> rr_{0};
+    std::string last_error_;
+};
+
+std::expected<std::pair<nlohmann::json, std::string>, FileError>
+pool_call_binary(const libliui::native::ServiceClient &client,
+                 const nlohmann::json &request,
+                 std::string_view payload = {}) {
+    const std::string js = request.dump();
+    char *out_json = nullptr;
+    std::uint32_t out_json_len = 0;
+    uint8_t *out_bytes = nullptr;
+    std::uint32_t out_bytes_len = 0;
+    errno = 0;
+    const libliui_result rc = libliui_unix_client_request_binary(
+        client.native_handle(), js.data(), static_cast<std::uint32_t>(js.size()),
+        reinterpret_cast<const uint8_t *>(payload.data()),
+        static_cast<std::uint32_t>(payload.size()),
+        &out_json, &out_json_len, &out_bytes, &out_bytes_len);
+    const int saved_errno = errno;
+    if (rc != LIBLIUI_RESULT_OK) {
+        if (out_json != nullptr) libliui_unix_text_destroy(out_json);
+        if (out_bytes != nullptr) libliui_unix_text_destroy(reinterpret_cast<char *>(out_bytes));
+        errno = saved_errno;
+        std::string msg = (saved_errno == ETIMEDOUT)
+            ? std::string("request timed out")
+            : std::string(libliui_unix_result_message(rc));
+        return std::unexpected(FileError{rc, saved_errno, std::move(msg)});
+    }
+    try {
+        std::string_view jview(out_json != nullptr ? out_json : "",
+                               static_cast<std::size_t>(out_json_len));
+        nlohmann::json parsed = nlohmann::json::parse(jview);
+        std::string body(out_bytes != nullptr ? reinterpret_cast<const char *>(out_bytes) : "",
+                         static_cast<std::size_t>(out_bytes_len));
+        if (out_json != nullptr) libliui_unix_text_destroy(out_json);
+        if (out_bytes != nullptr) libliui_unix_text_destroy(reinterpret_cast<char *>(out_bytes));
+        return std::make_pair(std::move(parsed), std::move(body));
+    } catch (...) {
+        if (out_json != nullptr) libliui_unix_text_destroy(out_json);
+        if (out_bytes != nullptr) libliui_unix_text_destroy(reinterpret_cast<char *>(out_bytes));
+        return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0,
+                                         "invalid binary response JSON"});
+    }
+}
+
 class RemoteEditLock final : public FileEditLock {
 public:
-    RemoteEditLock(libliui::native::ServiceClient client,
+    RemoteEditLock(std::shared_ptr<libliui::native::ServiceClient> client,
                    std::uint64_t handle)
         : client_(std::move(client)), handle_(handle) {}
     RemoteEditLock(const RemoteEditLock &) = delete;
     RemoteEditLock &operator=(const RemoteEditLock &) = delete;
     ~RemoteEditLock() override {
-        if (handle_ != 0) {
+        if (handle_ != 0 && client_) {
             nlohmann::json request;
             request["op"] = "file.unlock";
             request["handle"] = handle_;
-            (void)client_.request_json(request.dump());
+            (void)client_->request_json(request.dump());
         }
     }
 
 private:
-    libliui::native::ServiceClient client_;
+    std::shared_ptr<libliui::native::ServiceClient> client_;
     std::uint64_t handle_ = 0;
 };
 
@@ -384,7 +478,7 @@ private:
 
 class RemoteFileHandle final : public FileHandle {
 public:
-    RemoteFileHandle(libliui::native::ServiceClient client,
+    RemoteFileHandle(std::shared_ptr<libliui::native::ServiceClient> client,
                      libliui::native::RemoteFile file)
         : client_(std::move(client)), file_(std::move(file)) {}
 
@@ -420,8 +514,8 @@ public:
     }
 
 private:
-    // file_ must be destroyed before the connection it uses.
-    libliui::native::ServiceClient client_;
+    // client_ 先声明后析构，保证 file_ 析构发送 file.close 时底层多路复用连接仍存活。
+    std::shared_ptr<libliui::native::ServiceClient> client_;
     libliui::native::RemoteFile file_;
 };
 
@@ -697,21 +791,31 @@ LocalFileProvider::replace_beneath_checked(
     return replace_beneath(root, path, data, mode);
 }
 
+namespace {
+
+std::shared_ptr<RemotePool> pool_of(const std::shared_ptr<void> &p) {
+    return std::static_pointer_cast<RemotePool>(p);
+}
+
+} // namespace
+
+RemoteFileProvider::RemoteFileProvider(std::string socket_path)
+    : socket_path_(std::move(socket_path)),
+      pool_(std::make_shared<RemotePool>(socket_path_)) {}
+
 std::expected<std::unique_ptr<FileHandle>, FileError>
 RemoteFileProvider::open(std::string_view path,
                          FileOpenOptions options) const {
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    // Bound a hung unixd instead of blocking the worker indefinitely.
-    (void)client->set_timeout_ms(15000);
     auto file = libliui::native::RemoteFile::open(*client, path, options);
     if (!file) {
         return std::unexpected(file.error());
     }
     return std::unique_ptr<FileHandle>(std::make_unique<RemoteFileHandle>(
-        std::move(*client), std::move(*file)));
+        client, std::move(*file)));
 }
 
 std::expected<std::unique_ptr<FileHandle>, FileError>
@@ -722,47 +826,45 @@ RemoteFileProvider::open_beneath(std::string_view root,
     if (!relative) {
         return std::unexpected(relative.error());
     }
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    (void)client->set_timeout_ms(15000);
     auto file = libliui::native::RemoteFile::open_beneath(
         *client, root, *relative, options);
     if (!file) {
         return std::unexpected(file.error());
     }
     return std::unique_ptr<FileHandle>(std::make_unique<RemoteFileHandle>(
-        std::move(*client), std::move(*file)));
+        client, std::move(*file)));
 }
 
 std::expected<DirectoryListing, FileError>
 RemoteFileProvider::list(std::string_view path,
                          std::uint32_t limit) const {
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    // UX-07：单次 fs.list_batch RPC 完成整目录列表（替代原 open + N+1 next + close 共 N+3 次 RPC）。
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    // Bound a hung unixd instead of blocking the worker indefinitely.
-    (void)client->set_timeout_ms(15000);
-    auto directory = libliui::native::RemoteDirectory::open(*client, path);
-    if (!directory) {
-        return std::unexpected(directory.error());
-    }
+    const std::uint32_t lim = limit == 0 ? 4096u : std::min<std::uint32_t>(limit, 16384u);
+    nlohmann::json req = {{"op", "fs.list_batch"}, {"path", std::string(path)}, {"limit", lim}};
+    auto res = pool_call_binary(*client, req);
+    if (!res) return std::unexpected(res.error());
     DirectoryListing listing;
-    for (;;) {
-        const auto entry = directory->next();
-        if (!entry) {
-            return std::unexpected(entry.error());
+    try {
+        for (const auto &e : res->first.value("entries", nlohmann::json::array())) {
+            const std::size_t off = e.value("offset", static_cast<std::size_t>(0));
+            const std::size_t len = e.value("length", static_cast<std::size_t>(0));
+            if (off + len > res->second.size()) continue;
+            DirectoryEntry de;
+            de.name.assign(res->second.data() + off, len);
+            de.kind = e.value("kind", static_cast<std::uint32_t>(LIBLIUI_UNIX_FILE_OTHER));
+            listing.entries.push_back(std::move(de));
         }
-        if (!*entry) {
-            break;
-        }
-        if (listing.entries.size() >= limit) {
-            listing.truncated = true;
-            break;
-        }
-        listing.entries.push_back(std::move(**entry));
+        listing.truncated = res->first.value("truncated", false);
+    } catch (...) {
+        return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid fs.list_batch response"});
     }
     return listing;
 }
@@ -774,11 +876,10 @@ RemoteFileProvider::replace(std::string_view path,
     if (!valid_path(path)) {
         return std::unexpected(invalid_path());
     }
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    (void)client->set_timeout_ms(15000);
     std::string temp;
     libliui::native::FileOpenOptions options;
     options.read = false;
@@ -792,38 +893,28 @@ RemoteFileProvider::replace(std::string_view path,
     FileError last_open_error;
     for (int attempt = 0; attempt < 8 && !file; ++attempt) {
         temp = temp_path_for(path);
-        auto opened =
-            libliui::native::RemoteFile::open(*client, temp, options);
+        auto opened = libliui::native::RemoteFile::open(*client, temp, options);
         if (!opened) {
             last_open_error = opened.error();
-            if (last_open_error.system_error == EEXIST) {
-                continue;
-            }
+            if (last_open_error.system_error == EEXIST) continue;
             return std::unexpected(last_open_error);
         }
         file.emplace(std::move(*opened));
     }
-    if (!file) {
-        return std::unexpected(last_open_error);
-    }
+    if (!file) return std::unexpected(last_open_error);
     auto remove_temp = [&]() {
-        nlohmann::json request;
-        request["op"] = "file.remove";
-        request["path"] = temp;
+        nlohmann::json request = {{"op", "file.remove"}, {"path", temp}};
         (void)client->request_json(request.dump());
     };
     std::size_t offset = 0;
     constexpr std::size_t chunk = 4u * 1024u * 1024u;
     while (offset < data.size()) {
-        const std::size_t take =
-            std::min<std::size_t>(chunk, data.size() - offset);
+        const std::size_t take = std::min<std::size_t>(chunk, data.size() - offset);
         auto written = file->write(offset, data.subspan(offset, take));
         if (!written || *written == 0) {
-            const FileError error =
-                written
-                    ? FileError{LIBLIUI_RESULT_INTERNAL, 0,
-                                "short write to temporary file"}
-                    : written.error();
+            const FileError error = written
+                ? FileError{LIBLIUI_RESULT_INTERNAL, 0, "short write to temporary file"}
+                : written.error();
             file.reset();
             remove_temp();
             return std::unexpected(error);
@@ -838,13 +929,8 @@ RemoteFileProvider::replace(std::string_view path,
         return std::unexpected(error);
     }
     file.reset();
-    nlohmann::json request;
-    request["op"] = "file.rename";
-    request["from"] = temp;
-    request["to"] = std::string(path);
-    if ((mode & 07777u) != 0) {
-        request["mode"] = static_cast<std::uint32_t>(mode & 07777u);
-    }
+    nlohmann::json request = {{"op", "file.rename"}, {"from", temp}, {"to", std::string(path)}};
+    if ((mode & 07777u) != 0) request["mode"] = static_cast<std::uint32_t>(mode & 07777u);
     const auto renamed = client->request_json(request.dump());
     if (!renamed) {
         remove_temp();
@@ -854,70 +940,65 @@ RemoteFileProvider::replace(std::string_view path,
 }
 
 std::expected<void, FileError>
+RemoteFileProvider::replace_checked(
+    std::string_view path, std::span<const std::uint8_t> data,
+    std::uint32_t mode, const FileStat &expected) const {
+    // 走 stage + commit（commit 在 renameat 前原子校验 expected 元数据），消除 rename 覆盖窗口。
+    if (!expected.inode) return replace(path, data, mode);
+    std::filesystem::path p(path);
+    return replace_beneath_checked(p.parent_path().string(), p.filename().string(),
+                                   data, mode, expected, 0);
+}
+
+std::expected<void, FileError>
 RemoteFileProvider::replace_beneath_checked(
     std::string_view root, std::string_view path,
     std::span<const std::uint8_t> data, std::uint32_t mode,
     const FileStat &expected, std::uint64_t expected_hash) const {
     auto relative = relative_under(root, path);
-    if (!relative) {
-        return std::unexpected(relative.error());
-    }
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    if (!relative) return std::unexpected(relative.error());
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    (void)client->set_timeout_ms(15000);
-    nlohmann::json stage;
-    stage["op"] = "file.stage";
-    stage["root"] = std::string(root);
-    stage["path"] = *relative;
+    nlohmann::json stage = {{"op", "file.stage"}, {"root", std::string(root)}, {"path", *relative}};
     const auto staged = client->request_json(stage.dump());
-    if (!staged) {
-        return std::unexpected(remote_error(staged.error()));
-    }
+    if (!staged) return std::unexpected(remote_error(staged.error()));
     std::uint64_t handle = 0;
     try {
         const nlohmann::json result = nlohmann::json::parse(*staged);
-        if (!result.is_object() || !result.contains("handle") ||
-            !result["handle"].is_number_unsigned()) {
-            return std::unexpected(FileError{
-                LIBLIUI_RESULT_INTERNAL, 0,
-                "invalid file.stage response"});
+        if (!result.is_object() || !result.contains("handle") || !result["handle"].is_number_unsigned()) {
+            return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid file.stage response"});
         }
         handle = result["handle"].get<std::uint64_t>();
     } catch (...) {
-        return std::unexpected(FileError{
-            LIBLIUI_RESULT_INTERNAL, 0, "invalid file.stage response"});
+        return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid file.stage response"});
     }
-    auto file = libliui::native::RemoteFile::adopt(*client, handle);
-    if (!file) {
-        return std::unexpected(file.error());
+    std::optional<libliui::native::RemoteFile> file;
+    {
+        auto adopted = libliui::native::RemoteFile::adopt(*client, handle);
+        if (!adopted) return std::unexpected(adopted.error());
+        file.emplace(std::move(*adopted));
     }
     std::size_t offset = 0;
     constexpr std::size_t chunk = 4u * 1024u * 1024u;
     while (offset < data.size()) {
-        const std::size_t take =
-            std::min<std::size_t>(chunk, data.size() - offset);
+        const std::size_t take = std::min<std::size_t>(chunk, data.size() - offset);
         auto written = file->write(offset, data.subspan(offset, take));
         if (!written || *written == 0) {
-            return std::unexpected(
-                written
-                    ? FileError{LIBLIUI_RESULT_INTERNAL, 0,
-                                "short write to staged file"}
-                    : written.error());
+            file.reset();
+            nlohmann::json close_req = {{"op", "file.close"}, {"handle", handle}};
+            (void)client->request_json(close_req.dump());
+            return std::unexpected(written
+                ? FileError{LIBLIUI_RESULT_INTERNAL, 0, "short write to staged file"}
+                : written.error());
         }
         offset += *written;
     }
     auto synced = file->sync(false);
-    if (!synced) {
-        return std::unexpected(synced.error());
-    }
-    nlohmann::json commit;
-    commit["op"] = "file.commit";
-    commit["handle"] = handle;
-    if ((mode & 07777u) != 0) {
-        commit["mode"] = static_cast<std::uint32_t>(mode & 07777u);
-    }
+    if (!synced) return std::unexpected(synced.error());
+    nlohmann::json commit = {{"op", "file.commit"}, {"handle", handle}};
+    if ((mode & 07777u) != 0) commit["mode"] = static_cast<std::uint32_t>(mode & 07777u);
     if (expected.inode != 0) {
         commit["expected_inode"] = expected.inode;
         commit["expected_device"] = expected.device;
@@ -927,9 +1008,8 @@ RemoteFileProvider::replace_beneath_checked(
         commit["expected_hash"] = expected_hash;
     }
     const auto committed = client->request_json(commit.dump());
-    if (!committed) {
-        return std::unexpected(remote_error(committed.error()));
-    }
+    if (!committed) return std::unexpected(remote_error(committed.error()));
+    file.reset(); // 主动关闭已提交句柄（释放连接表项）
     return {};
 }
 
@@ -956,103 +1036,122 @@ LocalFileProvider::lock_path(std::string_view canonical_path) const {
 
 std::expected<std::unique_ptr<FileEditLock>, FileError>
 RemoteFileProvider::lock_path(std::string_view canonical_path) const {
-    if (!valid_path(canonical_path)) {
-        return std::unexpected(invalid_path());
-    }
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    if (!valid_path(canonical_path)) return std::unexpected(invalid_path());
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    (void)client->set_timeout_ms(15000);
-    nlohmann::json request;
-    request["op"] = "file.lock";
-    request["path"] = std::string(canonical_path);
+    nlohmann::json request = {{"op", "file.lock"}, {"path", std::string(canonical_path)}};
     const auto reply = client->request_json(request.dump());
-    if (!reply) {
-        return std::unexpected(remote_error(reply.error()));
-    }
+    if (!reply) return std::unexpected(remote_error(reply.error()));
     try {
         const nlohmann::json result = nlohmann::json::parse(*reply);
-        if (!result.is_object() || !result.contains("handle") ||
-            !result["handle"].is_number_unsigned()) {
-            return std::unexpected(FileError{
-                LIBLIUI_RESULT_INTERNAL, 0,
-                "invalid file.lock response"});
+        if (!result.is_object() || !result.contains("handle") || !result["handle"].is_number_unsigned()) {
+            return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid file.lock response"});
         }
         return std::unique_ptr<FileEditLock>(
-            std::make_unique<RemoteEditLock>(
-                std::move(*client),
-                result["handle"].get<std::uint64_t>()));
+            std::make_unique<RemoteEditLock>(client, result["handle"].get<std::uint64_t>()));
     } catch (...) {
-        return std::unexpected(FileError{
-            LIBLIUI_RESULT_INTERNAL, 0,
-            "invalid file.lock response"});
+        return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid file.lock response"});
     }
 }
 
 std::expected<std::string, FileError>
 RemoteFileProvider::process_request(std::string_view operation,
                                     std::string_view arguments) const {
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    (void)client->set_timeout_ms(15000);
     try {
         nlohmann::json request = nlohmann::json::object();
         request["op"] = std::string(operation);
         const nlohmann::json params = nlohmann::json::parse(arguments);
         if (!params.is_object()) {
-            return std::unexpected(FileError{
-                LIBLIUI_RESULT_INVALID_ARGUMENT, 0,
-                "process arguments must be a JSON object"});
+            return std::unexpected(FileError{LIBLIUI_RESULT_INVALID_ARGUMENT, 0,
+                                             "process arguments must be a JSON object"});
         }
-        for (const auto &item : params.items()) {
-            request[item.key()] = item.value();
-        }
+        for (const auto &item : params.items()) request[item.key()] = item.value();
         auto reply = client->request_json(request.dump());
-        if (!reply) {
-            return std::unexpected(remote_error(reply.error()));
-        }
+        if (!reply) return std::unexpected(remote_error(reply.error()));
         return *reply;
     } catch (const std::exception &error) {
-        return std::unexpected(FileError{
-            LIBLIUI_RESULT_INVALID_ARGUMENT, 0, error.what()});
+        return std::unexpected(FileError{LIBLIUI_RESULT_INVALID_ARGUMENT, 0, error.what()});
     }
 }
 
 std::expected<std::string, FileError>
 RemoteFileProvider::canonical_path(std::string_view path) const {
-    if (!valid_path(path)) {
-        return std::unexpected(invalid_path());
-    }
-    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    if (!valid_path(path)) return std::unexpected(invalid_path());
+    auto client = pool_of(pool_)->acquire();
     if (!client) {
-        return std::unexpected(remote_error(client.error()));
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
     }
-    // Bound a hung unixd instead of blocking the worker indefinitely.
-    (void)client->set_timeout_ms(15000);
-    nlohmann::json request;
-    request["op"] = "file.canonical";
-    request["path"] = std::string(path);
+    nlohmann::json request = {{"op", "file.canonical"}, {"path", std::string(path)}};
     const auto text = client->request_json(request.dump());
-    if (!text) {
-        return std::unexpected(remote_error(text.error()));
-    }
+    if (!text) return std::unexpected(remote_error(text.error()));
     try {
         const nlohmann::json result = nlohmann::json::parse(*text);
-        if (!result.is_object() || !result.contains("path") ||
-            !result["path"].is_string()) {
-            return std::unexpected(FileError{
-                LIBLIUI_RESULT_INTERNAL, 0,
-                "invalid file.canonical response"});
+        if (!result.is_object() || !result.contains("path") || !result["path"].is_string()) {
+            return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid file.canonical response"});
         }
         return result["path"].get<std::string>();
     } catch (...) {
-        return std::unexpected(FileError{
-            LIBLIUI_RESULT_INTERNAL, 0,
-            "invalid file.canonical response"});
+        return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid file.canonical response"});
     }
+}
+
+namespace {
+struct RemoteWatchContext {
+    std::shared_ptr<libliui::native::ServiceClient> client;
+    std::uint64_t watch_id = 0;
+};
+} // namespace
+
+std::expected<std::shared_ptr<void>, FileError>
+RemoteFileProvider::watch_open(std::string_view path, bool recursive,
+                               std::size_t &out_watches) const {
+    out_watches = 0;
+    auto client = pool_of(pool_)->acquire();
+    if (!client) {
+        return std::unexpected(FileError{LIBLIUI_RESULT_PLATFORM, 0, pool_of(pool_)->last_error()});
+    }
+    nlohmann::json req = {{"op", "fs.watch"}, {"path", std::string(path)}, {"recursive", recursive}};
+    const auto reply = client->request_json(req.dump());
+    if (!reply) return std::unexpected(remote_error(reply.error()));
+    try {
+        const auto j = nlohmann::json::parse(*reply);
+        auto ctx = std::make_shared<RemoteWatchContext>();
+        ctx->client = client;
+        ctx->watch_id = j.at("watch_id").get<std::uint64_t>();
+        out_watches = j.value("watches", static_cast<std::size_t>(0));
+        return std::shared_ptr<void>(std::move(ctx));
+    } catch (...) {
+        return std::unexpected(FileError{LIBLIUI_RESULT_INTERNAL, 0, "invalid fs.watch response"});
+    }
+}
+
+std::expected<std::string, FileError>
+RemoteFileProvider::watch_poll(const std::shared_ptr<void> &ctx, std::uint32_t wait_ms,
+                               std::uint32_t max_events) const {
+    auto w = std::static_pointer_cast<RemoteWatchContext>(ctx);
+    if (!w || !w->client) {
+        return std::unexpected(FileError{LIBLIUI_RESULT_INVALID_STATE, 0, "watch context closed"});
+    }
+    nlohmann::json req = {{"op", "fs.watch_poll"}, {"watch_id", w->watch_id},
+                          {"wait_ms", wait_ms}, {"max_events", max_events}};
+    // 给客户端 RPC 超时留足服务端长轮询余量。
+    const auto reply = w->client->request_json(req.dump());
+    if (!reply) return std::unexpected(remote_error(reply.error()));
+    return *reply;
+}
+
+void RemoteFileProvider::watch_close(const std::shared_ptr<void> &ctx) const {
+    auto w = std::static_pointer_cast<RemoteWatchContext>(ctx);
+    if (!w || !w->client || w->watch_id == 0) return;
+    nlohmann::json req = {{"op", "fs.watch_close"}, {"watch_id", w->watch_id}};
+    (void)w->client->request_json(req.dump());
+    w->watch_id = 0;
 }
 
 } // namespace jing

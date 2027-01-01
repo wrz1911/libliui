@@ -147,6 +147,24 @@ public:
             LIBLIUI_RESULT_UNSUPPORTED, 0,
             "file provider does not implement remote process observation"});
     }
+
+    // R8：原生非阻塞 inotify 远端订阅接口（RemoteFileProvider 实现；其它 provider 默认不支持）。
+    [[nodiscard]] virtual std::expected<std::shared_ptr<void>, FileError>
+    watch_open(std::string_view path, bool recursive, std::size_t &out_watches) const {
+        (void)path; (void)recursive; (void)out_watches;
+        return std::unexpected(FileError{LIBLIUI_RESULT_UNSUPPORTED, 0,
+                                         "watch_open not supported by provider"});
+    }
+    [[nodiscard]] virtual std::expected<std::string, FileError>
+    watch_poll(const std::shared_ptr<void> &ctx, std::uint32_t wait_ms,
+               std::uint32_t max_events) const {
+        (void)ctx; (void)wait_ms; (void)max_events;
+        return std::unexpected(FileError{LIBLIUI_RESULT_UNSUPPORTED, 0,
+                                         "watch_poll not supported by provider"});
+    }
+    virtual void watch_close(const std::shared_ptr<void> &ctx) const {
+        (void)ctx;
+    }
 };
 
 class LocalFileProvider final : public FileProvider {
@@ -188,8 +206,7 @@ public:
 
 class RemoteFileProvider final : public FileProvider {
 public:
-    explicit RemoteFileProvider(std::string socket_path)
-        : socket_path_(std::move(socket_path)) {}
+    explicit RemoteFileProvider(std::string socket_path);
 
     [[nodiscard]] std::expected<std::unique_ptr<FileHandle>, FileError>
     open(std::string_view path, FileOpenOptions options) const override;
@@ -207,6 +224,10 @@ public:
     [[nodiscard]] std::expected<void, FileError>
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const override;
+
+    [[nodiscard]] std::expected<void, FileError>
+    replace_checked(std::string_view path, std::span<const std::uint8_t> data,
+                    std::uint32_t mode, const FileStat &expected) const override;
 
     [[nodiscard]] std::expected<void, FileError>
     replace_beneath(std::string_view root, std::string_view path,
@@ -227,8 +248,15 @@ public:
                     std::string_view arguments) const override;
 
     [[nodiscard]] bool supports_watch() const noexcept override {
-        return true; // persistent snapshot polling through the remote provider
+        return true; // R8：unixd 原生非阻塞 inotify fs.watch 单次订阅
     }
+
+    [[nodiscard]] std::expected<std::shared_ptr<void>, FileError>
+    watch_open(std::string_view path, bool recursive, std::size_t &out_watches) const override;
+    [[nodiscard]] std::expected<std::string, FileError>
+    watch_poll(const std::shared_ptr<void> &ctx, std::uint32_t wait_ms,
+               std::uint32_t max_events) const override;
+    void watch_close(const std::shared_ptr<void> &ctx) const override;
 
     [[nodiscard]] bool uses_local_paths() const noexcept override {
         return false;
@@ -240,6 +268,7 @@ public:
 
 private:
     std::string socket_path_;
+    std::shared_ptr<void> pool_; // shared_ptr<RemotePool>（定义在 .cpp，避免暴露内部类型）
 };
 
 } // namespace jing

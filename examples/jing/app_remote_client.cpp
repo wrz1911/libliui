@@ -16,6 +16,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <thread>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -407,28 +408,63 @@ void SshTunnel::stop() {
 bool SshTunnel::probe(const std::string &socket) {
         auto connected =
             libliui::native::ServiceClient::connect(socket);
+        if (connected) (void)connected->set_timeout_ms(1500);
         return connected.has_value();
     }
 
-libliui::native::ServiceClient *RemoteControlLink::acquire(
-    std::string &error) {
-        if (client) {
-            return &*client;
-        }
-        auto connected =
-            libliui::native::ServiceClient::connect(socket);
-        if (!connected) {
-            error = std::string(connected.error().message);
-            return nullptr;
-        }
-        (void)connected->set_timeout_ms(15000);
-        client.emplace(std::move(*connected));
-        return &*client;
-    }
+namespace {
 
-void RemoteControlLink::drop() {
-        client.reset();
+struct RemoteBinReply {
+    nlohmann::json result;
+    std::string payload;
+};
+
+std::expected<RemoteBinReply, std::string> remote_call_bin(
+    libliui_unix_client *raw, const nlohmann::json &req,
+    std::string_view payload = {}) {
+    const std::string js = req.dump();
+    char *out_json = nullptr;
+    std::uint32_t out_json_len = 0;
+    uint8_t *out_bytes = nullptr;
+    std::uint32_t out_bytes_len = 0;
+    errno = 0;
+    const libliui_result rc = libliui_unix_client_request_binary(
+        raw, js.data(), static_cast<std::uint32_t>(js.size()),
+        reinterpret_cast<const uint8_t *>(payload.data()),
+        static_cast<std::uint32_t>(payload.size()),
+        &out_json, &out_json_len, &out_bytes, &out_bytes_len);
+    const int saved_errno = errno;
+    if (rc != LIBLIUI_RESULT_OK) {
+        if (out_json) libliui_unix_text_destroy(out_json);
+        if (out_bytes) libliui_unix_text_destroy(reinterpret_cast<char *>(out_bytes));
+        errno = saved_errno;
+        const std::string msg = saved_errno == ETIMEDOUT
+            ? std::string("request timed out")
+            : std::string(libliui_unix_result_message(rc));
+        // 用 errno/code 编码可重试性：ETIMEDOUT 或 PLATFORM 视为传输类错误
+        std::string full = msg;
+        if (rc == LIBLIUI_RESULT_PLATFORM || saved_errno == ETIMEDOUT) {
+            full = "TRANSPORT:" + full;
+        }
+        return std::unexpected(full);
     }
+    RemoteBinReply out;
+    try {
+        std::string_view jv(out_json ? out_json : "", out_json_len);
+        out.result = nlohmann::json::parse(jv);
+        out.payload.assign(out_bytes ? reinterpret_cast<const char *>(out_bytes) : "",
+                           static_cast<std::size_t>(out_bytes_len));
+    } catch (...) {
+        if (out_json) libliui_unix_text_destroy(out_json);
+        if (out_bytes) libliui_unix_text_destroy(reinterpret_cast<char *>(out_bytes));
+        return std::unexpected(std::string("invalid unixd binary JSON response"));
+    }
+    if (out_json) libliui_unix_text_destroy(out_json);
+    if (out_bytes) libliui_unix_text_destroy(reinterpret_cast<char *>(out_bytes));
+    return out;
+}
+
+} // namespace
 
 jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
     return [unix_socket = std::move(unix_socket)](
@@ -438,16 +474,16 @@ jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
                jing::ShellControl &control)
         -> std::expected<libliui::native::RunResult, std::string> {
 
-        auto client =
-            libliui::native::ServiceClient::connect(unix_socket);
-        if (!client) {
-            return std::unexpected(
-                "unixd connect failed: " +
-                std::string(client.error().message));
+        // UX-04：会话在 unixd 脱离 socket 并享 60s grace；客户端断线/超时后凭
+        // job_id + resume_token + offset 自动重连续拉，输出游标幂等推进零丢失。
+        auto connected = libliui::native::ServiceClient::connect(unix_socket);
+        if (!connected) {
+            return std::unexpected("unixd connect failed: " +
+                                   std::string(connected.error().message));
         }
-        // shell.poll waits at most wait_ms (100 ms) on the daemon; a 15 s
-        // read deadline bounds a hung daemon instead of blocking forever.
-        (void)client->set_timeout_ms(15000);
+        auto client_sp = std::make_shared<libliui::native::ServiceClient>(std::move(*connected));
+        (void)client_sp->set_timeout_ms(15000);
+
         nlohmann::json start;
         start["op"] = "shell.start";
         start["command"] = request.command;
@@ -456,168 +492,179 @@ jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
         start["tty"] = request.tty;
         start["rows"] = request.rows;
         start["cols"] = request.cols;
-        const auto started = client->request_json(start.dump());
+        auto started = remote_call_bin(client_sp->native_handle(), start);
         if (!started) {
-            return std::unexpected(
-                "unixd shell.start failed: " +
-                std::string(started.error().message));
+            return std::unexpected("unixd shell.start failed: " + started.error());
         }
-        std::string job_id;
-        try {
-            job_id = nlohmann::json::parse(*started)
-                         .value("job_id", "");
-        } catch (...) {
+        std::string job_id = started->result.value("job_id", std::string());
+        std::string resume_token = started->result.value("resume_token", std::string());
+        if (job_id.empty() || resume_token.empty()) {
+            return std::unexpected("unixd shell.start returned no job_id or resume_token");
         }
-        if (job_id.empty()) {
-            return std::unexpected("unixd shell.start returned no job id");
-        }
-        auto control_link = std::make_shared<RemoteControlLink>();
-        control_link->socket = unix_socket;
+
+        // input / signal / stop 直接共享同一多路复用连接并发发送（带 resume_token 属主凭证），无需第二条连接。
         control.input =
-            [control_link, job_id](
-                std::string_view data,
-                bool eof) -> std::expected<void, std::string> {
+            [client_sp, job_id, resume_token](std::string_view data, bool eof)
+                -> std::expected<void, std::string> {
             nlohmann::json input;
             input["op"] = "shell.input";
             input["job_id"] = job_id;
-            input["data_base64"] = base64_encode_main(data);
+            input["resume_token"] = resume_token;
             input["eof"] = eof;
-            std::lock_guard lock(control_link->mutex);
-            std::string error;
-            auto *control_client = control_link->acquire(error);
-            if (control_client == nullptr) {
-                return std::unexpected(error);
-            }
-            const auto response =
-                control_client->request_json(input.dump());
-            if (!response) {
-                control_link->drop();
-                return std::unexpected(
-                    std::string(response.error().message));
-            }
+            auto res = remote_call_bin(client_sp->native_handle(), input, data);
+            if (!res) return std::unexpected(res.error());
             return {};
         };
         control.signal =
-            [control_link, job_id](
-                std::string_view signal) -> std::expected<void, std::string> {
-            nlohmann::json request_json;
-            request_json["op"] = "shell.signal";
-            request_json["job_id"] = job_id;
-            request_json["signal"] = std::string(signal);
-            std::lock_guard lock(control_link->mutex);
-            std::string error;
-            auto *control_client = control_link->acquire(error);
-            if (control_client == nullptr) {
-                return std::unexpected(error);
-            }
-            const auto response =
-                control_client->request_json(request_json.dump());
-            if (!response) {
-                control_link->drop();
-                return std::unexpected(
-                    std::string(response.error().message));
-            }
+            [client_sp, job_id, resume_token](std::string_view sig)
+                -> std::expected<void, std::string> {
+            nlohmann::json req;
+            req["op"] = "shell.signal";
+            req["job_id"] = job_id;
+            req["resume_token"] = resume_token;
+            req["signal"] = std::string(sig);
+            auto res = remote_call_bin(client_sp->native_handle(), req);
+            if (!res) return std::unexpected(res.error());
             return {};
         };
+
+        auto send_stop = [&]() {
+            nlohmann::json stop;
+            stop["op"] = "shell.stop";
+            stop["job_id"] = job_id;
+            stop["resume_token"] = resume_token;
+            (void)remote_call_bin(client_sp->native_handle(), stop);
+        };
+
+        std::uint64_t offset = 1;
         bool stop_sent = false;
         bool pid_reported = false;
+        const std::uint64_t resume_grace_ms = [] {
+            const char *env = std::getenv("JING_REMOTE_RESUME_GRACE_MS");
+            if (env != nullptr && *env != '\0') {
+                unsigned long v = std::strtoul(env, nullptr, 10);
+                if (v >= 1000 && v <= 600000) return static_cast<std::uint64_t>(v);
+            }
+            return static_cast<std::uint64_t>(60000);
+        }();
+
         for (;;) {
             if (!continue_run() && !stop_sent) {
-                nlohmann::json stop;
-                stop["op"] = "shell.stop";
-                stop["job_id"] = job_id;
-                (void)client->request_json(stop.dump());
+                send_stop();
                 stop_sent = true;
             }
             nlohmann::json poll;
             poll["op"] = "shell.poll";
             poll["job_id"] = job_id;
-            poll["wait_ms"] = 100;
-            poll["max_events"] = 100;
-            const auto polled = client->request_json(poll.dump());
+            poll["resume_token"] = resume_token;
+            poll["offset"] = offset;
+            poll["wait_ms"] = 200;
+            poll["max_events"] = 200;
+
+            auto polled = remote_call_bin(client_sp->native_handle(), poll);
             if (!polled) {
-                return std::unexpected(
-                    "unixd shell.poll failed: " +
-                    std::string(polled.error().message));
+                const std::string err = polled.error();
+                const bool transport_err = err.rfind("TRANSPORT:", 0) == 0;
+                if (!transport_err) {
+                    return std::unexpected("unixd shell.poll failed: " + err);
+                }
+                // 传输/超时错误：在 grace 内持续重连续传，不因 SSH 瞬断杀死或丢失远端任务。
+                const auto grace_deadline = std::chrono::steady_clock::now() +
+                                            std::chrono::milliseconds(resume_grace_ms);
+                bool recovered = false;
+                while (std::chrono::steady_clock::now() < grace_deadline) {
+                    if (!continue_run() && !stop_sent) {
+                        // 用户已取消：尽力重连后停止任务
+                        if (client_sp->reconnect().has_value()) {
+                            send_stop();
+                            stop_sent = true;
+                            recovered = true;
+                            break;
+                        }
+                    }
+                    const auto rr = client_sp->reconnect();
+                    if (rr.has_value()) {
+                        recovered = true;
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                }
+                if (!recovered) {
+                    return std::unexpected(
+                        "unixd shell.poll reconnect timed out during resume grace: " + err);
+                }
+                continue;
             }
-            nlohmann::json response;
-            try {
-                response = nlohmann::json::parse(*polled);
-            } catch (...) {
-                return std::unexpected("unixd shell.poll returned invalid JSON");
-            }
-            // shell.poll reports the remote process-group pid; hand it
-            // back to the Agent job so shell_jobs and the operation ledger
-            // record the pid of the host that actually ran the command.
+
+            const auto &response = polled->result;
             if (!pid_reported && response.contains("pid") &&
                 response["pid"].is_number_integer()) {
-                const auto remote_pid =
-                    response["pid"].get<std::int64_t>();
+                const auto remote_pid = response["pid"].get<std::int64_t>();
                 if (remote_pid > 0) {
                     pid_reported = true;
                     if (control.started) {
-                        control.started(
-                            static_cast<std::int32_t>(remote_pid));
+                        control.started(static_cast<std::int32_t>(remote_pid));
                     }
                 }
             }
+            bool stream_failed = false;
+            std::string stream_error;
             for (const auto &event :
-                 response.value("events",
-                                nlohmann::json::array())) {
-                if (!event.is_object() ||
-                    event.value("event", "") != "shell.output") {
+                 response.value("events", nlohmann::json::array())) {
+                if (!event.is_object() || event.value("event", "") != "shell.output") {
                     continue;
                 }
-                const auto data = base64_decode_main(
-                    event.value("data_base64", ""));
-                if (!data) {
-                    return std::unexpected(
-                        "unixd shell.output has invalid base64");
+                const std::size_t pos = event.value("offset", static_cast<std::size_t>(0));
+                const std::size_t len = event.value("length", static_cast<std::size_t>(0));
+                if (pos + len > polled->payload.size()) {
+                    stream_failed = true;
+                    stream_error = "unixd shell.poll event offset out of bounds";
+                    break;
                 }
-                if (!data->empty() &&
-                    !stream(event.value("stream", "stdout") == "stderr",
-                            *data)) {
-                    if (!stop_sent) {
-                        nlohmann::json stop;
-                        stop["op"] = "shell.stop";
-                        stop["job_id"] = job_id;
-                        (void)client->request_json(stop.dump());
-                        stop_sent = true;
+                const bool is_err = event.value("stream", std::string("stdout")) == "stderr";
+                if (len > 0) {
+                    std::string_view view(polled->payload.data() + pos, len);
+                    if (!stream(is_err, view)) {
+                        if (!stop_sent) {
+                            send_stop();
+                            stop_sent = true;
+                        }
                     }
                 }
             }
-            if (response.contains("error") &&
-                response["error"].is_string() &&
+            if (stream_failed) {
+                return std::unexpected(stream_error);
+            }
+            // 成功处理本批事件后才推进游标：任何中途断连重发同一 offset 都幂等不丢不重。
+            offset = response.value("next_offset", offset);
+
+            if (response.contains("error") && response["error"].is_string() &&
                 !response["error"].get<std::string>().empty()) {
                 return std::unexpected(
-                    "unixd shell.poll error: " +
-                    response["error"].get<std::string>());
+                    "unixd shell.poll error: " + response["error"].get<std::string>());
             }
             if (!response.value("finished", false)) {
                 continue;
             }
-            if (!response.contains("result") ||
-                !response["result"].is_object()) {
-                return std::unexpected(
-                    "unixd shell.poll finished without a result");
+            if (!response.contains("result") || !response["result"].is_object()) {
+                return std::unexpected("unixd shell.poll finished without a result");
             }
+            const auto &final = response["result"];
             libliui::native::RunResult result;
-            const auto final =
-                response["result"];
             result.exit_code = final.value("exit_code", -1);
             result.term_signal = final.value("term_signal", 0);
             result.timed_out = final.value("timed_out", false);
             result.truncated = final.value("truncated", false);
-            const auto stdout = base64_decode_main(
-                final.value("stdout_base64", ""));
-            const auto stderr = base64_decode_main(
-                final.value("stderr_base64", ""));
-            if (!stdout || !stderr) {
-                return std::unexpected(
-                    "unixd shell result has invalid base64");
+            const std::size_t so_pos = final.value("stdout_offset", static_cast<std::size_t>(0));
+            const std::size_t se_pos = final.value("stderr_offset", static_cast<std::size_t>(0));
+            const std::size_t so_len = final.value("stdout_length", static_cast<std::size_t>(0));
+            const std::size_t se_len = final.value("stderr_length", static_cast<std::size_t>(0));
+            if (so_pos + so_len > polled->payload.size() ||
+                se_pos + se_len > polled->payload.size()) {
+                return std::unexpected("unixd shell final result payload out of bounds");
             }
-            result.stdout_text = *stdout;
-            result.stderr_text = *stderr;
+            result.stdout_text.assign(polled->payload.data() + so_pos, so_len);
+            result.stderr_text.assign(polled->payload.data() + se_pos, se_len);
             return result;
         }
     };
@@ -634,10 +681,9 @@ jing::ExecHostInfo resolve_exec_host(
         return host;
     }
     host.kind = "remote";
-    nlohmann::json hello;
-    hello["op"] = "hello";
-    hello["protocol"] = "libliui-unix/0.1";
-    const auto response = unix_client->request_json(hello.dump());
+    // 0.2 不再重复发 0.1 hello，使用轻量 host.info 获取远端机器归因信息。
+    nlohmann::json info{{"op", "host.info"}};
+    const auto response = unix_client->request_json(info.dump());
     if (!response) {
         return host;
     }

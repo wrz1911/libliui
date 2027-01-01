@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 import json
 import os
 import re
@@ -17,42 +18,54 @@ import tempfile
 import time
 
 
-def connect_with_retry(path: str, deadline: float) -> socket.socket:
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wire02 import WireClient, pack_frame, read_frame, T_REQ, PROTO, CAPS
+
+
+def connect_with_retry(path: str, deadline: float) -> WireClient:
+    # 不在构造时自动 hello，保留各测试显式发 hello 的流程（含 token 重试/未认证拒绝断言）。
+    last = None
     while time.monotonic() < deadline:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(3)
         try:
-            sock.connect(path)
-            return sock
-        except OSError:
-            sock.close()
+            return WireClient(path, timeout=15.0, hello=False)
+        except OSError as e:
+            last = e
             time.sleep(0.03)
-    raise TimeoutError(f"no Unix socket listener at {path}")
+    raise TimeoutError(f"unixd not ready: {last}")
 
 
-def call(sock: socket.socket, request: dict) -> dict:
-    sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
-    stream = sock.makefile("r", encoding="utf-8", newline="\n")
-    line = stream.readline()
-    if not line:
-        raise RuntimeError("unixd connection closed")
-    response = json.loads(line)
-    if not response.get("ok"):
-        raise RuntimeError(f"unixd error: {response}")
-    return response
+def _prep_req(request: dict):
+    req = dict(request)
+    payload = b""
+    # 测试侧兼容写法：data_base64 输入在测试客户端解码为裸 payload 帧体（线上协议不含 base64）。
+    if "data_base64" in req:
+        payload = base64.b64decode(req.pop("data_base64") or "")
+    if req.get("op") == "hello":
+        if req.get("protocol") in ("libliui-unix/0.1", None):
+            req["protocol"] = PROTO
+        req.setdefault("capabilities", list(CAPS))
+    return req, payload
 
 
-def raw_call(sock: socket.socket, request: dict) -> dict | None:
-    """Send one request and return the response, or None if the peer closed."""
-    sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
-    stream = sock.makefile("r", encoding="utf-8", newline="\n")
+def raw_call(sock: WireClient, request: dict) -> dict | None:
     try:
-        line = stream.readline()
-    finally:
-        stream.close()
-    if not line:
+        req, payload = _prep_req(request)
+        resp, _ = sock.call_raw(req, payload)
+        return resp
+    except Exception:
         return None
-    return json.loads(line)
+
+
+def call(sock: WireClient, request: dict) -> dict:
+    req, payload = _prep_req(request)
+    r = sock.call(req, payload)
+    return {"ok": True, "result": r}
+
+
+def call_stream(sock: WireClient, request: dict) -> list[dict]:
+    req, payload = _prep_req(request)
+    resp, evs = sock.call_stream(req, payload, timeout=20.0)
+    return evs, resp
 
 
 def thread_count(pid: int) -> int | None:
@@ -65,26 +78,6 @@ def thread_count(pid: int) -> int | None:
     except (OSError, ValueError, IndexError):
         return None
     return None
-
-
-def call_stream(sock: socket.socket, request: dict) -> tuple[list[dict], dict]:
-    sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
-    stream = sock.makefile("r", encoding="utf-8", newline="\n")
-    events: list[dict] = []
-    try:
-        while True:
-            line = stream.readline()
-            if not line:
-                raise RuntimeError("unixd connection closed during stream")
-            response = json.loads(line)
-            if "event" in response:
-                events.append(response)
-                continue
-            if not response.get("ok"):
-                raise RuntimeError(f"unixd stream error: {response}")
-            return events, response
-    finally:
-        stream.close()
 
 
 def check_sigchld_ignored(daemon: str, directory: str) -> bool:
@@ -279,18 +272,9 @@ def check_shutdown_cancels_run(
         command = "/bin/sh -c " + shlex.quote(
             f"echo $$ > {shlex.quote(pid_path)}; exec sleep 60"
         )
-        sock.sendall(
-            (
-                json.dumps(
-                    {
-                        "op": "shell.run",
-                        "command": command,
-                        "timeout_ms": 60000,
-                    }
-                )
-                + "\n"
-            ).encode("utf-8")
-        )
+        sock.s.sendall(pack_frame(T_REQ, 777, {
+            "op": "shell.run", "command": command, "timeout_ms": 60000,
+        }))
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             try:
@@ -434,19 +418,14 @@ def check_client_limit(daemon: str, directory: str) -> bool:
             sock = connect_with_retry(path, time.monotonic() + 5)
             call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
             sockets.append(sock)
-        third = connect_with_retry(path, time.monotonic() + 5)
+        raw_third = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        raw_third.settimeout(5)
+        raw_third.connect(path)
+        third = raw_third
         sockets.append(third)
-        # The daemon rejects an over-limit connection as soon as it accepts
-        # it, before reading a request. Read that error directly; sending a
-        # hello first can race the server's close and raise BrokenPipe.
-        stream = third.makefile("r", encoding="utf-8", newline="\n")
         try:
-            line = stream.readline()
-        finally:
-            stream.close()
-        try:
-            response = json.loads(line) if line else None
-        except json.JSONDecodeError:
+            _ft, _rid, response, _pb = read_frame(third)
+        except Exception:
             response = None
         if (
             response is None
@@ -583,41 +562,38 @@ def check_send_timeout(daemon: str, directory: str) -> bool:
             text=True,
             env=env,
         )
-        sock = connect_with_retry(path, time.monotonic() + 5)
-        call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        ready_dl = time.monotonic() + 5
+        while not os.path.exists(path) and time.monotonic() < ready_dl:
+            time.sleep(0.03)
+        raw_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        raw_sock.settimeout(3)
+        raw_sock.connect(path)
+        raw_sock.sendall(pack_frame(T_REQ, 1, {
+            "op": "hello", "protocol": PROTO, "capabilities": list(CAPS)
+        }))
+        _ft, _rid, _hobj, _hp = read_frame(raw_sock)
         before = thread_count(process.pid)
         if before is None or before < 2:
-            print(f"cannot observe unixd client thread: {before}",
-                  file=sys.stderr)
+            print(f"cannot observe unixd client thread: {before}", file=sys.stderr)
+            raw_sock.close()
             return False
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-        sock.sendall(
-            (
-                json.dumps(
-                    {
-                        "op": "shell.run",
-                        "command": "head -c 2097152 /dev/zero",
-                        "timeout_ms": 5000,
-                    }
-                )
-                + "\n"
-            ).encode("utf-8")
-        )
+        raw_sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        frame2 = pack_frame(T_REQ, 2, {
+            "op": "shell.run", "command": "head -c 2097152 /dev/zero", "timeout_ms": 5000,
+        })
+        raw_sock.sendall(frame2)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             after = thread_count(process.pid)
             if after is not None and after < before:
+                raw_sock.close()
                 probe = connect_with_retry(path, time.monotonic() + 5)
-                call(probe, {"op": "hello",
-                             "protocol": "libliui-unix/0.1"})
+                call(probe, {"op": "hello"})
                 probe.close()
                 return True
             time.sleep(0.05)
-        print("unixd did not drop a client blocked on send",
-              file=sys.stderr)
-        return False
-    except (OSError, RuntimeError, TimeoutError) as error:
-        print(f"send-timeout regression failed: {error}", file=sys.stderr)
+        raw_sock.close()
+        print("unixd did not drop a client blocked on send", file=sys.stderr)
         return False
     finally:
         if sock is not None:
@@ -651,6 +627,10 @@ def check_token_auth(daemon: str, directory: str) -> bool:
             env=env,
         )
         sock = connect_with_retry(path, time.monotonic() + 5)
+        first_bad = raw_call(sock, {"op": "hello", "protocol": "libliui-unix/0.1", "token": "wrong-token"})
+        if first_bad is None or first_bad.get("ok"):
+            print("unixd accepted wrong token on first hello", file=sys.stderr)
+            return False
         denied = raw_call(sock, {"op": "environment"})
         if denied is None or denied.get("ok"):
             print("unixd allowed an operation before token auth",
@@ -683,7 +663,7 @@ def check_token_auth(daemon: str, directory: str) -> bool:
              "command": "printf '%s' \"${LIBLIUI_UNIX_TOKEN:-}\"",
              "timeout_ms": 3000},
         )["result"]
-        if shell.get("stdout_base64", ""):
+        if shell.get("stdout_bytes", b""):
             print("unixd leaked the token into a shell child",
                   file=sys.stderr)
             return False
@@ -754,6 +734,7 @@ def check_session_limit(daemon: str, directory: str) -> bool:
     path = os.path.join(directory, "unixd-sessions.sock")
     env = os.environ.copy()
     env["LIBLIUI_UNIXD_MAX_SESSIONS"] = "2"
+    env["LIBLIUI_UNIXD_SESSION_GRACE_MS"] = "300"
     process = None
     owner = None
     try:
@@ -807,25 +788,33 @@ def check_session_limit(daemon: str, directory: str) -> bool:
             return False
         owner.close()
         owner = None
+        # UX-04：grace（300ms）内 owner 断开不立即杀任务/释放会话槽位；超过 grace 后回收释放。
+        immediate = connect_with_retry(path, time.monotonic() + 3)
+        try:
+            call(immediate, {"op": "hello"})
+            im_res = raw_call(immediate, {"op": "shell.start", "command": "true", "timeout_ms": 2000})
+            if im_res is None or im_res.get("ok") or "too many unixd sessions" not in str(im_res.get("error", "")):
+                print(f"session slot freed before grace expired: {im_res}", file=sys.stderr)
+                return False
+        finally:
+            immediate.close()
         deadline = time.monotonic() + 5
+        reused = None
         while time.monotonic() < deadline:
-            candidate = connect_with_retry(
-                path, time.monotonic() + 5
-            )
-            call(candidate, {"op": "hello", "protocol": "libliui-unix/0.1"})
-            response = raw_call(
-                candidate,
-                {
-                    "op": "shell.start",
-                    "command": "true",
-                    "timeout_ms": 5000,
-                    "stdin": False,
-                },
-            )
-            candidate.close()
-            if response is not None and response.get("ok") is True:
-                return True
-            time.sleep(0.05)
+            candidate = connect_with_retry(path, time.monotonic() + 2)
+            try:
+                call(candidate, {"op": "hello"})
+                result = raw_call(candidate, {"op": "shell.start", "command": "true", "timeout_ms": 2000})
+                if result is not None and result.get("ok"):
+                    reused = candidate
+                    break
+            finally:
+                if reused is None:
+                    candidate.close()
+            time.sleep(0.1)
+        if reused is not None:
+            reused.close()
+            return True
         print("closing the session owner did not free a slot",
               file=sys.stderr)
         return False
@@ -870,7 +859,7 @@ def main() -> int:
                 sock,
                 {"op": "hello", "protocol": "libliui-unix/0.1"},
             )["result"]
-            if hello.get("protocol") != "libliui-unix/0.1":
+            if hello.get("protocol") != "libliui-unix/0.2":
                 print(f"bad hello: {hello}", file=sys.stderr)
                 return 1
             if "environment" not in hello.get("capabilities", []) or (
@@ -886,7 +875,7 @@ def main() -> int:
             if hello.get("uid") != os.getuid():
                 print(f"unexpected uid: {hello}", file=sys.stderr)
                 return 1
-            if "host.identity" not in hello.get("capabilities", []):
+            if "host.info" not in hello.get("capabilities", []):
                 print(f"host.identity capability missing: {hello}",
                       file=sys.stderr)
                 return 1
@@ -916,9 +905,7 @@ def main() -> int:
                     "timeout_ms": 5000,
                 },
             )["result"]
-            fd_output = base64.b64decode(
-                fd_result["stdout_base64"]
-            ).decode("utf-8", errors="replace")
+            fd_output = fd_result["stdout_bytes"].decode("utf-8", errors="replace")
             if fd_result.get("exit_code") != 0 or "socket:[" in fd_output:
                 print(
                     f"unixd leaked a socket fd to a shell child: {fd_output}",
@@ -1058,7 +1045,7 @@ def main() -> int:
                     "timeout_ms": 5000,
                 },
             )["result"]
-            stdout = base64.b64decode(shell["stdout_base64"]).decode("utf-8")
+            stdout = shell["stdout_bytes"].decode("utf-8")
             if stdout != "daemon-ok" or shell.get("exit_code") != 0:
                 print(f"shell result wrong: {shell}", file=sys.stderr)
                 return 1
@@ -1080,9 +1067,7 @@ def main() -> int:
                 if stream_name not in pieces:
                     print(f"bad stream name: {event}", file=sys.stderr)
                     return 1
-                pieces[stream_name] += base64.b64decode(
-                    event["data_base64"]
-                ).decode("utf-8")
+                pieces[stream_name] += event["data_bytes"].decode("utf-8")
             if (
                 streamed["result"].get("exit_code") != 0
                 or pieces != {"stdout": "stream-ok", "stderr": "stream-err"}
@@ -1142,9 +1127,7 @@ def main() -> int:
                 )["result"]
                 for event in polled.get("events", []):
                     if event.get("event") == "shell.output":
-                        session_text += base64.b64decode(
-                            event["data_base64"]
-                        )
+                        session_text += event["data_bytes"]
                 if polled.get("finished"):
                     finished = polled
                     break
@@ -1207,60 +1190,48 @@ def main() -> int:
                 return 1
 
             owner = connect_with_retry(path, time.monotonic() + 3)
-            call(owner, {"op": "hello", "protocol": "libliui-unix/0.1"})
+            call(owner, {"op": "hello"})
             owned_started = call(
                 owner,
-                {
-                    "op": "shell.start",
-                    "command": "sleep 60",
-                    "timeout_ms": 60000,
-                    "stdin": False,
-                },
+                {"op": "shell.start", "command": "sleep 60", "timeout_ms": 60000, "stdin": False},
             )["result"]
             owned_id = owned_started.get("job_id")
-            if not owned_id:
-                print(
-                    f"owner shell.start returned no job_id: "
-                    f"{owned_started}",
-                    file=sys.stderr,
-                )
-                owner.close()
-                return 1
+            owned_token = owned_started.get("resume_token")
             owned_pid = 0
             for _ in range(50):
-                polled = call(
-                    owner,
-                    {
-                        "op": "shell.poll",
-                        "job_id": owned_id,
-                        "wait_ms": 100,
-                        "max_events": 1000,
-                    },
-                )["result"]
+                polled = call(owner, {"op": "shell.poll", "job_id": owned_id, "wait_ms": 100})["result"]
                 owned_pid = int(polled.get("pid", 0))
                 if owned_pid > 0:
                     break
             owner.close()
-            if owned_pid <= 0:
-                print("owner shell.start reported no pid", file=sys.stderr)
+            if owned_pid <= 0 or not owned_token:
+                print("owner shell.start reported no pid/token", file=sys.stderr)
                 return 1
+            time.sleep(1.0)
+            try:
+                os.kill(owned_pid, 0)
+                alive_after_disconnect = True
+            except (ProcessLookupError, PermissionError):
+                alive_after_disconnect = False
+            if not alive_after_disconnect:
+                print(f"disconnected owner task was killed inside grace (pid={owned_pid})", file=sys.stderr)
+                return 1
+            bad_ctrl = raw_call(sock, {"op": "shell.stop", "job_id": owned_id, "resume_token": "wrong"})
+            if bad_ctrl is None or bad_ctrl.get("ok"):
+                print(f"stop with wrong resume_token was not rejected: {bad_ctrl}", file=sys.stderr)
+                return 1
+            call(sock, {"op": "shell.stop", "job_id": owned_id, "resume_token": owned_token})
             deadline = time.monotonic() + 5
             still_alive = True
             while time.monotonic() < deadline:
                 try:
                     os.kill(owned_pid, 0)
-                except ProcessLookupError:
-                    still_alive = False
-                    break
-                except PermissionError:
+                except (ProcessLookupError, PermissionError):
                     still_alive = False
                     break
                 time.sleep(0.05)
             if still_alive:
-                print(
-                    f"disconnected session owner left pid {owned_pid} running",
-                    file=sys.stderr,
-                )
+                print(f"grace-owned task not stopped by resume_token owner (pid={owned_pid})", file=sys.stderr)
                 return 1
             call(sock, {"op": "environment"})
 
@@ -1313,7 +1284,7 @@ def main() -> int:
                 )["result"]
                 for event in polled.get("events", []):
                     if event.get("event") == "shell.output":
-                        tty_text += base64.b64decode(event["data_base64"])
+                        tty_text += event["data_bytes"]
                 if polled.get("finished"):
                     tty_finished = polled
                     break
@@ -1372,46 +1343,33 @@ def main() -> int:
                     sock,
                     {
                         "op": "shell.start",
-                        "command": "yes",
-                        "timeout_ms": 5000,
+                        "command": ("python3 -c 'import sys; sys.stdout.buffer.write(bytes([65])*131072)'" if capped_tty
+                                    else "python3 -c 'import sys; sys.stdout.buffer.write(bytes([90])*2097152)'"),
+                        "timeout_ms": 30000,
                         "tty": capped_tty,
                         **({"stdin": False} if not capped_tty else {}),
                     },
                 )["result"]
                 capped_id = capped_started.get("job_id")
-                if not capped_id:
-                    print(
-                        f"shell.start output-cap job returned no job_id: "
-                        f"{capped_started}",
-                        file=sys.stderr,
-                    )
-                    return 1
-                # Leave the output queued without polling so the service must
-                # apply the queue bound and stop the runaway producer.
-                time.sleep(0.5)
-                capped_finished = None
-                for _ in range(100):
-                    polled = call(
-                        sock,
-                        {
-                            "op": "shell.poll",
-                            "job_id": capped_id,
-                            "wait_ms": 100,
-                            "max_events": 1000,
-                        },
-                    )["result"]
+                time.sleep(0.3)
+                total_bytes = 0
+                total_a = 0
+                finished_info = None
+                deadline_q = time.monotonic() + 15
+                while time.monotonic() < deadline_q:
+                    polled = call(sock, {"op": "shell.poll", "job_id": capped_id, "wait_ms": 200, "max_events": 1000})["result"]
+                    for ev in polled.get("events", []):
+                        db = ev["data_bytes"]
+                        total_bytes += len(db)
+                        total_a += db.count(b"A" if capped_tty else b"Z")
                     if polled.get("finished"):
-                        capped_finished = polled
+                        finished_info = polled
                         break
-                if (
-                    capped_finished is None
-                    or "queue" not in str(capped_finished.get("error", ""))
-                ):
-                    print(
-                        f"session output queue was not bounded "
-                        f"(tty={capped_tty}): {capped_finished}",
-                        file=sys.stderr,
-                    )
+                expect_n = 131072 if capped_tty else 2097152
+                if (finished_info is None or total_a != expect_n or total_bytes != expect_n
+                        or finished_info.get("error")):
+                    print(f"session output buffering lost bytes or killed task (tty={capped_tty}): "
+                          f"got={total_a}/{total_bytes} expect={expect_n} fin={finished_info}", file=sys.stderr)
                     return 1
 
             timed = call(
@@ -1426,9 +1384,7 @@ def main() -> int:
                 print(f"timeout not reported: {timed}", file=sys.stderr)
                 return 1
 
-            sock.sendall(b"{not json}\n")
-            stream = sock.makefile("r", encoding="utf-8", newline="\n")
-            bad = json.loads(stream.readline())
+            bad = sock.call_raw("{not json", b"")[0]
             if bad.get("ok"):
                 print(f"invalid JSON accepted: {bad}", file=sys.stderr)
                 return 1
@@ -1449,23 +1405,7 @@ def main() -> int:
                     "flags": 15,
                 },
             )["result"]["handle"]
-            second.sendall(
-                (
-                    json.dumps(
-                        {
-                            "op": "file.read",
-                            "handle": handle,
-                            "offset": 0,
-                            "capacity": 8,
-                        }
-                    )
-                    + "\n"
-                ).encode("utf-8")
-            )
-            second_stream = second.makefile(
-                "r", encoding="utf-8", newline="\n"
-            )
-            inaccessible = json.loads(second_stream.readline())
+            inaccessible = raw_call(second, {"op": "file.read", "handle": handle, "offset": 0, "capacity": 8})
             if inaccessible.get("ok"):
                 print(
                     f"file handles leaked across connections: {inaccessible}",

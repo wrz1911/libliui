@@ -17,6 +17,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wire02 import WireClient, pack_frame, read_frame, T_REQ, PROTO, CAPS
+
 F_READ = 1
 F_WRITE = 2
 F_CREATE = 4
@@ -36,73 +39,69 @@ def connect_retry(path: str, timeout_s: float = 5.0) -> socket.socket:
     raise TimeoutError(f"cannot connect unixd socket: {path}")
 
 
-def raw_req(sock: socket.socket, obj: dict, timeout_s: float = 10.0) -> dict | None:
-    sock.settimeout(timeout_s)
-    sock.sendall((json.dumps(obj) + "\n").encode("utf-8"))
-    f = sock.makefile("rb")
+def _adapt_r7(obj: dict):
+    req = dict(obj)
+    payload = b""
+    if "data_base64" in req:
+        payload = base64.b64decode(req.pop("data_base64") or "")
+    if req.get("op") == "hello":
+        req["protocol"] = PROTO
+        req.setdefault("capabilities", list(CAPS))
+    return req, payload
+
+
+def raw_req(sock, obj: dict, timeout_s: float = 10.0) -> dict | None:
     try:
-        line = f.readline()
-        if not line:
-            return None
-        return json.loads(line.decode("utf-8"))
-    except (socket.timeout, OSError, ValueError):
+        req, payload = _adapt_r7(obj)
+        if isinstance(sock, PersistentClient):
+            return sock.call(obj, timeout_s)
+        resp, _ = sock.call_raw(req, payload, timeout=timeout_s)
+        return resp
+    except Exception:
         return None
-    finally:
-        f.close()  # 仅关闭每次临时 wrapper；注意 socket.makefile 关闭会减引用计数，最后统一 shutdown/close
 
 
 def one_call(path: str, obj: dict, timeout_s: float = 10.0, sock_timeout: float = 10.0) -> tuple[dict | None, float]:
     t0 = time.monotonic()
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(sock_timeout)
     try:
-        s.connect(path)
-        s.sendall((json.dumps(obj) + "\n").encode("utf-8"))
-        # 直接 read 字节拼到 \n，避免 makefile 关闭干扰
-        buf = b""
-        while b"\n" not in buf:
-            chunk = s.recv(65536)
-            if not chunk:
-                return None, time.monotonic() - t0
-            buf += chunk
-        line = buf.split(b"\n", 1)[0]
-        return json.loads(line.decode("utf-8")), time.monotonic() - t0
+        c = PersistentClient(path, sock_timeout)
+    except (socket.timeout, OSError) as e:
+        return {"_exception": str(e)}, time.monotonic() - t0
+    try:
+        req, payload = _adapt_r7(obj)
+        if req.get("op") == "hello":
+            resp, _ = c.wc.call_raw(req, payload, timeout=timeout_s)
+            return resp, time.monotonic() - t0
+        hh = c.call({"op": "hello"}, timeout_s=timeout_s)
+        if not hh or not hh.get("ok"):
+            return hh, time.monotonic() - t0
+        r = c.call(obj, timeout_s=timeout_s)
+        return r, time.monotonic() - t0
     except (socket.timeout, OSError) as e:
         return {"_exception": str(e)}, time.monotonic() - t0
     finally:
-        try:
-            s.close()
-        except OSError:
-            pass
+        c.close()
 
 
 class PersistentClient:
     def __init__(self, path: str, sock_timeout: float = 10.0):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(sock_timeout)
-        self.sock.connect(path)
-        self.buf = b""
+        self.wc = WireClient(path, timeout=sock_timeout, hello=False)
+
+    @property
+    def sock(self):
+        return self.wc.s
 
     def call(self, obj: dict, timeout_s: float = 10.0) -> dict | None:
-        self.sock.settimeout(timeout_s)
-        self.sock.sendall((json.dumps(obj) + "\n").encode("utf-8"))
-        while b"\n" not in self.buf:
-            chunk = self.sock.recv(65536)
-            if not chunk:
-                return None
-            self.buf += chunk
-        line, self.buf = self.buf.split(b"\n", 1)
-        return json.loads(line.decode("utf-8"))
+        req, payload = _adapt_r7(obj)
+        try:
+            r = self.wc.call(req, payload, timeout=timeout_s)
+            return {"ok": True, "result": r}
+        except RuntimeError as e:
+            msg = str(e)
+            return {"ok": False, "error": msg}
 
     def close(self):
-        try:
-            self.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        try:
-            self.sock.close()
-        except OSError:
-            pass
+        self.wc.close()
 
 
 def start_daemon(daemon_bin: str, tmp: Path, name: str, extra_env: dict | None = None, low_fds: bool = False) -> tuple[subprocess.Popen, str]:
@@ -242,7 +241,7 @@ def test_emfile_survival(tmp: Path, daemon_bin: str) -> bool:
             s.settimeout(1.0)
             try:
                 s.connect(spath)
-                s.sendall(b'{"op":"hello","protocol":"libliui-unix/0.1"}\n')
+                s.sendall(pack_frame(T_REQ, i + 1, {"op": "hello", "protocol": PROTO, "capabilities": list(CAPS)}))
                 held.append(s)
             except OSError:
                 s.close()
@@ -276,6 +275,7 @@ def test_slow_input_latency(tmp: Path, daemon_bin: str) -> bool:
         st = owner.call({"op": "shell.start", "command": "python3 -c 'import time; time.sleep(20)'", "stdin": True, "timeout_ms": 25000})
         assert st and st.get("ok"), f"shell.start failed: {st}"
         jid = st["result"]["job_id"]
+        rtok = st["result"]["resume_token"]
 
         # 客户端1发 1MB 数据填满不读 stdin 的管道，进入 5s EAGAIN 等待（耗时数秒）
         big_data = base64.b64encode(b"X" * (1024 * 1024)).decode("ascii")
@@ -299,7 +299,7 @@ def test_slow_input_latency(tmp: Path, daemon_bin: str) -> bool:
         poll_lats = []
         for _ in range(20):
             t0 = time.monotonic()
-            r = c2.call({"op": "shell.poll", "job_id": jid, "wait_ms": 0}, timeout_s=2.0)
+            r = c2.call({"op": "shell.poll", "job_id": jid, "resume_token": rtok, "offset": 1, "wait_ms": 0}, timeout_s=2.0)
             dt_ms = (time.monotonic() - t0) * 1000.0
             assert r is not None, "shell.poll returned None during slow input"
             poll_lats.append(dt_ms)
@@ -309,7 +309,7 @@ def test_slow_input_latency(tmp: Path, daemon_bin: str) -> bool:
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             s.settimeout(2.0)
             s.connect(spath)
-            s.sendall(b'{"op":"hello","protocol":"libliui-unix/0.1"}\n')
+            s.sendall(pack_frame(T_REQ, 1, {"op": "hello", "protocol": PROTO, "capabilities": list(CAPS)}))
             _ = s.recv(4096)
             accept_lats.append((time.monotonic() - t0) * 1000.0)
             s.close()
@@ -319,7 +319,7 @@ def test_slow_input_latency(tmp: Path, daemon_bin: str) -> bool:
         assert max_poll < 50.0, f"UX-06 FAILED: shell.poll stalled >50ms during slow input (max={max_poll:.2f}ms)"
         assert max_accept < 50.0, f"UX-06 FAILED: accept stalled >50ms during slow input (max={max_accept:.2f}ms)"
 
-        c2.call({"op": "shell.stop", "job_id": jid}, timeout_s=5.0)
+        c2.call({"op": "shell.stop", "job_id": jid, "resume_token": rtok}, timeout_s=5.0)
         c2.close()
         owner.close()
         t_slow.join(timeout=8.0)
@@ -392,7 +392,7 @@ def test_unit_sandbox(daemon_bin: str) -> bool:
             if pr and pr.get("ok") and (pr["result"].get("finished") or pr["result"].get("done") or pr["result"].get("status") in ("succeeded", "completed")):
                 polled_ok = True
                 break
-            if pr and pr.get("ok") and "exit_code" in json.dumps(pr["result"]):
+            if pr and pr.get("ok") and "exit_code" in json.dumps(pr["result"], default=lambda o: ""):
                 polled_ok = True
                 break
             time.sleep(0.1)

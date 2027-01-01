@@ -55,6 +55,8 @@
 #include "libliui/net/http.hpp"
 #include "libliui/unix/unix.hpp"
 #include "../../src/unix/process.hpp"
+#include "../../src/unix/shell_internal.hpp"
+#include <dirent.h>
 
 namespace jing {
 namespace {
@@ -473,45 +475,56 @@ std::filesystem::path create_shell_cgroup(
 // children share the shell's process group, so sweep /proc for pgid == pid
 // and migrate them too. Children forked after this point inherit the cgroup
 // from the already-migrated shell.
-void shell_cgroup_migrate_group(const std::filesystem::path &path,
-                                std::int32_t pgid) {
-    std::error_code error;
-    std::filesystem::directory_iterator iterator("/proc", error);
-    if (error) {
-        return;
-    }
-    const std::string pgid_text = std::to_string(pgid);
-    for (const auto &entry : iterator) {
-        const std::string name = entry.path().filename().string();
-        if (name.empty() ||
-            name.find_first_not_of("0123456789") !=
-                std::string::npos ||
-            name == std::to_string(static_cast<long long>(::getpid()))) {
-            continue;
+void collect_local_shell_children_bfs(pid_t root_pid, std::vector<pid_t> &out) {
+    std::vector<pid_t> frontier{root_pid};
+    for (int depth = 0; depth < 16 && !frontier.empty() && out.size() < 512; ++depth) {
+        std::vector<pid_t> next;
+        for (const pid_t pid : frontier) {
+            if (out.size() >= 512) return;
+            const std::string tdir = "/proc/" + std::to_string(pid) + "/task";
+            DIR *dir = ::opendir(tdir.c_str());
+            if (!dir) continue;
+            while (struct dirent *ent = ::readdir(dir)) {
+                if (ent->d_name[0] < '0' || ent->d_name[0] > '9') continue;
+                const std::string cf = tdir + "/" + ent->d_name + "/children";
+                const int fd = ::open(cf.c_str(), O_RDONLY | O_CLOEXEC);
+                if (fd < 0) continue;
+                char buf[8192];
+                const ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+                ::close(fd);
+                if (n <= 0) continue;
+                buf[n] = '\0';
+                char *cur = buf;
+                while (*cur) {
+                    while (*cur == ' ' || *cur == '\n' || *cur == '\t') ++cur;
+                    if (*cur < '0' || *cur > '9') break;
+                    char *end = nullptr;
+                    long v = std::strtol(cur, &end, 10);
+                    if (v > 0 && v <= 2147483647L) {
+                        next.push_back(static_cast<pid_t>(v));
+                        out.push_back(static_cast<pid_t>(v));
+                    }
+                    cur = end ? end : cur + 1;
+                }
+            }
+            ::closedir(dir);
         }
-        std::ifstream stat_file(entry.path() / "stat",
-                                std::ios::binary);
-        if (!stat_file) {
-            continue;
-        }
-        std::string stat_line;
-        std::getline(stat_file, stat_line);
-        const std::size_t close = stat_line.rfind(')');
-        if (close == std::string::npos ||
-            close + 2 >= stat_line.size()) {
-            continue;
-        }
-        // Fields after ") ": state ppid pgrp ...
-        std::istringstream fields(stat_line.substr(close + 2));
-        std::string state;
-        std::string ppid;
-        std::string pgrp;
-        if (!(fields >> state >> ppid >> pgrp) || pgrp != pgid_text) {
-            continue;
-        }
-        (void)write_cgroup_text(path / "cgroup.procs", name);
+        frontier = std::move(next);
     }
 }
+
+void shell_cgroup_migrate_group(const std::filesystem::path &path,
+                                std::int32_t pgid) {
+    // UX-09：只 BFS 本 shell 的 children 列表迁移后代，不再遍历 /proc 所有系统进程读 stat。
+    std::vector<pid_t> kids;
+    collect_local_shell_children_bfs(pgid, kids);
+    for (pid_t k : kids) {
+        if (k > 0 && k != ::getpid()) {
+            (void)write_cgroup_text(path / "cgroup.procs", std::to_string(k));
+        }
+    }
+}
+
 
 bool shell_cgroup_attach(const std::filesystem::path &path,
                          std::int32_t pid) {
@@ -2834,89 +2847,6 @@ std::expected<std::size_t, std::string> add_watch_tree(
     return count;
 }
 
-struct WatchSnapshotEntry {
-    std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
-    std::uint32_t mode = 0;
-    std::uint64_t size = 0;
-    std::int64_t mtime_ms = 0;
-    std::int64_t mtime_ns = 0;
-
-    bool operator==(const WatchSnapshotEntry &) const noexcept = default;
-};
-
-using WatchSnapshot = std::map<std::string, WatchSnapshotEntry>;
-
-bool transient_watch_miss(const FileError &error) {
-    return error.system_error == ENOENT || error.system_error == ESTALE;
-}
-
-std::expected<void, std::string> snapshot_watch_path(
-    const FileProvider &provider, const std::filesystem::path &path,
-    bool recursive, WatchSnapshot &snapshot) {
-    auto handle = provider.open(path.string(), FileOpenOptions{});
-    if (!handle) {
-        return std::unexpected(handle.error().message);
-    }
-    auto stat = (*handle)->stat();
-    if (!stat) {
-        return std::unexpected(stat.error().message);
-    }
-    snapshot[path.string()] = WatchSnapshotEntry{
-        stat->kind, stat->mode, stat->size, stat->mtime_ms, stat->mtime_ns};
-    if (stat->kind != LIBLIUI_UNIX_FILE_DIRECTORY) {
-        return {};
-    }
-    auto listing = provider.list(path.string(), 4096);
-    if (!listing) {
-        return std::unexpected(listing.error().message);
-    }
-    if (listing->truncated) {
-        return std::unexpected("remote watch directory exceeds 4096 entries: " +
-                               path.string());
-    }
-    for (const auto &entry : listing->entries) {
-        if (entry.name.empty() || entry.name == "." || entry.name == "..") {
-            continue;
-        }
-        const auto child = path / entry.name;
-        auto opened = provider.open(child.string(), FileOpenOptions{});
-        if (!opened) {
-            if (transient_watch_miss(opened.error())) {
-                continue;
-            }
-            return std::unexpected(opened.error().message);
-        }
-        auto child_stat = (*opened)->stat();
-        if (!child_stat) {
-            if (transient_watch_miss(child_stat.error())) {
-                continue;
-            }
-            return std::unexpected(child_stat.error().message);
-        }
-        snapshot[child.string()] = WatchSnapshotEntry{
-            child_stat->kind, child_stat->mode, child_stat->size,
-            child_stat->mtime_ms, child_stat->mtime_ns};
-        if (recursive && child_stat->kind == LIBLIUI_UNIX_FILE_DIRECTORY) {
-            auto nested = snapshot_watch_path(provider, child, true, snapshot);
-            if (!nested) {
-                return std::unexpected(nested.error());
-            }
-        }
-    }
-    return {};
-}
-
-std::expected<WatchSnapshot, std::string> snapshot_watch_tree(
-    const FileProvider &provider, const std::filesystem::path &root,
-    bool recursive) {
-    WatchSnapshot snapshot;
-    auto result = snapshot_watch_path(provider, root, recursive, snapshot);
-    if (!result) {
-        return std::unexpected(result.error());
-    }
-    return snapshot;
-}
-
 std::string read_text_file(const std::filesystem::path &path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
@@ -4130,7 +4060,8 @@ struct Agent::WatchJob {
     bool polling = false;
     std::filesystem::path root;
     std::map<int, std::filesystem::path> descriptors;
-    WatchSnapshot snapshot;
+    bool remote_native = false;
+    std::shared_ptr<void> remote_watch_ctx;
     std::string pending;
 };
 
@@ -4142,6 +4073,7 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
       file_provider_(settings_.file_provider
                          ? settings_.file_provider
                          : std::make_shared<LocalFileProvider>()) {
+    libliui_unix_internal_set_builtin_cgroup_enabled(0);
     context_bytes_per_token_ =
         static_cast<double>(default_context_bytes_per_token);
     if (!settings_.tools_dir.empty()) {
@@ -6009,29 +5941,31 @@ std::string Agent::fs_watch(std::string_view arguments) {
         return "不能解析监听路径: " + error.message();
     }
     if (file_provider_ && !file_provider_->uses_local_paths()) {
+        // UX-07：改用 unixd 原生 inotify fs.watch 单次订阅，彻底替代全树快照 open/stat/list 轮询。
         const auto canonical = file_provider_->canonical_path(
             parsed["path"].get<std::string>());
         if (!canonical) {
             return canonical.error().message;
         }
+        std::size_t watch_count = 0;
+        auto wctx = file_provider_->watch_open(*canonical, recursive, watch_count);
+        if (!wctx) {
+            return wctx.error().message;
+        }
         auto watch = std::make_shared<WatchJob>();
-        watch->polling = true;
+        watch->polling = false;
+        watch->remote_native = true;
+        watch->remote_watch_ctx = std::move(*wctx);
         watch->recursive = recursive;
         watch->root = std::filesystem::path(*canonical);
-        auto snapshot = snapshot_watch_tree(*file_provider_, watch->root,
-                                            recursive);
-        if (!snapshot) {
-            return snapshot.error();
-        }
-        watch->snapshot = std::move(*snapshot);
         watch->id = "watch-" + std::to_string(next_watch_id_++);
         watches_[watch->id] = watch;
         nlohmann::json result = nlohmann::json::object();
         result["watch_id"] = watch->id;
         result["path"] = watch->root.string();
         result["recursive"] = recursive;
-        result["watches"] = watch->snapshot.size();
-        result["polling"] = true;
+        result["watches"] = watch_count;
+        result["polling"] = false;
         return result.dump();
     }
     const int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -6100,63 +6034,20 @@ std::string Agent::fs_watch_poll(std::string_view arguments) {
         return "未知 watch_id: " + watch_id;
     }
     auto watch = found->second;
-    if (watch->polling) {
-        const auto deadline = std::chrono::steady_clock::now() +
-                              std::chrono::milliseconds(wait_ms);
-        while (std::chrono::steady_clock::now() < deadline) {
-            const auto remaining = std::chrono::duration_cast<
-                std::chrono::milliseconds>(deadline -
-                                           std::chrono::steady_clock::now());
-            std::this_thread::sleep_for(
-                std::min(remaining, std::chrono::milliseconds(50)));
-            if (stop_requested()) {
-                break;
-            }
+    if (watch->remote_native) {
+        // 单次 fs.watch_poll RPC（服务端在 inotify fd 上长轮询去抖合并），RPC 数从上万降为 1。
+        const std::uint32_t eff_wait = std::min<std::uint32_t>(wait_ms, 10000u);
+        auto r = file_provider_->watch_poll(watch->remote_watch_ctx, eff_wait, max_events);
+        if (!r) {
+            return r.error().message;
         }
-        auto current = snapshot_watch_tree(*file_provider_, watch->root,
-                                           watch->recursive);
-        if (!current) {
-            return current.error();
+        try {
+            nlohmann::json j = nlohmann::json::parse(*r);
+            j["watch_id"] = watch_id;
+            return j.dump();
+        } catch (const std::exception &err) {
+            return std::string("远端 fs.watch_poll 返回无效 JSON: ") + err.what();
         }
-        nlohmann::json events = nlohmann::json::array();
-        const auto append = [&](const std::string &path,
-                                const char *action,
-                                const WatchSnapshotEntry &entry) {
-            nlohmann::json event = nlohmann::json::object();
-            event["path"] = path;
-            event["events"] = action;
-            if (entry.kind == LIBLIUI_UNIX_FILE_DIRECTORY) {
-                event["directory"] = true;
-            }
-            events.push_back(std::move(event));
-        };
-        for (const auto &[path, entry] : *current) {
-            const auto previous = watch->snapshot.find(path);
-            if (previous == watch->snapshot.end()) {
-                append(path, "create", entry);
-            } else if (previous->second != entry) {
-                append(path, "modify", entry);
-            }
-        }
-        for (const auto &[path, entry] : watch->snapshot) {
-            if (!current->contains(path)) {
-                append(path, "delete", entry);
-            }
-        }
-        const bool overflow = events.size() > max_events;
-        if (overflow) {
-            events.erase(events.begin() + static_cast<std::ptrdiff_t>(max_events),
-                         events.end());
-        }
-        watch->snapshot = std::move(*current);
-        nlohmann::json result = nlohmann::json::object();
-        result["watch_id"] = watch_id;
-        result["events"] = std::move(events);
-        result["overflow"] = overflow;
-        result["timeout"] = result["events"].empty();
-        result["watches"] = watch->snapshot.size();
-        result["polling"] = true;
-        return result.dump();
     }
     pollfd descriptor{};
     descriptor.fd = watch->fd;
@@ -6310,6 +6201,9 @@ std::string Agent::fs_watch_close(std::string_view arguments) {
     if (found->second->fd >= 0) {
         (void)::close(found->second->fd);
     }
+    if (found->second->remote_native) {
+        file_provider_->watch_close(found->second->remote_watch_ctx);
+    }
     watches_.erase(found);
     nlohmann::json result = nlohmann::json::object();
     result["watch_id"] = watch_id;
@@ -6325,12 +6219,7 @@ std::string Agent::fs_watch_list(std::string_view arguments) {
         item["watch_id"] = id;
         item["path"] = watch->root.string();
         item["recursive"] = watch->recursive;
-        item["watches"] = static_cast<std::uint64_t>(
-            watch->polling ? watch->snapshot.size()
-                           : watch->descriptors.size());
-        if (watch->polling) {
-            item["polling"] = true;
-        }
+        item["watches"] = static_cast<std::uint64_t>(watch->descriptors.size());
         watches.push_back(std::move(item));
     }
     nlohmann::json result = nlohmann::json::object();
@@ -7099,6 +6988,9 @@ void Agent::cleanup_watches() {
     for (auto &entry : watches_) {
         if (entry.second->fd >= 0) {
             (void)::close(entry.second->fd);
+        }
+        if (entry.second->remote_native && file_provider_) {
+            file_provider_->watch_close(entry.second->remote_watch_ctx);
         }
     }
     watches_.clear();

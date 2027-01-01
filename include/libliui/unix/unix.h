@@ -211,9 +211,10 @@ libliui_unix_pty_session_reap(libliui_unix_pty_session *session,
                               libliui_unix_pty_exit *out_exit);
 
 /*
- * Client for a per-user libliui-unixd socket. Authentication is performed by
- * the daemon with SO_PEERCRED; this API never sends a password. A client
- * handle is not thread-safe and should be used by one request producer.
+ * Client for a per-user libliui-unixd socket (libliui-unix/0.2 multiplexed binary
+ * framing). Authentication is performed by the daemon with SO_PEERCRED and an
+ * optional LIBLIUI_UNIX_TOKEN at hello; this API never sends a password.
+ * A client handle is thread-safe: concurrent calls are multiplexed by req_id.
  */
 typedef struct libliui_unix_client libliui_unix_client;
 
@@ -265,22 +266,45 @@ libliui_unix_client_request_json(libliui_unix_client *client,
                                  uint32_t *out_length);
 
 /*
+ * Like libliui_unix_client_request_json, but also attaches raw request bytes
+ * (no base64) and returns raw response payload bytes (out_payload may be NULL
+ * to discard them). Both *out_result and *out_payload are heap allocations
+ * released with libliui_unix_text_destroy. Remote file/shell binary payloads
+ * travel in frame payload bytes, never base64 text.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_request_binary(libliui_unix_client *client,
+                                   const char *request_json,
+                                   uint32_t request_length,
+                                   const uint8_t *payload,
+                                   uint32_t payload_length,
+                                   char **out_result,
+                                   uint32_t *out_length,
+                                   uint8_t **out_payload,
+                                   uint32_t *out_payload_length);
+
+/*
  * Read/write deadline in milliseconds for request/response waits on this
- * client (0 disables the deadline, the default). Applies to request_json,
- * environment, file/directory calls and shell_run/shell_run_stream_ex;
- * streamed commands are still bounded by their own timeout_ms on the daemon.
- * The deadline covers each request send and response wait; a blocked send
- * returns LIBLIUI_RESULT_PLATFORM with errno == ETIMEDOUT just like a blocked
- * read. The connection may be unusable after a partially sent request.
+ * client (default 15000 ms; explicit 0 disables the deadline). Applies to
+ * request_json, request_binary, environment, file/directory calls and
+ * shell_run/shell_run_stream_ex. On request timeout, only that req_id is
+ * cancelled (a CANCEL frame is sent and late replies are discarded); the
+ * multiplexed connection stays healthy for subsequent requests. Returns
+ * LIBLIUI_RESULT_PLATFORM with errno == ETIMEDOUT on timeout. Frame corruption
+ * or socket failure marks the connection poisoned; the next call reconnects
+ * and repeats the libliui-unix/0.2 hello handshake automatically.
  */
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_client_set_timeout_ms(libliui_unix_client *client,
                                    uint32_t timeout_ms);
 
 /*
- * Re-opens the connection to the socket path the client was created with
- * and repeats the hello handshake. Remote file/directory handles and shell
- * sessions obtained over the dropped connection do not survive.
+ * Closes the current socket and re-opens a fresh connection to the socket
+ * path the client was created with, repeating the strict libliui-unix/0.2
+ * hello handshake (version and required capabilities must match). Remote
+ * file/directory handles opened over the old socket do not survive; remote
+ * shell sessions stay alive during the server grace window and can be
+ * resumed by job_id + resume_token + offset.
  */
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_client_reconnect(libliui_unix_client *client);

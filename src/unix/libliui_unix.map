@@ -1,6 +1,7 @@
 {
     global:
         libliui_unix_*;
+        libliui_unix_internal_*;
     local:
         *;
 };

@@ -130,7 +130,6 @@ using jing::app::remote_hosts_to_json;
 using jing::app::resolve_ssh_target;
 using jing::app::RemoteHostProbeOutcome;
 using jing::app::SshTunnel;
-using jing::app::RemoteControlLink;
 using jing::app::make_remote_shell_runner;
 using jing::app::resolve_exec_host;
 using jing::app::configure_landlock_sandbox;
@@ -2555,8 +2554,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                         return;
                     }
                     host_environment = std::move(*remote_environment);
-                    nlohmann::json hello{{"op", "hello"},
-                                         {"protocol", "libliui-unix/0.1"}};
+                    nlohmann::json hello{{"op", "host.info"}};
                     auto hello_reply =
                         connected->request_json(hello.dump());
                     host_info.kind = "remote";
