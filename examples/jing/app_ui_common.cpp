@@ -5330,28 +5330,84 @@ void polish_entry_code_headers(
             }
         }
     }
-    // GFM 任务列表只读视觉层级（仅改 color 不改 text/flags，公共 markdown_test 的 ☐/☑ 文本断言不受影响）：
-    // 已完成 ☑ 前缀青瓷 accent、正文弱化 text_dim；未完成 ☐ 前缀灰阶、正文保持正文色。
-    for (libliui::ui::DocumentBlock &block : blocks) {
-        if (block.runs.empty()) {
-            continue;
-        }
-        const DocumentRun &first = block.runs[0];
-        if (first.text != "☑ " && first.text != "☐ ") {
-            continue;
-        }
-        const bool done = first.text == "☑ ";
-        const_cast<DocumentRun &>(first).color =
-            done ? ThemeColor::accent : ThemeColor::text_dim;
-        if (done) {
-            for (std::size_t r = 1; r < block.runs.size(); ++r) {
-                const DocumentRun &body_run = block.runs[r];
-                if (!body_run.link.empty() || body_run.inline_code) {
-                    continue;
-                }
-                const_cast<DocumentRun &>(body_run).color =
-                    ThemeColor::text_dim;
+    // 列表阅读层级精修（原地改字段绝不增删 vector 元素，保持 cached.desc 指针有效；
+    // 颜色/indent/spacing_before 原地生效，公共 markdown_test 不经过景 polish 不受影响）：
+    // 1) 无序圆点 • 与有序序号用青瓷 accent 作为清晰锚点；任务 ☑ 青瓷勾 + 正文弱化、☐ 灰阶方框；
+    // 2) 列表符号与正文间多 0.5~1 字呼吸（静态字面量安全，仅景层显示）；
+    // 3) 列表组首项 6px 间距、一级组内 4.5px、嵌套子项 3px 且嵌套缩进再深 6px，层级分明。
+    {
+        const auto is_ordered_prefix = [](std::string_view t) -> bool {
+            if (t.size() < 3 || t.size() > 6 || t.substr(t.size() - 2) != ". ") {
+                return false;
             }
+            for (std::size_t k = 0; k + 2 < t.size(); ++k) {
+                if (t[k] < '0' || t[k] > '9') return false;
+            }
+            return true;
+        };
+        const auto list_kind = [&](std::string_view t) -> int {
+            if (t == "• ") return 1;
+            if (is_ordered_prefix(t)) return 2;
+            if (t == "☑ " || t == "☐ ") return 3;
+            return 0;
+        };
+        const float base_first_indent = [&]() {
+            for (const auto &b : blocks) {
+                if (!b.runs.empty() && b.image == nullptr && b.table == nullptr &&
+                    (b.style & LIBLIUI_UI_DOCUMENT_BLOCK_CODE) == 0 &&
+                    list_kind(b.runs[0].text) != 0) {
+                    return b.indent;
+                }
+            }
+            return -1.0f;
+        }();
+
+        int prev_list_kind = 0;
+        float prev_list_indent = -1.0f;
+        for (libliui::ui::DocumentBlock &block : blocks) {
+            int kind = 0;
+            if (!block.runs.empty() && block.image == nullptr &&
+                block.table == nullptr &&
+                (block.style & (LIBLIUI_UI_DOCUMENT_BLOCK_CODE |
+                                LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE)) == 0) {
+                kind = list_kind(block.runs[0].text);
+            }
+            if (kind == 0) {
+                prev_list_kind = 0;
+                continue;
+            }
+            DocumentRun &first = const_cast<DocumentRun &>(block.runs[0]);
+            const bool is_task = (kind == 3);
+            const bool done = is_task && first.text == "☑ ";
+            const bool nested =
+                (base_first_indent >= 0.0f && block.indent > base_first_indent + 8.0f) ||
+                (prev_list_kind != 0 && prev_list_indent >= 0.0f && block.indent > prev_list_indent + 8.0f);
+            if (is_task) {
+                first.color = done ? ThemeColor::accent : ThemeColor::text_dim;
+                first.text = done ? "☑  " : "☐  ";
+                if (done) {
+                    for (std::size_t r = 1; r < block.runs.size(); ++r) {
+                        const DocumentRun &body_run = block.runs[r];
+                        if (!body_run.link.empty() || body_run.inline_code) continue;
+                        const_cast<DocumentRun &>(body_run).color = ThemeColor::text_dim;
+                    }
+                }
+            } else {
+                first.color = ThemeColor::accent;
+                if (kind == 1) first.text = "•  ";
+            }
+            float before = 4.5f;
+            if (prev_list_kind == 0) {
+                before = 6.0f;
+            } else if (nested) {
+                before = 3.0f;
+            }
+            if (nested && block.indent >= 6.0f) {
+                block.indent += 6.0f;
+            }
+            block.spacing_before = before;
+            prev_list_kind = kind;
+            prev_list_indent = block.indent;
         }
     }
     // 行内代码 chip：青瓷 accent 字色 + 无下划线（仅原地改 color/underline，不碰 mono/inline_code 标志与排版宽度）。

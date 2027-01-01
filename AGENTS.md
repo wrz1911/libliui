@@ -887,6 +887,15 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
 
+- **UI 精致化长期目标第 34 批调研与踩坑（Markdown 列表层级精修与虚拟 KWin 工具链三大坑根治）**：
+  - 前人经验来源：① W3C WCAG 2.2《F73》与《G183》（`https://www.w3.org/WAI/WCAG22/Techniques/failures/F73.html` / `general/G183`）：正文内超链接若只靠颜色而无下划线等附加标识区分，在色觉障碍用户下属于 1.4.1 失败用法（除非链接色与正文对比度 ≥3:1 且有充分视觉提示）。因此**正文 Markdown 超链接保留下划线 + accent 色是正确无障碍行为，不要为了界面无下划线一刀切去掉正文超链接下划线**（界面按钮/复制/导出控件链接无下划线是另一码事）。② CommonMark 悬挂缩进概念。
+  - **列表折行悬挂缩进的取舍（守住折行核心稳定性）**：公共 `document.cpp` 用 `libliui_core_canvas_measure_text_runs(..., max_width)` 按单一宽度排版整段，`libliui_ui_document_block` 无 `hanging_indent` 字段（底层 `core/text_layout.h` 也无首行缩进参数）。若强行在 `document.cpp` 做首行左移悬挂需同时改 `measure`/`draw`/`link_at`/`position_at`/`selection` 等 8~9 处 `measure_text_runs` 调用点，极易导致链接点击或文字选择错位；且 `cached.desc = builder.make(cached.blocks)` 在 `polish` **之前**生成，`polish` 里**绝不能 push_back/insert/erase `blocks` 改变 vector 大小**（`desc.blocks` 指针会悬垂！）。故本轮只做零折行结构风险的景层视觉锚点精修（`•`/序号青瓷色锚点、静态字面量加空格呼吸、组首 6px/组内 4.5px/子项 3px 节奏、嵌套 `indent +6`），`polish` 原地改 `cached.blocks` 字段对 `desc` 立即可见（第 8、25 批已验证机制）。
+  - **虚拟 KWin 工具链本轮连踩三大坑（务必逐条内化，别再浪费十几分钟）**：
+    1. **`sed ... > wrap.sh` 重定向生成的脚本默认权限 644 没有 `+x`**——KWin `--exit-with-session` 直接 exec 失败（Permission denied），session 不启动导致 **KWin 空转永不退出**！wrap 脚本必须用 Node `fs.writeFileSync(path, content, {mode:0o755})` 写入并 `fs.chmodSync(path, 0o755)` 双保险；
+    2. **`python3 - <<'PY'` stdin heredoc 驱动外层脚本会被子进程 KWin 抢读 stdin 管道**：KWin 继承 stdin 把 Python 还没读出的后半截脚本吃掉，导致外层 Python 提前 EOF 以退出码 0 结束（看似成功实则后面代码一行没跑）。**外层驱动脚本一律写成 `.py` 文件用 `python3 /tmp/xxx.py` 执行，且 `Popen` 必须加 `stdin=subprocess.DEVNULL`**；
+    3. **外层 Python `p.wait(timeout=80)` 若大于外层 `tools.bash` 的超时（默认约 60s），超时工具会杀掉 bash 并丢弃全部已捕获 stdout，返回 exitCode=0 + 空 stdout 的假成功假象**！外层 `p.wait` 超时必须显著小于传给 `tools.bash` 的 `timeoutMs`（如 bash `timeoutMs:60000` 配 Python `p.wait(timeout=25)` 并 `os.killpg` 清理），任何异常都能及时打印出来；
+    4. 另外：**绝不直接 `bash xxx_wrap.sh` 跑景**（wrap.sh 只设环境变量不起 KWin，会直接开在用户桌面 `wayland-1` 打扰用户！必须由外层 Python 起 `kwin_wayland --virtual`）；同名 `-s` socket 若前次异常退出会在 `/run/user/1000/<name>.lock` 留陈旧锁文件导致同名重跑秒退，**每次测试用带时间戳的唯一 socket 名最稳**；JS 的 `String.raw` 模板里出现任何反引号（如 Markdown 行内代码 `` ` ``）都会提前闭合模板报 `Expected a semicolon`（用 `BT=chr(96)` 拼接）！
+  - **第 34 批验证**：增量编译零新增警告，`libliui_jing` 重链，`jing.markdown` CTest Passed；虚拟 KWin 浅色与深色实拍确认青瓷圆点/序号锚点、符号呼吸间距与二级列表缩进分层清晰；6 项 Python 定点脚本（render、process_fold、agency(PNG)、contract、smoke、atspi）在虚拟 KWin 下全部 rc=0 零 SKIP。
 - **UI 精致化长期目标第 33 批调研与踩坑（顶栏状态分级与消息头时间降噪）**：
   - 前人经验来源：① Radix UI Select / Menus 规范与公共 `menu.cpp` 核对（景公共 `draw_menu` 已是左侧 icon 36px、右侧 trail 勾选 `checked` 26px 右对齐、当前模型与档位 `✓` 同列不重叠，权限菜单同样规整——实测 2 倍放大后确认**无需为改而改**）；② 主流桌面/移动聊天工具（Slack / Discord / iMessage / 微信）时间戳惯例：当天消息头只显示 `HH:MM` 时分，跨天才带日期（代码内 `unified header` 注释本就把时间定位为 noise 放在末尾 `faint` 色）；③ 模型/引擎顶栏层级规范（persona `DESIGN_SYSTEM.md`）：顶栏重复展示底部已有的模型名属信息冗余。
   - **两个排查后「不改」的虚惊（PIL 采样定位，省得后续再误判）**：① 鼠标点过权限/模型按钮后按钮外圈出现 1px 深青圆角线——那是 `draw_tracked_menu_button` 内 `draw_button` 因 `st.focused` 画的**正常焦点环保留**（刚启动未点过按钮时没有外圈线），不是多余描边 bug；② 菜单 `✓` 勾与 icon 上下对齐经放大验证本来就在同一右竖线上，无需改 `menu.cpp`。
