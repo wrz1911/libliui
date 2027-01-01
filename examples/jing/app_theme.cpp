@@ -100,6 +100,8 @@ libliui::ui::Theme build_jing_theme(bool dark) {
                    dark ? hex_color(0x2E3C48) : hex_color(0xD8E4EA));
     t = put_custom(std::move(t), "quote_bar",
                    dark ? hex_color(0x467A74) : hex_color(0x8BBDB7));
+    t = put_custom(std::move(t), "rule_line",
+                   dark ? hex_color(0x2C3843) : hex_color(0xD8E2E8));
     t = put_custom(std::move(t), "code_bg",
                    dark ? hex_color(0x131B22) : hex_color(0xF0F4F6));
     return t;

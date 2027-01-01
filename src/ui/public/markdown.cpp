@@ -475,8 +475,17 @@ private:
                 next.role = options_.body_role;
             }
             next.base_flags = kRunBold;
-            next.before = level <= 2 ? 10.0f : 8.0f;
-            next.after = level <= 2 ? 4.0f : 2.0f;
+            // 垂直节奏：分节上方留白须明显大于普通段落间距，避免长回复像一整块文字。
+            if (level <= 2) {
+                next.before = 14.0f;
+                next.after = 5.0f;
+            } else if (level == 3) {
+                next.before = 12.0f;
+                next.after = 4.0f;
+            } else {
+                next.before = 10.0f;
+                next.after = 3.0f;
+            }
             next.color = kTextColor;
         }
         if (!lists_.empty() && !items_.empty()) {

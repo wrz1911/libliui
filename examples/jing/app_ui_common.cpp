@@ -4873,6 +4873,30 @@ bool tool_card_badge(const Entry &entry, std::string &label,
 
 void polish_entry_code_headers(
     std::vector<libliui::ui::DocumentBlock> &blocks) {
+    // GFM 任务列表只读视觉层级（仅改 color 不改 text/flags，公共 markdown_test 的 ☐/☑ 文本断言不受影响）：
+    // 已完成 ☑ 前缀青瓷 accent、正文弱化 text_dim；未完成 ☐ 前缀灰阶、正文保持正文色。
+    for (libliui::ui::DocumentBlock &block : blocks) {
+        if (block.runs.empty()) {
+            continue;
+        }
+        const DocumentRun &first = block.runs[0];
+        if (first.text != "☑ " && first.text != "☐ ") {
+            continue;
+        }
+        const bool done = first.text == "☑ ";
+        const_cast<DocumentRun &>(first).color =
+            done ? ThemeColor::accent : ThemeColor::text_dim;
+        if (done) {
+            for (std::size_t r = 1; r < block.runs.size(); ++r) {
+                const DocumentRun &body_run = block.runs[r];
+                if (!body_run.link.empty() || body_run.inline_code) {
+                    continue;
+                }
+                const_cast<DocumentRun &>(body_run).color =
+                    ThemeColor::text_dim;
+            }
+        }
+    }
     // 行内代码 chip：青瓷 accent 字色 + 无下划线（仅原地改 color/underline，不碰 mono/inline_code 标志与排版宽度）。
     for (libliui::ui::DocumentBlock &block : blocks) {
         for (const DocumentRun &run : block.runs) {

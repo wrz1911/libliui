@@ -719,10 +719,16 @@ libliui_ui_document_draw(const libliui_ui_canvas *canvas,
             if (block.run_count == 0) {
                 if ((style.flags & LIBLIUI_UI_DOCUMENT_BLOCK_RULE) != 0) {
                     libliui_color line{};
-                    result = libliui_ui_theme_color(
-                        canvas->theme, LIBLIUI_UI_THEME_COLOR_LINE, &line);
+                    result = libliui_ui_theme_custom_color(
+                        canvas->theme, "rule_line",
+                        static_cast<std::uint32_t>(sizeof("rule_line") - 1u),
+                        &line);
                     if (result != LIBLIUI_RESULT_OK) {
-                        break;
+                        result = libliui_ui_theme_color(
+                            canvas->theme, LIBLIUI_UI_THEME_COLOR_LINE, &line);
+                        if (result != LIBLIUI_RESULT_OK) {
+                            break;
+                        }
                     }
                     result = libliui_core_canvas_fill_rect(
                         canvas->core,
