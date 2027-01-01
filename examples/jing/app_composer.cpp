@@ -2467,6 +2467,46 @@ void App::draw_text_context_menu(libliui::ui::Canvas &canvas) {
         desc.hovered = hovered;
         desc.focused = focused;
         (void)libliui::ui::draw_menu(canvas, menu, desc);
+
+        // 在公共菜单之上叠加右对齐快捷键提示（弱灰 caption）：提升 Ctrl+C 等快捷键可发现性，
+        // 不修改菜单 label 文本与 item_rect 矩形（World 标签和命中几何完全不变），快捷键均对应真实键位绑定。
+        {
+            const bool input_menu = (text_context_menu_target_ == TextContextMenuTarget::input);
+            const auto shortcut_for = [&](int a) -> std::string_view {
+                if (input_menu) {
+                    switch (a) {
+                        case 0: return "Ctrl+Z";
+                        case 1: return "Ctrl+Y";
+                        case 2: return "Ctrl+X";
+                        case 3: return "Ctrl+C";
+                        case 4: return "Ctrl+V";
+                        case 5: return "Ctrl+A";
+                        default: return {};
+                    }
+                }
+                if (a == 0) return "Ctrl+C";
+                return {};
+            };
+            float lh = 15.0f, asc = 11.0f;
+            if (const auto st = canvas.text_style(TextRole::caption, ThemeColor::faint)) {
+                if (const auto m = canvas.base().text_metrics(*st)) {
+                    if (m->line_height > 0.0f) lh = m->line_height;
+                    if (m->ascent > 0.0f) asc = m->ascent;
+                }
+            }
+            for (int slot = 0; slot < static_cast<int>(slots.size()); ++slot) {
+                const int a = slots[slot];
+                if (a < 0) continue;
+                const std::string_view sc = shortcut_for(a);
+                if (sc.empty()) continue;
+                const Rect band = text_context_menu_item_rect(slot);
+                if (const auto tw = canvas.measure_text(sc, TextRole::caption, ThemeColor::faint)) {
+                    const float tx = (band.x + band.width) - 10.0f - *tw;
+                    const float baseline = std::round(band.y + (band.height - lh) * 0.5f + asc);
+                    (void)canvas.draw_text(tx, baseline, sc, TextRole::caption, ThemeColor::faint);
+                }
+            }
+        }
     }
 
 void App::text_context_menu_action(int index) {

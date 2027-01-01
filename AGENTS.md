@@ -887,6 +887,12 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
 
+- **UI 精致化长期目标第 43 批调研与踩坑（右键菜单快捷键提示叠加绘制法）**：
+  - 前人经验来源：Apple HIG《Menus and context menus》与桌面原生菜单惯例（快捷键提示右对齐显示于菜单项右侧、弱色 `text_dim`/`faint` 不抢 label 主视觉，菜单 label 本身保持纯命令名不带快捷键后缀）。
+  - **公共 MenuItem 无 shortcut 字段时的零 ABI 做法**：`include/libliui/ui/menu.hpp` 的 `MenuItem` 只有 `label/icon/flags`。不改公共库前提下，在景层 `draw_text_context_menu` 调完 `libliui::ui::draw_menu` 后循环 `slots` 用 `text_context_menu_item_rect(slot)`（与公共 item_band 同公式：`x=menu.x+6, w=menu.width-18`、行高 34、分隔线 9）拿到精确项带矩形，叠加画 `TextRole::caption` + `ThemeColor::faint` 右对齐快捷键文字（`tx = band.right - 10 - tw`，基线照抄 `menu.cpp` 公式 `round(band.y + (h - lh)/2 + asc)` 与 label 严格同线）。**切记不要改菜单 `label` 字符串拼快捷键**——那会让 World 节点 `name` 或菜单命中文本变脏；叠加纯绘制文字完全不影响 label 与 bounds。
+  - **标注前先核实代码真支持该快捷键**：景输入框重做既支持 `Ctrl+Shift+Z` 也支持 `Ctrl+Y`，选紧凑的 `Ctrl+Y`（宽仅 ~40px，188px 宽菜单与左侧 label 留 80px 间距不挤）。剪切 `Ctrl+X`/粘贴 `Ctrl+V`/全选 `Ctrl+A` 均在 `handle_key` `input_focused_` 块有真实绑定（grep 核对后才标注）。
+  - **截图裁剪菜单位置注意 `place_floating`**：右键菜单经 `place_floating` 弹出位置不一定在点击点的右侧正下方（本次点击 x=360 菜单实际落在 `x≈268` 起），裁剪菜单图前先按菜单实际矩形 `menu.x`（可用 PIL 找白卡圆角块边界或 World 菜单 bounds）裁剪，避免两次裁偏左边没截全。
+  - **第 43 批验证**：增量编译零新增警告，`libliui_jing` 重链，`jing.markdown` CTest Passed；虚拟 KWin 实拍输入框 6 项编辑菜单快捷键右列对齐与选区菜单「复制 `Ctrl+C`」清晰无重叠；6 项 Python 定点脚本（contract、agency(PNG)、render、smoke、atspi、session_delete）在虚拟 KWin 下全部 rc=0 零 SKIP。
 - **UI 精致化长期目标第 42 批调研与踩坑（工具 JSON 键序保留与 system/conversation 通道差异）**：
   - 前人经验来源：Lody《An expanded tool step is one sheet》（第 27 批已读：`formatToolCommand` 保留命令语义、JSON 结果原样以 mono 呈现、文本结果紧凑 Markdown，不为了好看把 JSON 语法拆坏）+ VS Code / DSH 工具参数展示惯例（保留调用者传入的字段顺序，`path`/`command` 等主参数通常在首，不应被按字母序重排）。
   - **景工具条目的两个展示位置（预造数据时别再搞错）**：`channel='system'` 的 `kind='tool'` 条目显示在**右栏「实时流」**（折叠胶囊 `读取 …/app_theme.cpp > [工具]`，切实时流可点右上角 `(1090,76)`）；而中栏对话流展示的是聚合后的 **`kind='process'`（`channel='conversation'`）思考/过程折叠卡**（展开后是第 29 批分层排版的 `[工具]`/`[结果]` 行）。预造几条 `channel='system'` 工具数据在中栏找它们是找不到的（只显示 assistant 消息）。
