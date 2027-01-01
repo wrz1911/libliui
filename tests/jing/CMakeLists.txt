@@ -317,4 +317,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_human_input_seq.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.human_input_seq PROPERTIES TIMEOUT 90)
+    libliui_add_test(NAME jing.m1_explicit_sid
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m1_explicit_sid.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.m1_explicit_sid PROPERTIES TIMEOUT 60)
 endif()

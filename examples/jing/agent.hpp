@@ -594,6 +594,7 @@ public:
     void reload_timers(std::string_view session_id = {});
     void set_session_id(std::string_view session_id);
     [[nodiscard]] std::string current_session_id() const;
+    // M1：优先取本回合 active_turn_sid_，空则回退 current_session_id()。
 
     void request_abort();
     void cancel() noexcept;
@@ -896,6 +897,7 @@ private:
     bool append_pending_messages();
     void emit_turn_cancelled() const;
     void persist_timers_for(std::string_view session_id) const;
+    [[nodiscard]] std::string effective_session_id() const;
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
     [[nodiscard]] std::string run_tool_script(
@@ -1007,6 +1009,9 @@ private:
     std::uint64_t next_file_id_ = 1;
     mutable std::mutex session_id_mutex_;
     std::string session_id_;
+    // M1：回合入口固定的不可变归属 sid（run_turn_with_media 期间非空），
+    // emit 与台账优先使用它，防止回合中途视图切换导致归属漂移。
+    std::string active_turn_sid_;
     std::optional<ToolStore> tool_store_;
     std::string tool_store_error_;
     std::vector<std::filesystem::path> tool_run_files_;

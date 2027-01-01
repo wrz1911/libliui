@@ -22,6 +22,11 @@
 namespace jing::rpcmsg {
 
 // ===================== 命令名（客户端 → 服务端 type） =====================
+// 景 RPC 线协议版本串（M1 起支持显式 protocol 字段强校验与 hello 握手强校验）。
+inline constexpr char kRpcProtocol[] = "libliui-jing-rpc/1";
+inline constexpr char kFieldProtocol[] = "protocol";
+inline constexpr char kFieldSessionId[] = "session_id";
+inline constexpr char kCmdHello[] = "hello";
 inline constexpr char kCmdPrompt[] = "prompt";
 inline constexpr char kCmdAbort[] = "abort";
 inline constexpr char kCmdApproval[] = "approval";
@@ -95,7 +100,35 @@ inline std::uint64_t read_u64(const nlohmann::json &obj, std::string_view key,
 // ===================== 通用信封与事件编解码 =====================
 
 inline nlohmann::json make_command(std::string_view type) {
-    return nlohmann::json{{"type", std::string(type)}};
+    return nlohmann::json{{"type", std::string(type)},
+                          {kFieldProtocol, std::string(kRpcProtocol)}};
+}
+
+// RPC 命令 protocol 字段强校验：显式携带 protocol 时必须为字符串且严格等于
+// kRpcProtocol；hello 命令额外强制必须携带 protocol。不匹配时返回 false 并
+// 填充 expected_protocol 与错误说明，供调用方立即回绝且绝不执行命令。
+inline bool validate_command_protocol(const nlohmann::json &command,
+                                      std::string &error_out) {
+    if (!command.is_object()) {
+        error_out = "命令必须是 JSON object";
+        return false;
+    }
+    const std::string type = read_string(command, "type");
+    if (!command.contains(kFieldProtocol)) {
+        if (type == kCmdHello) {
+            error_out = "hello 必须携带 protocol 字段，期望 " +
+                        std::string(kRpcProtocol);
+            return false;
+        }
+        return true;
+    }
+    const auto &p = command.at(kFieldProtocol);
+    if (!p.is_string() || p.get<std::string>() != kRpcProtocol) {
+        error_out = "不支持的景 RPC 协议版本（期望 " +
+                    std::string(kRpcProtocol) + "）";
+        return false;
+    }
+    return true;
 }
 
 inline nlohmann::json encode_link_closed() {
@@ -136,23 +169,32 @@ inline nlohmann::json encode_event(std::string_view event_name,
 
 // prompt：text（必填 string）、client_msg_id（可选 string，非空才写入）、图片附件由宿主另行挂载。
 inline nlohmann::json encode_prompt(std::string_view text,
-                                    std::string_view client_msg_id = {}) {
+                                    std::string_view client_msg_id = {},
+                                    std::string_view session_id = {}) {
     nlohmann::json value = {{"type", kCmdPrompt},
+                            {kFieldProtocol, std::string(kRpcProtocol)},
                             {"text", std::string(text)}};
     if (!client_msg_id.empty()) {
         value["client_msg_id"] = std::string(client_msg_id);
+    }
+    if (!session_id.empty()) {
+        value[kFieldSessionId] = std::string(session_id);
     }
     return value;
 }
 
 inline bool decode_prompt(const nlohmann::json &cmd, std::string &text_out,
-                          std::string &client_msg_id_out) {
+                          std::string &client_msg_id_out,
+                          std::string *session_id_out = nullptr) {
     if (!cmd.is_object() || !cmd.contains("text") ||
         !cmd["text"].is_string()) {
         return false;
     }
     text_out = cmd["text"].get<std::string>();
     client_msg_id_out = read_string(cmd, "client_msg_id");
+    if (session_id_out != nullptr) {
+        *session_id_out = read_string(cmd, kFieldSessionId);
+    }
     return true;
 }
 

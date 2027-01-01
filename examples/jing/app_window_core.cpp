@@ -2664,32 +2664,37 @@ void App::launch_compaction_worker() {
         worker_state_ = state;
         agent->set_account_token(account ? account->token() : "");
         jing::Agent *worker_agent = agent.get();
-        worker_ = std::thread([this, worker_agent, state] {
+        const std::string compact_sid = worker_agent->current_session_id();
+        worker_ = std::thread([this, worker_agent, state, compact_sid] {
+            auto post_compaction_event = [&](jing::AgentEvent ev) {
+                ev.session_id = compact_sid;
+                enqueue_agent_for(compact_sid, std::move(ev));
+            };
             bool compacted = false;
             bool failed = false;
             try {
                 compacted = worker_agent->compact_now();
             } catch (const std::exception &error) {
                 failed = true;
-                enqueue_agent(jing::AgentEvent{
+                post_compaction_event(jing::AgentEvent{
                     .kind = jing::AgentEventKind::error,
                     .title = "上下文",
                     .text = std::string("压缩上下文失败: ") +
                             error.what()});
             } catch (...) {
                 failed = true;
-                enqueue_agent(jing::AgentEvent{
+                post_compaction_event(jing::AgentEvent{
                     .kind = jing::AgentEventKind::error,
                     .title = "上下文",
                     .text = "压缩上下文失败"});
             }
             if (!compacted && !failed) {
-                enqueue_agent(jing::AgentEvent{
+                post_compaction_event(jing::AgentEvent{
                     .kind = jing::AgentEventKind::error,
                     .title = "上下文",
                     .text = "没有可压缩的历史（需要至少两条消息且能缩小体积）"});
             }
-            enqueue_agent(jing::AgentEvent{
+            post_compaction_event(jing::AgentEvent{
                 .kind = jing::AgentEventKind::turn_finished,
                 .title = "景",
                 .text = {}});
@@ -9317,8 +9322,15 @@ void App::record_operation_start(const jing::AgentEvent &event, std::uint64_t en
         std::error_code cwd_error;
         const auto cwd =
             std::filesystem::current_path(cwd_error);
-        (void)session_store->begin_operation(
-            event.call_id, event.title,
+        const std::string op_sid = !event.session_id.empty()
+                                       ? event.session_id
+                                       : (agent ? agent->current_session_id()
+                                                : std::string{});
+        if (op_sid.empty()) {
+            return;
+        }
+        (void)session_store->begin_operation_for(
+            op_sid, event.call_id, event.title,
             operation_command_from_arguments(event.text), event.text,
             workspace, cwd_error ? std::string{} : cwd.string(),
             entry_seq,
@@ -9330,8 +9342,15 @@ void App::record_operation_end(const jing::AgentEvent &event, std::uint64_t resu
             result_seq == 0) {
             return;
         }
-        (void)session_store->finish_operation(
-            event.call_id, result_seq,
+        const std::string op_sid = !event.session_id.empty()
+                                       ? event.session_id
+                                       : (agent ? agent->current_session_id()
+                                                : std::string{});
+        if (op_sid.empty()) {
+            return;
+        }
+        (void)session_store->finish_operation_for(
+            op_sid, event.call_id, result_seq,
             operation_pid_from_text(event.text));
     }
 
@@ -9452,16 +9471,17 @@ void App::flush_turn_process() {
 void App::persist_agent_history() {
         if (worker_state_ &&
             worker_state_->history_persisted.load(std::memory_order_acquire)) {
-            // 本回合 worker 尾部已完成历史落盘，UI 主线程直接跳过重复序列化与写盘
             return;
         }
-        if (session_store && agent && session_store->has_current()) {
-            if (session_store->set_agent_history(agent->history()) &&
-                session_store->save_agent_history() &&
+        const std::string sid = agent ? agent->current_session_id() : std::string{};
+        if (session_store && agent && !sid.empty()) {
+            if (session_store->save_agent_history_for(sid, agent->history()) &&
                 session_store->last_history_save_forked()) {
-                // 仅在分叉保留 disk 或配对修复改写时才取回有效历史回灌，消除每回合全量二次拷贝比较
-                (void)agent->set_history(session_store->agent_history());
+                (void)agent->set_history(session_store->stored_history_for(sid));
             }
+        } else if (agent && sid.empty()) {
+            libliui::log::warn_mod("jing.store",
+                                   "persist_agent_history skipped: empty agent session_id");
         }
     }
 

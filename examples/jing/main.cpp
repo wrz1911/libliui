@@ -76,6 +76,7 @@
 #include "session_recall.hpp"
 #include "model_catalog.hpp"
 #include "session_store.hpp"
+#include "session_store_facades.hpp"
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
 #include "app_common.hpp"
@@ -309,15 +310,21 @@ int run_rpc_server_relay(const std::string &socket_path) {
 
 // R1：保存模型历史后在所有路径收敛内存——若 CAS 冲突保留了 disk 或保存入口做了配对修复
 // 导致落盘结果与传入不同，立即把有效结果回灌 Agent，避免下轮用旧内存再次覆盖。
-void persist_rpc_agent_history(jing::SessionStore &store,
-                               jing::Agent *agent) {
+void persist_rpc_agent_history(jing::SessionExecutionStore &store,
+                               jing::Agent *agent,
+                               const std::string &sid) {
     if (agent == nullptr) {
         return;
     }
-    if (store.set_agent_history(agent->history()) &&
-        store.save_agent_history() && store.last_history_save_forked()) {
-        // 仅在真分叉保留 disk 或配对修复改写内容时才回灌（省去每回合全量二次拷贝比较）
-        agent->set_history(store.agent_history());
+    if (sid.empty()) {
+        libliui::log::warn_mod(
+            "jing.rpc",
+            "persist_rpc_agent_history skipped: empty session_id (no view fallback)");
+        return;
+    }
+    if (store.save_agent_history_for(sid, agent->history()) &&
+        store.last_history_save_forked()) {
+        agent->set_history(store.stored_history_for(sid));
     }
 }
 
@@ -984,29 +991,27 @@ int run_rpc_mode(jing::AgentSettings settings,
         answer.text = question_free_text;
         return answer;
     };
+    jing::SessionExecutionStore exec_store(store);
     auto event = [&](const jing::AgentEvent &value) {
-        {
+        const std::string sid = value.session_id;
+        if (!sid.empty()) {
             switch (value.kind) {
                 case jing::AgentEventKind::assistant_message:
-                    (void)store.append(jing::Entry::Channel::conversation,
-                                       jing::Entry::Kind::assistant,
-                                       "景", value.text);
+                    (void)exec_store.append_to(sid, jing::Entry::Channel::conversation,
+                                               jing::Entry::Kind::assistant, "景", value.text);
                     break;
                 case jing::AgentEventKind::tool_call: {
-                    (void)store.run_write_batch([&]() -> bool {
+                    (void)exec_store.run_write_batch([&]() -> bool {
                         const std::uint64_t entry_seq =
-                            store.append(jing::Entry::Channel::system,
-                                         jing::Entry::Kind::tool,
-                                         value.title, value.text);
+                            exec_store.append_to_seq(sid, jing::Entry::Channel::system,
+                                                     jing::Entry::Kind::tool, value.title, value.text);
                         if (entry_seq == 0) return false;
                         if (!value.call_id.empty()) {
                             std::error_code cwd_error;
-                            const auto cwd =
-                                std::filesystem::current_path(cwd_error);
-                            (void)store.begin_operation(
-                                value.call_id, value.title,
-                                operation_command_from_arguments(value.text),
-                                value.text,
+                            const auto cwd = std::filesystem::current_path(cwd_error);
+                            (void)exec_store.begin_operation_for(
+                                sid, value.call_id, value.title,
+                                operation_command_from_arguments(value.text), value.text,
                                 settings.workspace_root.string(),
                                 cwd_error ? std::string{} : cwd.string(),
                                 entry_seq, settings.exec_host);
@@ -1016,103 +1021,78 @@ int run_rpc_mode(jing::AgentSettings settings,
                     break;
                 }
                 case jing::AgentEventKind::tool_result: {
-                    (void)store.run_write_batch([&]() -> bool {
+                    (void)exec_store.run_write_batch([&]() -> bool {
                         const std::uint64_t entry_seq =
-                            store.append(jing::Entry::Channel::system,
-                                         jing::Entry::Kind::tool,
-                                         value.title + " · 结果",
-                                         value.text);
+                            exec_store.append_to_seq(sid, jing::Entry::Channel::system,
+                                                     jing::Entry::Kind::tool,
+                                                     value.title + " · 结果", value.text);
                         if (entry_seq == 0) return false;
                         if (!value.call_id.empty()) {
-                            (void)store.finish_operation(
-                                value.call_id, entry_seq,
+                            (void)exec_store.finish_operation_for(
+                                sid, value.call_id, entry_seq,
                                 operation_pid_from_text(value.text));
                         }
                         return true;
                     });
                     break;
                 }
-                case jing::AgentEventKind::tool_output: {
-                    const std::string tsid =
-                        value.session_id.empty() ? store.current_id()
-                                                : value.session_id;
-                    (void)store.append_to(
-                        tsid, jing::Entry::Channel::system,
-                        jing::Entry::Kind::tool,
-                        value.title == "stderr"
-                            ? "shell · stderr"
-                            : "shell · stdout",
+                case jing::AgentEventKind::tool_output:
+                    (void)exec_store.append_to(
+                        sid, jing::Entry::Channel::system, jing::Entry::Kind::tool,
+                        value.title == "stderr" ? "shell · stderr" : "shell · stdout",
                         value.text);
                     break;
-                }
                 case jing::AgentEventKind::queued_message: {
                     const std::uint64_t entry_seq =
-                        store.append(jing::Entry::Channel::conversation,
-                                     jing::Entry::Kind::user, "你",
-                                     value.text);
+                        exec_store.append_to_seq(sid, jing::Entry::Channel::conversation,
+                                                 jing::Entry::Kind::user, "你", value.text);
                     if (value.history.is_array() && entry_seq != 0) {
-                        (void)store.save_user_checkpoint(
-                            entry_seq, value.history);
+                        (void)exec_store.save_user_checkpoint_for(sid, entry_seq, value.history);
                     }
                     break;
                 }
                 case jing::AgentEventKind::turn_cancelled:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::process,
-                                       "控制 · 停止", value.text);
-                    persist_rpc_agent_history(store, agent.get());
+                    (void)exec_store.append_to(sid, jing::Entry::Channel::system,
+                                               jing::Entry::Kind::process, "控制 · 停止", value.text);
+                    persist_rpc_agent_history(exec_store, agent.get(), sid);
                     break;
                 case jing::AgentEventKind::server_tool:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::process,
-                                       "联网检索", value.text);
+                    (void)exec_store.append_to(sid, jing::Entry::Channel::system,
+                                               jing::Entry::Kind::process, "联网检索", value.text);
                     break;
-                case jing::AgentEventKind::job_finished: {
-                    const std::string tsid =
-                        value.session_id.empty() ? store.current_id()
-                                                : value.session_id;
-                    (void)store.append_to(
-                        tsid, jing::Entry::Channel::system,
-                        jing::Entry::Kind::tool,
-                        "shell · 后台完成", value.text);
+                case jing::AgentEventKind::job_finished:
+                    (void)exec_store.append_to(sid, jing::Entry::Channel::system,
+                                               jing::Entry::Kind::tool, "shell · 后台完成", value.text);
                     break;
-                }
                 case jing::AgentEventKind::error:
-                    (void)store.append(jing::Entry::Channel::conversation,
-                                       jing::Entry::Kind::error,
-                                       jing::app::error_event_title(
-                                           value.title, value.text),
-                                       value.text);
+                    (void)exec_store.append_to(sid, jing::Entry::Channel::conversation,
+                                               jing::Entry::Kind::error,
+                                               jing::app::error_event_title(value.title, value.text),
+                                               value.text);
                     break;
                 case jing::AgentEventKind::compaction:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::process,
-                                       "上下文 · 压缩", value.text);
-                    (void)store.run_write_batch([&]() -> bool {
-                        (void)store.set_prompt_tokens(0);
-                        (void)store.set_context_window_cursor(
-                            0, agent ? agent->context_bytes_per_token() : 0.0);
+                    (void)exec_store.append_to(sid, jing::Entry::Channel::system,
+                                               jing::Entry::Kind::process, "上下文 · 压缩", value.text);
+                    (void)exec_store.run_write_batch([&]() -> bool {
+                        (void)exec_store.set_prompt_tokens_for(sid, 0);
+                        (void)exec_store.set_context_window_cursor_for(
+                            sid, 0, agent ? agent->context_bytes_per_token() : 0.0);
                         return true;
                     });
                     break;
-                case jing::AgentEventKind::usage:
-                {
+                case jing::AgentEventKind::usage: {
                     try {
-                        const nlohmann::json usage =
-                            nlohmann::json::parse(value.text);
-                        if (usage.is_object() &&
-                            usage.contains("prompt_tokens") &&
+                        const nlohmann::json usage = nlohmann::json::parse(value.text);
+                        if (usage.is_object() && usage.contains("prompt_tokens") &&
                             usage["prompt_tokens"].is_number_integer()) {
-                            const std::int64_t prompt =
-                                usage["prompt_tokens"]
-                                    .get<std::int64_t>();
+                            const std::int64_t prompt = usage["prompt_tokens"].get<std::int64_t>();
                             if (prompt >= 0) {
-                                (void)store.run_write_batch([&]() -> bool {
-                                    (void)store.set_prompt_tokens(
-                                        static_cast<std::uint64_t>(prompt));
+                                (void)exec_store.run_write_batch([&]() -> bool {
+                                    (void)exec_store.set_prompt_tokens_for(
+                                        sid, static_cast<std::uint64_t>(prompt));
                                     if (agent) {
-                                        (void)store.set_context_window_cursor(
-                                            agent->context_prefix_start(),
+                                        (void)exec_store.set_context_window_cursor_for(
+                                            sid, agent->context_prefix_start(),
                                             agent->context_bytes_per_token());
                                     }
                                     return true;
@@ -1124,23 +1104,27 @@ int run_rpc_mode(jing::AgentSettings settings,
                     break;
                 }
                 case jing::AgentEventKind::model_retry:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::process,
-                                       "模型 · 重试", value.text);
+                    (void)exec_store.append_to(sid, jing::Entry::Channel::system,
+                                               jing::Entry::Kind::process, "模型 · 重试", value.text);
                     break;
                 case jing::AgentEventKind::turn_finished:
-                    // 与 R2 一致：在 worker 自身的事件回调里同步持久化 history（同线程无跨线程竞争），
-                    // 使客户端收到 turn_finished 广播时落盘已完成；running.store(false) 仍在 worker 尾部。
-                    persist_rpc_agent_history(store, agent.get());
-                    rpc_storage_actor.post("rpc_turn_maintenance",
-                        [&store]() {
-                            (void)store.archive_idle_sessions();
-                            (void)store.archive_idle_sessions(0, true);
-                        });
+                    persist_rpc_agent_history(exec_store, agent.get(), sid);
+                    rpc_storage_actor.post("rpc_turn_maintenance", [&exec_store]() {
+                        (void)exec_store.archive_idle_sessions();
+                        (void)exec_store.archive_idle_sessions(0, true);
+                    });
                     break;
                 default:
                     break;
             }
+        } else if (value.kind != jing::AgentEventKind::assistant_delta &&
+                   value.kind != jing::AgentEventKind::reasoning_delta &&
+                   value.kind != jing::AgentEventKind::tool_call_delta &&
+                   value.kind != jing::AgentEventKind::model_started) {
+            libliui::log::warn_mod(
+                "jing.rpc",
+                "event kind={} has empty session_id; persistence skipped (broadcast only)",
+                static_cast<int>(value.kind));
         }
         nlohmann::json event_payload = {
             {"type", rpcmsg::kTypeEvent},
@@ -1281,7 +1265,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (worker.joinable()) {
             worker.join();
         }
-        persist_rpc_agent_history(store, agent.get());
+        persist_rpc_agent_history(
+            exec_store, agent.get(),
+            agent ? agent->current_session_id() : std::string{});
     };
     struct QueuedPrompt {
         std::shared_ptr<RpcClientConn> client;
@@ -1361,13 +1347,15 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     auto spawn_turn_worker = [&](const std::string &text,
                                  std::vector<jing::AgentMediaDescriptor> media,
-                                 const std::string file_path = std::string{},
-                                 const std::string file_purpose = std::string("auto")) {
+                                 const std::string &file_path,
+                                 const std::string &file_purpose,
+                                 const std::string &turn_session_id) {
         // R12 稳定性修复：必须在创建 worker 线程前同步置位 turn_loop_active_，
         // 否则主循环随后执行 reap_if_turn_loop_finished 时会撞进「running=true 但新 worker
         // 尚未执行 run_turn_with_media 置 tla=true」窗口，误判回合已结束而对新 worker join，
         // 若新 worker 进入工具审批等待即形成「主循环 join 等新 worker、新 worker 审批等主循环」死锁。
         if (agent) {
+            agent->set_session_id(turn_session_id);
             agent->mark_turn_loop_starting();
         }
         worker = std::thread([&, text, media = std::move(media), file_path, file_purpose]() mutable {
@@ -1648,9 +1636,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                   {"session_id", timer_sid}});
             return true;
         }
-        (void)store.append(jing::Entry::Channel::conversation,
-                           jing::Entry::Kind::process, "定时 · 触发",
-                           wish);
+        (void)exec_store.append_to(timer_sid, jing::Entry::Channel::conversation,
+                                   jing::Entry::Kind::process, "定时 · 触发",
+                                   wish);
         set_owner(0, "timer");
         running.store(true);
         emit({{"type", rpcmsg::kTypeEvent},
@@ -1659,7 +1647,7 @@ int run_rpc_mode(jing::AgentSettings settings,
               {"text", wish},
               {"session_id", timer_sid}});
         broadcast_state();
-        spawn_turn_worker(wish, {});
+        spawn_turn_worker(wish, {}, std::string{}, std::string("auto"), timer_sid);
         return true;
     };
 
@@ -1759,18 +1747,18 @@ int run_rpc_mode(jing::AgentSettings settings,
                     worker.join();
                 }
                 const std::uint64_t entry_id =
-                    store.append(jing::Entry::Channel::conversation,
-                                 jing::Entry::Kind::user, "你",
-                                 next.text);
+                    exec_store.append_to_seq(next.session_id, jing::Entry::Channel::conversation,
+                                             jing::Entry::Kind::user, "你",
+                                             next.text);
                 if (entry_id == 0) {
                     continue;
                 }
                 if (!next.media.empty()) {
-                    (void)store.set_entry_artifact(
-                        store.current_id(), entry_id, next.media.front().artifact_id);
+                    (void)exec_store.set_entry_artifact(
+                        next.session_id, entry_id, next.media.front().artifact_id);
                 }
-                (void)store.save_user_checkpoint(entry_id,
-                                                 agent->history());
+                (void)exec_store.save_user_checkpoint_for(next.session_id, entry_id,
+                                                         agent->history());
                 if (account) {
                     agent->set_account_token(account->token());
                 }
@@ -1784,9 +1772,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                 if (!next.client_msg_id.empty()) {
                     released["client_msg_id"] = next.client_msg_id;
                 }
+                released["session_id"] = next.session_id;
                 emit(released);
                 spawn_turn_worker(next.text, std::move(next.media),
-                                  next.file_path, next.file_purpose);
+                                  next.file_path, next.file_purpose, next.session_id);
                 break;
             }
             broadcast_state();
@@ -1845,6 +1834,26 @@ int run_rpc_mode(jing::AgentSettings settings,
         const nlohmann::json id =
             command.contains("id") ? command["id"] : nlohmann::json(nullptr);
         const std::string type = command.value("type", "");
+        {
+            std::string proto_error;
+            if (!rpcmsg::validate_command_protocol(command, proto_error)) {
+                emit_to(current_client,
+                        nlohmann::json{{"type", rpcmsg::kTypeResponse},
+                                       {"id", id},
+                                       {"ok", false},
+                                       {"code", "protocol_mismatch"},
+                                       {"error", proto_error},
+                                       {"expected_protocol", rpcmsg::kRpcProtocol}});
+                continue;
+            }
+        }
+        if (type == rpcmsg::kCmdHello) {
+            response(id, true,
+                     nlohmann::json{{"protocol", rpcmsg::kRpcProtocol},
+                                    {"session_id", store.current_id()},
+                                    {"name", "景"}});
+            continue;
+        }
         const std::string requester_label =
             current_client ? current_client->label : std::string();
         const std::uint64_t requester_generation =
@@ -1918,6 +1927,25 @@ int run_rpc_mode(jing::AgentSettings settings,
                     continue;
                 }
             }
+            const std::string req_session_id = rpcmsg::read_string(command, "session_id");
+            const bool explicit_session_id = !req_session_id.empty();
+            const std::string target_session_id =
+                explicit_session_id ? req_session_id : store.current_id();
+            if (explicit_session_id) {
+                bool target_exists = false;
+                for (const auto &s : store.sessions()) {
+                    if (s.id == target_session_id) {
+                        target_exists = true;
+                        break;
+                    }
+                }
+                if (!target_exists) {
+                    response(id, false,
+                             nlohmann::json{{"session_id", target_session_id}},
+                             "目标会话不存在: " + target_session_id);
+                    continue;
+                }
+            }
             if (!has_non_space(text)) {
                 response(id, false, nlohmann::json::object(),
                          "prompt 不能为空");
@@ -1930,7 +1958,9 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             // 回合已结束（含 abort）仅剩线程收尾时先 join，防把新 prompt 吞进已死回合 pending_messages_。
             reap_if_turn_loop_finished();
-            if (running.load() || !queued_prompts.empty()) {
+            const bool cross_session_idle_target =
+                explicit_session_id && target_session_id != store.current_id();
+            if (running.load() || !queued_prompts.empty() || cross_session_idle_target) {
                 if (!running.load() || compact_running.load() ||
                     (owner_generation_now != 0 &&
                      requester_generation != owner_generation_now)) {
@@ -1966,10 +1996,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                         continue;
                     }
                     // 会话被 A 锁定：B 的 prompt 不并发执行，排队等 A 的回合结束
+                    const std::size_t queue_position = queued_prompts.size() + 1;
                     queued_prompts.push_back(QueuedPrompt{
                         current_client, requester_label,
                         requester_generation, text, client_msg_id, media,
-                        file_path, file_purpose, store.current_id()});
+                        file_path, file_purpose, target_session_id});
                     if (!running.load()) {
                         // 队列非空但 running=false（放行处理窗口）：补投 wake 保证不会滞留无人启动。
                         std::lock_guard<std::mutex> wake_lock(hub->mutex);
@@ -1977,6 +2008,15 @@ int run_rpc_mode(jing::AgentSettings settings,
                         auto &w = hub->events.back();
                         w.wake = true;
                         hub->cv.notify_all();
+                    }
+                    if (cross_session_idle_target) {
+                        response(id, true,
+                                 nlohmann::json{{"accepted", true},
+                                                {"queued", true},
+                                                {"session_id", target_session_id},
+                                                {"position", queue_position}});
+                        broadcast_state();
+                        continue;
                     }
                     const std::string owner =
                         owner_now.empty() ? std::string("其他客户端")
@@ -2010,26 +2050,26 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             {
                 const std::uint64_t entry_id =
-                    store.append(jing::Entry::Channel::conversation,
-                                 jing::Entry::Kind::user, "你", text);
+                    exec_store.append_to_seq(target_session_id, jing::Entry::Channel::conversation,
+                                             jing::Entry::Kind::user, "你", text);
                 if (entry_id == 0) {
                     response(id, false, nlohmann::json::object(),
                              "无法写入用户消息");
                     continue;
                 }
                 if (!media.empty()) {
-                    (void)store.set_entry_artifact(
-                        store.current_id(), entry_id, media.front().artifact_id);
+                    (void)exec_store.set_entry_artifact(
+                        target_session_id, entry_id, media.front().artifact_id);
                 }
-                (void)store.save_user_checkpoint(entry_id,
-                                                 agent->history());
+                (void)exec_store.save_user_checkpoint_for(target_session_id, entry_id,
+                                                         agent->history());
             }
             if (account) {
                 agent->set_account_token(account->token());
             }
             set_owner(requester_generation, requester_label);
             running.store(true);
-            nlohmann::json accepted = {{"accepted", true}};
+            nlohmann::json accepted = {{"accepted", true}, {"session_id", target_session_id}};
             if (!media.empty()) {
                 accepted["image_artifact_id"] = media.front().artifact_id;
             }
@@ -2050,7 +2090,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             emit(announced);
             broadcast_state();
             broadcast_sessions();
-            spawn_turn_worker(text, std::move(media), file_path, file_purpose);
+            spawn_turn_worker(text, std::move(media), file_path, file_purpose, target_session_id);
             continue;
         }
         if (type == rpcmsg::kCmdAbort) {
@@ -2138,6 +2178,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             auto compact_client = current_client;
             const nlohmann::json compact_reply_id = id;
             const std::string compact_sid = store.current_id();
+            agent->set_session_id(compact_sid);
             static std::atomic<std::uint64_t> compact_log_seq{1};
             const std::string compact_turn_id =
                 "compact-" + std::to_string(compact_log_seq.fetch_add(1, std::memory_order_relaxed));
@@ -2155,7 +2196,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                     if (!compacted) {
                         err_text = "没有可压缩的历史（需要至少两条消息且能缩小体积）";
                     } else {
-                        persist_rpc_agent_history(store, agent.get());
+                        persist_rpc_agent_history(exec_store, agent.get(), compact_sid);
                     }
                 } catch (const std::exception &error) {
                     compacted = false;

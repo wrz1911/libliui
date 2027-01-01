@@ -390,6 +390,7 @@ public:
     [[nodiscard]] std::optional<std::string>
     app_setting(std::string_view key) const;
     bool set_app_setting(std::string_view key, std::string_view value);
+    // M1：台账强制显式非空 session_id；空 session_id 的记录拒绝写入并打 WARN（绝不回退 current_id_）。
     bool record_usage_ledger(const std::vector<UsageLedgerRecord> &records);
     // R12（R12-③）：usage_ledger 汇总查询与导出（导出内建 DB 总量对账 reconciled）。
     [[nodiscard]] nlohmann::json usage_ledger_summary(
@@ -399,6 +400,19 @@ public:
         const nlohmann::json &filter = nlohmann::json::object()) const;
     // R12（DB-10 对账）：在线主库/归档库完整性、schema 版本、孤儿消息与引用 blob 对账。
     [[nodiscard]] nlohmann::json reconcile_storage_integrity() const;
+    bool begin_operation_for(std::string_view session_id,
+                             std::string_view call_id,
+                             std::string_view tool,
+                             std::string_view command,
+                             std::string_view args,
+                             std::string_view workspace_root,
+                             std::string_view cwd,
+                             std::uint64_t event_seq,
+                             const ExecHostInfo &exec_host = ExecHostInfo{});
+    bool finish_operation_for(std::string_view session_id,
+                              std::string_view call_id,
+                              std::uint64_t result_seq,
+                              std::int32_t pid = 0);
     bool begin_operation(std::string_view call_id,
                          std::string_view tool,
                          std::string_view command,
@@ -513,6 +527,13 @@ public:
     bool append_to(std::string_view session_id, Entry::Channel channel,
                    Entry::Kind kind, std::string title, std::string text,
                    std::int64_t timestamp = 0);
+    // 显式 sid 追加并返回新事件 entry_seq（失败/空 sid 返回 0）；供执行路径取 entry_seq。
+    std::uint64_t append_to_seq(std::string_view session_id, Entry::Channel channel,
+                                Entry::Kind kind, std::string title, std::string text,
+                                std::int64_t timestamp = 0);
+    bool save_user_checkpoint_for(std::string_view session_id,
+                                  std::uint64_t entry_seq,
+                                  const nlohmann::json &history);
     bool set_agent_history(nlohmann::json history);
     // 带版本核对的单时间线历史持久化（R1 起废除跨时间线指纹拼接）：
     // 在同一 BEGIN IMMEDIATE 事务内只读核对 session_state.history_version，
@@ -594,10 +615,15 @@ public:
                               std::string reasoning_effort,
                               std::string permission_mode);
     bool set_prompt_tokens(std::uint64_t tokens);
+    // 显式 sid 版本：仅当 sid 等于当前视图会话时才更新内存 prompt_tokens_/cursor_ 缓存。
+    bool set_prompt_tokens_for(std::string_view session_id, std::uint64_t tokens);
     // 按会话持久化的裁剪窗口游标（context_prefix_start 为 history 下标，
     // context_bytes_per_token 为最近一次校准值，0 表示尚未校准）。
     bool set_context_window_cursor(std::uint64_t prefix_start,
                                    double bytes_per_token);
+    bool set_context_window_cursor_for(std::string_view session_id,
+                                       std::uint64_t prefix_start,
+                                       double bytes_per_token);
     [[nodiscard]] std::uint64_t context_prefix_start_setting() const {
         std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return context_prefix_start_;
@@ -721,7 +747,8 @@ private:
     bool reconcile_archive_state();
     bool insert_event_in_tx(std::string_view session_id, Entry::Channel channel,
                             Entry::Kind kind, std::string title, std::string text,
-                            std::int64_t timestamp, std::string *out_target_title);
+                            std::int64_t timestamp, std::string *out_target_title,
+                            std::uint64_t *out_seq = nullptr);
     bool append_or_barrier_tx(const std::string &session_id, const nlohmann::json &hist,
                               std::int64_t cur_version, std::int64_t &out_new_version,
                               bool &out_wrote, const char *explicit_barrier_kind = nullptr,

@@ -2461,6 +2461,20 @@ if(LIBLIUI_BUILD_JING)
     install(TARGETS libliui_jing_backup_helper
         RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 
+    add_executable(libliui_jing_execution_facade_test
+        tests/jing/session_execution_facade_test.cpp
+        examples/jing/session_recall.cpp
+        examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_execution_facade_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+    target_link_libraries(libliui_jing_execution_facade_test PRIVATE
+        nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
+        Threads::Threads libliui_log_internal)
+    libliui_add_test(NAME jing.execution_store_facade COMMAND libliui_jing_execution_facade_test)
+    set_tests_properties(jing.execution_store_facade PROPERTIES TIMEOUT 30 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     add_executable(libliui_jing_session_test
         tests/jing/session_store_test.cpp
         examples/jing/session_recall.cpp

@@ -1,4 +1,5 @@
 #include "session_store.hpp"
+#include "core/log.hpp"
 #include <unordered_map>
 #include <unordered_set>
 #include "message_invariants.hpp"
@@ -2299,8 +2300,14 @@ bool SessionStore::fork_current() {
 
 bool SessionStore::save_user_checkpoint(
     std::uint64_t entry_seq, const nlohmann::json &history) {
+    return save_user_checkpoint_for(current_id_, entry_seq, history);
+}
+
+bool SessionStore::save_user_checkpoint_for(
+    std::string_view session_id, std::uint64_t entry_seq,
+    const nlohmann::json &history) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr || current_id_.empty() || !history.is_array()) {
+    if (db_ == nullptr || session_id.empty() || !history.is_array()) {
         return false;
     }
     Statement kind_statement(
@@ -2308,7 +2315,7 @@ bool SessionStore::save_user_checkpoint(
     if (!kind_statement) {
         return false;
     }
-    kind_statement.bind_text(1, current_id_);
+    kind_statement.bind_text(1, session_id);
     kind_statement.bind_int64(2, static_cast<std::int64_t>(entry_seq));
     if (!kind_statement.step_row() ||
         parse_kind(column_text(kind_statement.get(), 0)) !=
@@ -2325,7 +2332,7 @@ bool SessionStore::save_user_checkpoint(
         if (!statement) {
             return false;
         }
-        statement.bind_text(1, current_id_);
+        statement.bind_text(1, session_id);
         statement.bind_int64(2, static_cast<std::int64_t>(entry_seq));
         const std::string json = history.dump();
         const std::string compressed = compress_history(json);
@@ -2343,8 +2350,8 @@ bool SessionStore::save_user_checkpoint(
             "entry_seq NOT IN (SELECT entry_seq FROM user_checkpoints "
             "WHERE session_id = ? ORDER BY entry_seq DESC LIMIT ?)");
         if (prune) {
-            prune.bind_text(1, current_id_);
-            prune.bind_text(2, current_id_);
+            prune.bind_text(1, session_id);
+            prune.bind_text(2, session_id);
             prune.bind_int64(
                 3, static_cast<std::int64_t>(max_user_checkpoints));
             (void)prune.step_done();
@@ -2359,7 +2366,7 @@ bool SessionStore::save_user_checkpoint(
                 "SELECT entry_seq, length(history) FROM user_checkpoints "
                 "WHERE session_id = ? ORDER BY entry_seq DESC");
             if (list_cp) {
-                list_cp.bind_text(1, current_id_);
+                list_cp.bind_text(1, session_id);
                 int kept = 0;
                 while (list_cp.step_row()) {
                     const std::int64_t seq =
@@ -2380,7 +2387,7 @@ bool SessionStore::save_user_checkpoint(
                 "DELETE FROM user_checkpoints WHERE session_id = ? AND "
                 "entry_seq = ?");
             if (del_cp) {
-                del_cp.bind_text(1, current_id_);
+                del_cp.bind_text(1, session_id);
                 del_cp.bind_int64(2, seq);
                 (void)del_cp.step_done();
             }
@@ -3093,7 +3100,7 @@ bool SessionStore::record_usage_ledger(
     }
     if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
         const auto &first = records.front();
-        libliui::log::ContextScope lctx(first.session_id.empty() ? current_id_ : first.session_id, "", first.request_id);
+        libliui::log::ContextScope lctx(first.session_id, "", first.request_id);
         libliui::log::warn_mod("storage", "usage_ledger BEGIN IMMEDIATE failed: {}", db_ ? sqlite3_errmsg(db_) : "null-db");
         return false;
     }
@@ -3110,8 +3117,28 @@ bool SessionStore::record_usage_ledger(
         return false;
     }
     bool ok = true;
+    std::vector<UsageLedgerRecord> valid_records;
+    valid_records.reserve(records.size());
+    std::size_t rejected_empty_sid = 0;
     for (const auto &r : records) {
-        const std::string sid = r.session_id.empty() ? current_id_ : r.session_id;
+        if (r.session_id.empty()) {
+            ++rejected_empty_sid;
+            continue;
+        }
+        valid_records.push_back(r);
+    }
+    if (rejected_empty_sid > 0) {
+        libliui::log::warn_mod(
+            "session_store",
+            "usage_ledger rejected {} rows with empty session_id (no current_id_ fallback)",
+            rejected_empty_sid);
+    }
+    if (valid_records.empty()) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    for (const auto &r : valid_records) {
+        const std::string &sid = r.session_id;
         sqlite3_bind_text(raw, 1, sid.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_int64(raw, 2, r.created_at_ms > 0 ? r.created_at_ms : now_ms());
         sqlite3_bind_text(raw, 3, r.kind.c_str(), -1, SQLITE_TRANSIENT);
@@ -3510,8 +3537,21 @@ bool SessionStore::begin_operation(std::string_view call_id,
                                    std::string_view cwd,
                                    std::uint64_t event_seq,
                                    const ExecHostInfo &exec_host) {
+    return begin_operation_for(current_id_, call_id, tool, command, args,
+                               workspace_root, cwd, event_seq, exec_host);
+}
+
+bool SessionStore::begin_operation_for(std::string_view session_id,
+                                       std::string_view call_id,
+                                   std::string_view tool,
+                                   std::string_view command,
+                                   std::string_view args,
+                                   std::string_view workspace_root,
+                                   std::string_view cwd,
+                                   std::uint64_t event_seq,
+                                   const ExecHostInfo &exec_host) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
+    if (db_ == nullptr || session_id.empty() || call_id.empty()) {
         return false;
     }
     const std::string kind =
@@ -3551,7 +3591,7 @@ bool SessionStore::begin_operation(std::string_view call_id,
     if (!statement) {
         return false;
     }
-    statement.bind_text(1, current_id_);
+    statement.bind_text(1, session_id);
     statement.bind_text(2, call_id);
     statement.bind_text(3, tool);
     statement.bind_text(4, redact_sensitive(command));
@@ -3571,8 +3611,15 @@ bool SessionStore::begin_operation(std::string_view call_id,
 bool SessionStore::finish_operation(std::string_view call_id,
                                     std::uint64_t result_seq,
                                     std::int32_t pid) {
+    return finish_operation_for(current_id_, call_id, result_seq, pid);
+}
+
+bool SessionStore::finish_operation_for(std::string_view session_id,
+                                        std::string_view call_id,
+                                    std::uint64_t result_seq,
+                                    std::int32_t pid) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
+    if (db_ == nullptr || session_id.empty() || call_id.empty()) {
         return false;
     }
     Statement statement(
@@ -3587,7 +3634,7 @@ bool SessionStore::finish_operation(std::string_view call_id,
     statement.bind_int64(2, static_cast<std::int64_t>(result_seq));
     statement.bind_int64(3, pid);
     statement.bind_int64(4, pid);
-    statement.bind_text(5, current_id_);
+    statement.bind_text(5, session_id);
     statement.bind_text(6, call_id);
     return statement.step_done();
 }
@@ -5662,8 +5709,13 @@ bool SessionStore::set_session_settings(std::string model,
 }
 
 bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
+    return set_prompt_tokens_for(current_id_, tokens);
+}
+
+bool SessionStore::set_prompt_tokens_for(std::string_view session_id,
+                                         std::uint64_t tokens) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr || current_id_.empty()) {
+    if (db_ == nullptr || session_id.empty()) {
         return false;
     }
     const std::string model =
@@ -5684,7 +5736,7 @@ bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
         if (!statement) {
             return false;
         }
-        statement.bind_text(1, current_id_);
+        statement.bind_text(1, session_id);
         statement.bind_text(2, model);
         statement.bind_text(3, effort);
         statement.bind_text(4, permission);
@@ -5696,14 +5748,23 @@ bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
     } catch (...) {
         return false;
     }
-    prompt_tokens_ = tokens;
+    if (session_id == current_id_) {
+        prompt_tokens_ = tokens;
+    }
     return true;
 }
 
 bool SessionStore::set_context_window_cursor(std::uint64_t prefix_start,
                                              double bytes_per_token) {
+    return set_context_window_cursor_for(current_id_, prefix_start,
+                                         bytes_per_token);
+}
+
+bool SessionStore::set_context_window_cursor_for(
+    std::string_view session_id, std::uint64_t prefix_start,
+    double bytes_per_token) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr || current_id_.empty()) {
+    if (db_ == nullptr || session_id.empty()) {
         return false;
     }
     if (!(bytes_per_token >= 1.5 && bytes_per_token <= 12.0)) {
@@ -5729,7 +5790,7 @@ bool SessionStore::set_context_window_cursor(std::uint64_t prefix_start,
         if (!statement) {
             return false;
         }
-        statement.bind_text(1, current_id_);
+        statement.bind_text(1, session_id);
         statement.bind_text(2, model);
         statement.bind_text(3, effort);
         statement.bind_text(4, permission);
@@ -5745,8 +5806,10 @@ bool SessionStore::set_context_window_cursor(std::uint64_t prefix_start,
     } catch (...) {
         return false;
     }
-    context_prefix_start_ = prefix_start;
-    context_bytes_per_token_ = bytes_per_token;
+    if (session_id == current_id_) {
+        context_prefix_start_ = prefix_start;
+        context_bytes_per_token_ = bytes_per_token;
+    }
     return true;
 }
 
@@ -6851,7 +6914,7 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
 bool SessionStore::insert_event_in_tx(
     std::string_view session_id, Entry::Channel channel, Entry::Kind kind,
     std::string title, std::string text, std::int64_t timestamp,
-    std::string *out_target_title) {
+    std::string *out_target_title, std::uint64_t *out_seq) {
     if (session_id.empty()) {
         return false;
     }
@@ -6943,6 +7006,9 @@ bool SessionStore::insert_event_in_tx(
     if (out_target_title != nullptr) {
         *out_target_title = std::move(target_title);
     }
+    if (out_seq != nullptr) {
+        *out_seq = static_cast<std::uint64_t>(next_seq);
+    }
     if (!artifact_id_text.empty()) {
         Statement ar(db_, "INSERT OR IGNORE INTO artifact_refs(artifact_id, ref_kind, session_id, item_key, created_at) VALUES(?,'event',?,?,?)");
         if (ar) {
@@ -6956,31 +7022,40 @@ bool SessionStore::insert_event_in_tx(
 }
 
 bool SessionStore::append_to(std::string_view session_id,
+                             Entry::Channel channel, Entry::Kind kind,
+                             std::string title, std::string text,
+                             std::int64_t timestamp) {
+    return append_to_seq(session_id, channel, kind, std::move(title),
+                         std::move(text), timestamp) != 0;
+}
+
+std::uint64_t SessionStore::append_to_seq(std::string_view session_id,
                               Entry::Channel channel, Entry::Kind kind,
                               std::string title, std::string text,
                               std::int64_t timestamp) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (session_id.empty()) {
-        return false;
+        return 0;
     }
+    std::uint64_t entry_seq = 0;
     if (session_id == current_id_) {
         return append(channel, kind, std::move(title), std::move(text),
-                      timestamp) != 0;
+                      timestamp);
     }
     const std::int64_t ts = timestamp > 0 ? timestamp : now_ms();
     const bool own_tx = (write_batch_depth_ == 0);
     if (own_tx && !exec_sql(db_, "BEGIN IMMEDIATE;")) {
-        return false;
+        return 0;
     }
     std::string target_title;
     if (!insert_event_in_tx(session_id, channel, kind, std::move(title),
-                            std::move(text), ts, &target_title)) {
+                            std::move(text), ts, &target_title, &entry_seq)) {
         if (own_tx) exec_sql(db_, "ROLLBACK;");
-        return false;
+        return 0;
     }
     if (own_tx && !exec_sql(db_, "COMMIT;")) {
         exec_sql(db_, "ROLLBACK;");
-        return false;
+        return 0;
     }
     // Patch the cached summary in place: a background turn appends one
     // event per tool call/result and a full reload_sessions() query per
@@ -7004,9 +7079,8 @@ bool SessionStore::append_to(std::string_view session_id,
                   return left.id > right.id;
               });
     summaries_snapshot_.reset();
-    return true;
+    return entry_seq;
 }
-
 bool SessionStore::merge_events_atomic(
     std::string_view target_id, const std::vector<Entry> &entries,
     std::string_view source_id, std::size_t *merged_out) {

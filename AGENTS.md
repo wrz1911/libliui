@@ -33,7 +33,7 @@
     与「切 UI 视图绝不搬迁后台执行体」；统一单一会话收件箱（合并 RPC `queued_prompts` 与 Agent 内部 `queued_messages_`）；审批/提问全面按 `approval_id`
     分槽。当前 GUI 切会话靠 detach/reattach 迁徙 `Agent`；RPC 则是单一主 `worker` 线程 + 全局 `running`/`owner_generation` 锁（并发排队/拒绝、无 detach），
     RPC 审批仍有进程级单槽状态（`approval_pending`/`approval_command` 等），`SessionStore` 仍保留 `current_id_` 视图缓存
-    （但执行写路径应使用 `append_to(sid, ...)` 等显式 sid 接口，台账 `session_id` 必须显式非空）。
+    （M1 起执行写路径已收敛到 `SessionExecutionStore` 纯显式 sid 门面与回合 `active_turn_sid_`，台账强制非空 `session_id`，空拒写+WARN）。
 - **Grant 是「礼」，框架自带三层审核原语（已读码核实 `src/agency/agency.cpp`）**：
   ① 连接准入（socket `0600` + `SO_PEERCRED` 同 UID + `max_clients` + 宿主 `authorize` 回调，拒绝不建 Session）；
   ② `AUTHORIZE_AT_HELLO` 握手挂起人工审批（`handle_pending_hello` → `next_authorization` → `decide_authorization`，
@@ -56,6 +56,7 @@
     均 `SOVERSION ${PROJECT_VERSION_MAJOR}`（即 0）。生成 `.so` 文件名形如 `liblibliui_<name>.so.<N>`（双 `lib` 前缀）。
 - **协议版本**：Agency / LAP = **`libliui-agency/0.3`**（`hello` 强校验 protocol 与 `push/lease/diff/blob_chunk` features，0.2/0.1 回 `-32602`）；
   `libliui-unixd` = **`libliui-unix/0.2`**（32 字节小端 `JUN2` 帧头 + JSON 控制 + 裸 payload，能力位 `mux/raw_payload/resume`，拒绝 0.1 NDJSON）。
+- **景 RPC 协议版本**：**`libliui-jing-rpc/1`**（M1 起；显式携带 `protocol` 即强校验拒绝错版本，`hello` 强校验 `protocol` 必填匹配；`prompt` 支持显式 `session_id` 目标投递）。
 - **景存储 schema**：`examples/jing/session_store.cpp` 中 `session_schema_version = 5`（主库 `PRAGMA user_version`）、
   `archive_schema_version = 4`（归档库独立校验）；版本不符直接删旧库重建。
 - **模块拓扑**：`libliui_core`（Wayland/Vulkan/Canvas/文本/输入）与 `libliui_ui`（即时模式 UI/公共行为/TextEdit/主题）为公共层；
@@ -199,7 +200,7 @@
 - **重活放锁外**：JSON `dump`、配对检查、ZSTD 压缩（level 1）与内容 hash 都在 `store_lock` 外完成，锁内只写已压缩 blob；
   指纹缓存必须核对 `persisted_hash_version_ == cur_version`（防跨实例写入后拿旧指纹 diff 分叉）；冲突保留 disk 用 `force_version_bump` 只升版本不插行。
 - **先落库成功再改内存状态**：`SessionStore::create_new` 等必须先等 SQL `INSERT` 成功再更新 `current_id_`/`entries_`（ENOSPC 失败时保留原会话可继续写）。
-- **台账不丢不重**：`usage_ledger` 记录显式 `sid`（含 web_search/web_fetch/摘要）；每次尝试入 `pending_ledger_`，`flush_usage_ledger` 写失败放回队首重试（上限 8192 防 OOM）并打 warn；
+- **台账不丢不重**：`usage_ledger` 记录显式非空 `sid`（空 sid **拒写+WARN**，绝不 fallback 到 `current_id_`）；每次尝试入 `pending_ledger_`，`flush_usage_ledger` 写失败放回队首重试（上限 8192 防 OOM）并打 warn；
   `compact_now` 用 RAII ScopeGuard 全出口 flush（压缩失败但摘要 token 已消耗，漏 flush 会造成对账 missing）；`usage_ledger` INSERT 19 列占位符精确 19 个；
   摘要 token 以 `summary_prompt_tokens` 等增量字段传给 UI 统计，**绝不并入 `last_prompt_tokens_`/`prompt_tokens` 污染上下文占用条**。
 - **FTS5 external-content 规则**：4 张 FTS 表由触发器自动同步，**严禁手工 INSERT/普通 DELETE `*_fts` 行**（维护用 `'rebuild'`/`'optimize'`/`'integrity-check'` 命令）；

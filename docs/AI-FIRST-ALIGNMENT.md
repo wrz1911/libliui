@@ -326,13 +326,23 @@
 ### 批次 M1（P2 · 多会话第 1 步）：剥离执行路径 `current_id_` 侧门（不改表结构）
 
 - **对应差距**：DT-01、ST-01（错账）。对应开放笔记 §3.3 第 1 步。
-- **状态**：⬜ 待实施。
+- **状态**：✅ 已完成。
 - **施工图**：
   1. **台账强制显式 sid**：删 `record_usage_ledger` 的 `current_id_` fallback（`session_store.cpp:3112`）——空 `session_id` 拒绝写入并打 WARN，绝不写入当前查看会话。
   2. **事件与历史落盘全按显式 sid 定向写**：`Agent` 在回合入口捕获不可变 `origin_session_id` 存进本轮上下文，所有 `AgentEvent` 显式带 `session_id`；`main.cpp` `event` lambda（`:973` 起）所有 `store.append` 改 `append_to(sid, ...)`，`begin_operation`/`finish_operation`/`set_prompt_tokens` 等改用显式 sid 接口；`job_finished` 的 `tsid` 空则告警不写；`persist_rpc_agent_history`（`main.cpp:311`）改 `save_agent_history_for(sid, ...)`；GUI `persist_agent_history` fallback（`app_window_core.cpp:9433`）与 `launch_compaction_worker`（`:2644`）同样改显式 sid。
   3. **RPC `prompt` 等支持显式 `session_id`**（`rpc_messages.hpp`）：显式传 sid 时按该 sid 归属路由（当前仍是单 worker 则记入该 sid 的待执行项并显式返回目标 sid，不再偷用 `store.current_id()`）。
   4. **编译期接口门面隔离（已定决策，见 §4.5）**：拆出窄接口 `SessionExecutionStore`（供 RPC 执行、后台事件回调、`StorageActor` 使用——**只有显式 sid 必传的读写方法，没有 `current_id()` 也没有无 sid 写重载**）与 `SessionViewStore`（UI 视图层专用）；底层仍共用同一个 `SessionStore` 实例与 `store_lock`，但执行代码在编译期就调不到隐式 `current_id_` 接口。
 - **验收判据**：`SessionExecutionStore` 头文件无隐式接口；测试中把 `store` 视图切到 B 后注入 A 的事件/历史/台账，SQL 断言全部落 A（误差 0，`usage_ledger` 空 sid 行数为 0）；schema 仍为 5。
+
+#### M1 实测记录（2027-01-02 已实测通过）
+
+- **门面隔离（`examples/jing/session_store_facades.hpp`）**：`SessionExecutionStore` 只暴露显式 sid 必传的读写与事务/只读查询接口（编译期 SFINAE traits 测试断言其无 `current_id`/`switch_to`/无 sid `append`/无 sid `save_agent_history`/`set_prompt_tokens`，且头文本类块内无 `current_id` 字样）；`SessionViewStore` 供 UI 视图使用；两者共享同一 `SessionStore` 与内部 `store_lock`（`mutex_`）。RPC `main.cpp` 的事件回调、回合历史保存与后台维护任务全部改持 `exec_store` 门面编译通过。
+- **台账与事件显式 sid**：`record_usage_ledger` 删除 `current_id_` fallback（过滤空 sid 记录并打 WARN，剩余空集 ROLLBACK 后返回 false）；`SessionStore` 新增 `append_to_seq` 与 `begin_operation_for`/`finish_operation_for`/`set_prompt_tokens_for`/`set_context_window_cursor_for`/`save_user_checkpoint_for`（仅 `sid == current_id_` 时更新内存缓存，不改其它视图内存）；`Agent` 新增 `active_turn_sid_`（`run_turn_with_media` 与 `compact_now` 入口 RAII 绑定），`emit` 与全部台账记录统一走 `effective_session_id()`；RPC `spawn_turn_worker` 起跑前同步 `set_session_id(turn_sid)`；`job_finished`/`tool_output` 空 sid 只告警不写；GUI `persist_agent_history`/`launch_compaction_worker`/`record_operation_*` 全部改显式 sid 落盘。
+- **景 RPC 显式 sid 与版本强校验**：新增协议常量 `kRpcProtocol = "libliui-jing-rpc/1"` 与 `hello` 命令；`make_command`/`encode_prompt` 自动带 `protocol`；显式携带错版本 `protocol` 的任意命令在执行前拒绝（`code:"protocol_mismatch"`、顶层 `expected_protocol`）；`prompt` 新增可选 `session_id`（目标不存在拒绝；显式指定非当前视图 sid 且服务端空闲时记入该 sid 待执行队列并回 `{accepted:true, queued:true, session_id, position}`；直接执行回执带 `session_id`）。
+- **测试结果（schema 全程保持 5）**：
+  - 新增 C++ 测试 `tests/jing/session_execution_facade_test.cpp`（CTest `jing.execution_store_facade`）：视图停在 B 时用 `exec_store` 向 A 注入事件、operation（含 pid）、checkpoint、history、prompt_tokens、cursor 与 3 条有效台账 + 2 条空 sid 台账，直连 SQLite 断言 A 全中、B 全部 0 泄漏、`usage_ledger` 空 sid 行数为 0、被拒的 `req-empty-*` 为 0 行、schema `user_version=5`——Passed（0.03s）。
+  - 新增端到端 RPC 测试 `tests/jing/test_jing_m1_explicit_sid.py`（CTest `jing.m1_explicit_sid`，假模型 + 临时 state）：错版本/缺版本 `hello` 拒绝、错版本命令拒绝执行、视图在 B 时给 A 显式 `prompt` 后 A 的 events/history/usage_ledger 全落 A，B 的 events/history/台账 0 串账，不存在 sid 拒绝执行——Passed（0.85s）。
+  - 回归：`jing.sessions`、`jing.agent`（其中 R10 两处裸 Agent 台账单测显式补绑 `set_session_id` 以符合非空 sid 新契约）以及 23 项 RPC/多客户端/远端会话/并行/定时器/恢复/备份定点测试 **全部 Passed（23/23）**。
 
 ### 批次 M2（P2 · 多会话第 2 步）：审批/提问按 `request_id` 分槽 + 超时泄压 + 审批者留痕
 
@@ -409,7 +419,7 @@
 | **F2** | `scripts/lap` Agent First 重构（P0，第 2 批） | 工具顺手、实往上达；AF-01 | 零协议变更（客户端按 LAP 0.2，L 批同步升 0.3）/ 零 ABI / 零 schema | M | ✅ 已完成 | `9fdeb4d` |
 | **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ✅ 已完成 | `6feb1e7` |
 | **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 保持 1）；schema 保持 5 | L | ✅ 已完成 | `176d759`（Fresh-Agent 盲测错误 RPC 5.5→0.0，总 RPC 10.5→6.0） |
-| **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ⬜ 待实施 | — |
+| **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ✅ 已完成 | __M1_COMMIT__（门面无隐式接口、视图在 B 注 A 零串账、台账空 sid=0、schema=5） |
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ⬜ 待实施 | — |
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ⬜ 待实施 | — |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 路由 | L | ⬜ 待实施 | — |

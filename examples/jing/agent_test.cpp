@@ -10132,6 +10132,7 @@ int main() {
                 return st->record_usage_ledger(r);
             };
             std::atomic<int> step{0};
+            const std::string r10_ws_sid = st->current_id().empty() ? std::string("r10-ws-ledger-sid") : st->current_id();
             std::string tool_text_captured;
             jing::Agent ag(
                 s,
@@ -10147,7 +10148,7 @@ int main() {
                 [&](const jing::AgentEvent &e) {
                     if (e.kind == jing::AgentEventKind::tool_result) tool_text_captured += e.text;
                 });
-            ag.set_session_id(st->current_id());
+            ag.set_session_id(r10_ws_sid);
             const auto t0 = std::chrono::steady_clock::now();
             const bool ok_turn = ag.run_turn("请并行搜索四个关键词");
             const double elapsed_ms = std::chrono::duration<double, std::milli>(
@@ -10199,6 +10200,7 @@ int main() {
             s.record_usage = [&](const std::vector<jing::UsageLedgerRecord> &r) {
                 return st->record_usage_ledger(r);
             };
+            const std::string r10_main_sid = st->current_id().empty() ? std::string("r10-main-ledger-sid") : st->current_id();
             jing::Agent *ag_ptr = nullptr;
             jing::Agent ag(
                 s,
@@ -10214,6 +10216,7 @@ int main() {
                 [](const jing::AgentEvent &) {});
             ag_ptr = &ag;
             ag.set_session_id(st->current_id());
+            ag.set_session_id(r10_main_sid);
             check(ag.run_turn("测计时"), "R10 real HTTP main turn for usage_ledger timing succeeds");
             sqlite3 *db = nullptr;
             ::sqlite3_open_v2((ml_root / "jing.sqlite3").c_str(), &db, SQLITE_OPEN_READONLY, nullptr);

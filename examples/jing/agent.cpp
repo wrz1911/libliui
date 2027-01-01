@@ -4721,7 +4721,7 @@ void Agent::emit(AgentEventKind kind, std::string title,
         return;
     }
     if (session_id.empty()) {
-        session_id = current_session_id();
+        session_id = effective_session_id();
     }
     std::lock_guard lock(event_mutex_);
     event_(AgentEvent{kind, ensure_utf8(title),
@@ -4738,6 +4738,11 @@ void Agent::set_session_id(std::string_view session_id) {
 std::string Agent::current_session_id() const {
     std::lock_guard<std::mutex> lock(session_id_mutex_);
     return session_id_;
+}
+
+std::string Agent::effective_session_id() const {
+    std::lock_guard<std::mutex> lock(session_id_mutex_);
+    return active_turn_sid_.empty() ? session_id_ : active_turn_sid_;
 }
 
 namespace {
@@ -7499,7 +7504,7 @@ void Agent::record_usage_attempt(const ModelTurnResult &res,
                                  const std::string &model,
                                  const std::string &kind) {
     UsageLedgerRecord rec;
-    rec.session_id = current_session_id();
+    rec.session_id = effective_session_id();
     rec.created_at_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     rec.kind = kind;
@@ -8323,6 +8328,16 @@ bool Agent::compact_context(std::size_t budget,
 }
 
 bool Agent::compact_now() {
+    // M1: bind compact sid for duration of manual compaction.
+    const ScopeGuard compact_sid_scope_guard([this]() {
+        std::lock_guard<std::mutex> lock(session_id_mutex_);
+        active_turn_sid_.clear();
+    });
+    {
+        std::lock_guard<std::mutex> lock(session_id_mutex_);
+        active_turn_sid_ = session_id_;
+    }
+
     // R12 台账对账修复（压测 missing=1 根因）：摘要 API 一旦发出即真实消耗 token 并入 pending_ledger_，
     // 即使 compact_context 因压缩后体积未缩小等条件返回 false，已消耗的摘要台账也必须落库；
     // 旧实现只在 return true 分支调 flush_usage_ledger，compact 失败后直接空闲/退出会永久丢失摘要台账。
@@ -9086,7 +9101,7 @@ std::string Agent::web_search(std::string_view arguments) {
         auto &q_results = outcomes[qi].results;
         {
             UsageLedgerRecord net_rec;
-            net_rec.session_id = current_session_id();
+            net_rec.session_id = effective_session_id();
             net_rec.kind = "web_search";
             net_rec.provider = settings_.provider;
             net_rec.model = settings_.model;
@@ -9179,7 +9194,7 @@ std::string Agent::web_fetch(std::string_view arguments) {
                                         &fetch_net);
     {
         UsageLedgerRecord net_rec;
-        net_rec.session_id = current_session_id();
+        net_rec.session_id = effective_session_id();
         net_rec.kind = "web_fetch";
         net_rec.provider = settings_.provider;
         net_rec.model = settings_.model;
@@ -10438,6 +10453,16 @@ bool Agent::run_turn(std::string_view wish) {
 
 bool Agent::run_turn_with_media(std::string_view wish,
                                 std::vector<AgentMediaDescriptor> media) {
+    // M1：先声明回合 sid 绑定 guard（后声明的 usage_ledger_flush_guard 析构更早执行，
+    // 保证台账 flush 仍在 active_turn_sid_ 有效期间完成）。
+    const ScopeGuard turn_sid_scope_guard([this]() {
+        std::lock_guard<std::mutex> lock(session_id_mutex_);
+        active_turn_sid_.clear();
+    });
+    {
+        std::lock_guard<std::mutex> lock(session_id_mutex_);
+        active_turn_sid_ = session_id_;
+    }
     const ScopeGuard usage_ledger_flush_guard(
         [this]() { flush_usage_ledger(); });
     current_turn_.fetch_add(1);

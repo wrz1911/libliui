@@ -2529,6 +2529,12 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 **修改协议命令、事件名或载荷字段时必须同步修改 `rpc_messages.hpp` 与本表。**
 常量集中在 `jing::rpcmsg` 命名空间，值与下表线上字符串逐字节一致。
 
+**RPC 线协议版本与强校验（M1 起）**：景 RPC 协议版本串为 `libliui-jing-rpc/1`（常量 `kRpcProtocol`）。
+`make_command` 与 `encode_prompt` 自动在请求帧携带 `"protocol": "libliui-jing-rpc/1"`。
+服务端对**显式携带** `protocol` 字段的命令一律强校验：不是字符串或不等于 `libliui-jing-rpc/1` 时，
+**在执行任何命令前拒绝**，返回 `{"type":"response","id":...,"ok":false,"code":"protocol_mismatch","error":...,"expected_protocol":"libliui-jing-rpc/1"}`。
+`hello` 命令额外强制要求必须携带 `protocol` 且匹配。未显式携带 `protocol` 的其它旧式命令帧按当前唯一协议处理。
+
 信封帧类型（`type` 字段，`kType*` 常量）：
 
 | `type` 值 | 常量 | 方向 | 说明与载荷 |
@@ -2545,7 +2551,8 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 
 | 命令 `type` | `rpc_messages.hpp` 常量 | 关键字段（必填 / 可选与默认） | 编码 / 解码辅助 |
 |---|---|---|---|
-| `prompt` | `kCmdPrompt` | `text`（必填 string）；`client_msg_id`（可选 string）；图片附件 `images`/`file_path` 等由宿主处理。成功立即回 `{accepted:true}` 并发事件流，参数错回 `ok:false` | `encode_prompt` / `decode_prompt` |
+| `hello` | `kCmdHello` | `protocol`（**必填** string，必须等于 `libliui-jing-rpc/1`）。成功回 `{protocol, session_id, name}`；缺失或版本不符回 `ok:false`（`code:"protocol_mismatch"`、顶层 `expected_protocol`） | `make_command(kCmdHello)` |
+| `prompt` | `kCmdPrompt` | `text`（必填 string）；`client_msg_id`（可选 string）；`session_id`（M1 起可选 string：显式指定目标归属会话，必须已存在，否则 `ok:false` 不执行）；`protocol`（可选，携带即强校验）；图片附件 `images`/`file_path` 等由宿主处理。直接执行成功回 `{accepted:true, session_id}`；显式指定非当前视图 sid 且服务端空闲时**记入该 sid 的待执行队列**回 `{accepted:true, queued:true, session_id, position}`（不偷用视图 `current_id()`）；并发锁定排队保持原有回执 | `encode_prompt` / `decode_prompt`（后两者均支持可选 `session_id` 参数） |
 | `abort` | `kCmdAbort` | 无必填字段 | `make_command` |
 | `approval` | `kCmdApproval` | `allow`（可选 bool，默认 `false`） | `encode_approval` / `decode_approval_allow` |
 | `question` | `kCmdQuestion` | `skipped`（默认 `false`）、`selected`、`text`（可选 string） | `encode_question` / `decode_question` |
@@ -2566,3 +2573,8 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 `kEventQueuedMessage`（`"queued_message"`）；其它模型/工具/压缩事件名由 `rpc_event_name` 映射。
 字段读取辅助 `read_string`/`read_bool`/`read_u64` 在字段类型不符时回退默认值而不抛 `type_error`
 （例如 `prompt.text` 传非字符串时走 `decode_prompt` 校验返回干净的“prompt 需要字符串 text”错误信封）。
+
+**执行路径显式 sid 与编译期门面（M1 已落地）**：
+- RPC 事件回调、回合启动（`spawn_turn_worker` 起跑前固定 `agent->set_session_id(turn_sid)`）、历史落盘、`job_finished`/`tool_output`/`usage`/`compaction` 与维护任务统一通过 `SessionExecutionStore` 窄接口门面（`examples/jing/session_store_facades.hpp`）调用**显式 sid** 接口；`job_finished`/`tool_output` 事件 `session_id` 为空时只广播并打 WARN，**绝不回退 `store.current_id()`** 写入当前查看会话。
+- `Agent` 在 `run_turn_with_media` 与 `compact_now` 入口捕获并 RAII 绑定不可变 `active_turn_sid_`，期间所有 `AgentEvent.session_id` 与 `usage_ledger` 记录均优先取它，回合中途视图切换不会串账。
+- `SessionStore::record_usage_ledger` 对空 `session_id` 的记录一律**拒写并打 WARN**（绝不 fallback 到 `current_id_`）；GUI `persist_agent_history` 与压缩 worker 事件同样改显式 sid 落盘。表结构不变，`session_schema_version` 仍为 5。
