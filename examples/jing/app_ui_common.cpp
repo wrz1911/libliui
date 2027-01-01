@@ -1228,6 +1228,16 @@ namespace {
 bool g_approval_expanded = false;
 }
 
+namespace {
+float g_approval_expand_pref_h = 476.0f;
+} // namespace
+
+void set_approval_expand_pref_height(float h) {
+    if (h > 0.0f && h == h) {
+        g_approval_expand_pref_h = h;
+    }
+}
+
 void set_approval_expanded(bool expanded) {
     g_approval_expanded = expanded;
 }
@@ -1245,8 +1255,9 @@ Rect approval_panel_rect() {
         680.0f, std::min(std::max(360.0f, panel.width - 8.0f),
                          std::max(320.0f, c.width - 24.0f)));
     const float avail_h = std::max(232.0f, (panel.y - 10.0f) - (c.y + 78.0f));
+    const float cap_h = std::min(476.0f, avail_h);
     const float height = g_approval_expanded
-        ? std::min(476.0f, avail_h)
+        ? std::min(cap_h, std::max(232.0f, g_approval_expand_pref_h))
         : std::min(232.0f, avail_h);
     const float x = c.x + (c.width - width) * 0.5f;
     const float y = std::max(c.y + 78.0f, panel.y - height - 10.0f);
@@ -3677,6 +3688,9 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         std::string cleaned = display_clean_text(text);
         std::size_t start = 0;
         bool first_block = true;
+        // 标签字节长度用 string_view.size() 精确计算（"[工具]" 8 字节），绝不手数 UTF-8 偏移。
+        const std::string_view tool_tag = "[工具]";
+        const std::string_view result_tag = "[结果]";
         while (start <= cleaned.size()) {
             const std::size_t end = cleaned.find('\n', start);
             const std::string_view line =
@@ -3684,21 +3698,35 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
                     ? std::string_view(cleaned).substr(start)
                     : std::string_view(cleaned).substr(start, end - start);
             const bool last = end == std::string_view::npos;
-            TextRole role = TextRole::body;
-            ThemeColor color = ThemeColor::text_dim;
-            float before = first_block ? 0.0f : 1.0f;
-            float indent = indent_base;
-            if (line.starts_with("[工具] ")) {
-                role = TextRole::label;
-                color = ThemeColor::text;
-                before = first_block ? 0.0f : 6.0f;
-            } else if (line.starts_with("[结果] ")) {
-                role = TextRole::caption;
-                color = ThemeColor::text_dim;
-                indent = indent_base + 14.0f;
+            const float after_y = last ? after : 0.0f;
+            if (line.starts_with("[工具] ") ||
+                line.starts_with("[结果] ")) {
+                const bool is_tool = line.starts_with("[工具] ");
+                const std::string_view tag =
+                    is_tool ? tool_tag : result_tag;
+                // 标签与正文拆成两个 run 同段绘制：正文 substr(tag.size()) 自带前导空格，
+                // 两个 run 文本直接拼接后与原始 line 字节完全一致（测试文本断言不受影响）。
+                std::vector<DocumentRun> lruns;
+                DocumentRun trun;
+                trun.text = tag;
+                trun.role = TextRole::caption;
+                trun.color = is_tool ? ThemeColor::accent : ThemeColor::faint;
+                lruns.push_back(std::move(trun));
+                DocumentRun brun;
+                brun.text = line.substr(tag.size());
+                brun.role = is_tool ? TextRole::label : TextRole::caption;
+                brun.color = is_tool ? ThemeColor::text : ThemeColor::text_dim;
+                lruns.push_back(std::move(brun));
+                const float before = is_tool
+                    ? (first_block ? 0.0f : 9.0f)
+                    : 2.0f;
+                const float indent = is_tool ? indent_base : (indent_base + 14.0f);
+                builder.add_owned_runs(std::move(lruns), before, after_y, indent);
+            } else {
+                builder.add_owned(std::string(line), TextRole::body,
+                                  ThemeColor::text_dim,
+                                  first_block ? 0.0f : 2.0f, after_y, indent_base);
             }
-            builder.add_owned(std::string(line), role, color, before,
-                              last ? after : 0.0f, indent);
             first_block = false;
             if (last) {
                 break;

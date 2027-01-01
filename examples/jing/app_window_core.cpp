@@ -7741,6 +7741,28 @@ void App::draw(Canvas &base, const Theme &theme) {
         }
         if (approval_command_) {
             // 吸底审批卡：白卡细边 + 左侧主题色状态竖条 + 等宽命令主体 + 底部按钮栏分隔线。
+            if (approval_expanded_state()) {
+                // 展开高度按命令实测折行高度计算（封顶 476），避免短命令展开后撑出大片空白灰底。
+                const Rect panel_r = input_panel_rect();
+                const Rect c_r = center_rect();
+                const float w_est = std::min(
+                    680.0f, std::min(std::max(360.0f, panel_r.width - 8.0f),
+                                     std::max(320.0f, c_r.width - 24.0f)));
+                const float text_w = std::max(80.0f, w_est - 40.0f - 24.0f);
+                DocumentBuilder tmp_b;
+                DocumentRun cr;
+                cr.text = *approval_command_;
+                cr.role = TextRole::caption;
+                cr.color = ThemeColor::text;
+                cr.mono = true;
+                tmp_b.add_owned_runs(std::vector<DocumentRun>{std::move(cr)}, 0.0f, 0.0f);
+                std::vector<libliui::ui::DocumentBlock> tmp_blocks;
+                const auto doc_d = tmp_b.make(tmp_blocks);
+                if (const auto m = libliui::ui::measure_document(canvas, doc_d, text_w)) {
+                    const float need_h = static_cast<float>(m->height) + 24.0f + 24.0f + 140.0f;
+                    set_approval_expand_pref_height(need_h);
+                }
+            }
             const Rect dialog = approval_panel_rect();
             (void)canvas.fill(dialog, 14.0f, ThemeColor::elevated);
             (void)canvas.stroke(dialog, 14.0f, 1.0f, ThemeColor::border);
@@ -7764,10 +7786,26 @@ void App::draw(Canvas &base, const Theme &theme) {
                      dialog.y + 20.0f, bs->width, bs->height},
                     ab);
             }
-            (void)canvas.draw_text(
-                dialog.x + 20.0f, dialog.y + 57.0f,
-                "景请求执行以下系统操作 · Enter 允许 · A 本回合允许 · Esc 拒绝",
-                TextRole::caption, ThemeColor::text_dim);
+            // 副标题与标题文字列左对齐（x+44），快捷键用正文深色突出以便扫读（文案内容保持原句）。
+            {
+                float sub_x = dialog.x + 44.0f;
+                const float sub_baseline = dialog.y + 57.0f;
+                const auto draw_seg = [&](std::string_view s, ThemeColor col) {
+                    if (s.empty()) return;
+                    (void)canvas.draw_text(sub_x, sub_baseline, s, TextRole::caption, col);
+                    const auto w = canvas.measure_text(s, TextRole::caption, col);
+                    sub_x += w ? *w : static_cast<float>(s.size()) * 6.0f;
+                };
+                draw_seg("景请求执行以下系统操作   ", ThemeColor::text_dim);
+                draw_seg("Enter", ThemeColor::text);
+                draw_seg(" 允许", ThemeColor::text_dim);
+                draw_seg("  ·  ", ThemeColor::faint);
+                draw_seg("A", ThemeColor::text);
+                draw_seg(" 本回合允许", ThemeColor::text_dim);
+                draw_seg("  ·  ", ThemeColor::faint);
+                draw_seg("Esc", ThemeColor::text);
+                draw_seg(" 拒绝", ThemeColor::text_dim);
+            }
             // 标题行右侧「待确认」Badge 旁：展开/收起与复制完整命令辅助按钮（矩形与点击同源）。
             {
                 const bool narrow = dialog.width < 450.0f;
@@ -7777,12 +7815,14 @@ void App::draw(Canvas &base, const Theme &theme) {
                     : (narrow ? "展开" : "展开全部");
                 eb.kind = libliui::ui::ButtonKind::ghost;
                 eb.height = approval_expand_rect().height;
-                (void)draw_tracked_button(canvas, approval_expand_rect(), eb);
+                (void)draw_tracked_button(canvas, approval_expand_rect(), eb,
+                                      "jing.approval.expand");
                 libliui::ui::ButtonDesc cb;
                 cb.label = narrow ? "复制" : "复制命令";
                 cb.kind = libliui::ui::ButtonKind::ghost;
                 cb.height = approval_copy_rect().height;
-                (void)draw_tracked_button(canvas, approval_copy_rect(), cb);
+                (void)draw_tracked_button(canvas, approval_copy_rect(), cb,
+                                      "jing.approval.copy");
             }
             const Rect cmd_box{dialog.x + 20.0f, dialog.y + 68.0f,
                            std::max(1.0f, dialog.width - 40.0f),

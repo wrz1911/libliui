@@ -877,6 +877,22 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 app->toggle_desktop_control();
                 return finish();
             }
+            if (node_view == "jing.approval.expand" ||
+                node_view == "jing.approval.copy") {
+                if (!app->approval_command_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (node_view == "jing.approval.expand") {
+                    set_approval_expanded(!approval_expanded_state());
+                } else {
+                    if (app->window != nullptr) {
+                        (void)app->window->copy_text(*app->approval_command_);
+                    }
+                    app->status = "已复制完整命令";
+                    app->push_toast("已复制完整命令", "copy", false);
+                }
+                return finish();
+            }
             if (node_view == "jing.approval.allow" ||
                 node_view == "jing.approval.allow_turn" ||
                 node_view == "jing.approval.remember" ||
@@ -2917,6 +2933,13 @@ void App::sync_world() {
                     button.action_count = 1;
                     set_dynamic_node(button);
                 };
+            add_approval_button(
+                "jing.approval.expand", approval_expand_rect(),
+                approval_expanded_state() ? "收起" : "展开全部",
+                "展开或收起完整命令预览");
+            add_approval_button(
+                "jing.approval.copy", approval_copy_rect(),
+                "复制命令", "复制完整命令到剪贴板");
             add_approval_button(
                 "jing.approval.remember", approval_remember_rect(),
                 "本会话记住",

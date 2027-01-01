@@ -826,6 +826,7 @@ Rect approval_remember_rect();
 
 void set_approval_expanded(bool expanded);
 bool approval_expanded_state();
+void set_approval_expand_pref_height(float h);
 Rect approval_expand_rect();
 Rect approval_copy_rect();
 std::string approval_command_display_preview(const std::string &command,

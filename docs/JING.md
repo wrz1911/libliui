@@ -2070,6 +2070,7 @@ boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作�
   自动通过，回合开始/结束时复位）和“本会话记住”（本会话内相同命令不再
   询问）；World 对应 `jing.approval`（常驻容器节点，仅在有待批请求时带 `allow`/`deny` 等 action 与挂载子按钮）
   及 `jing.approval.allow`/`jing.approval.allow_turn`/`jing.approval.remember`/`jing.approval.deny` 子按钮，以及同名去 `jing.` 前缀的
+- 审批卡与过程展开分层（第 29 批）：吸底审批卡标题行右侧的「展开全部 / 收起」与「复制命令」已补入 World 节点 `jing.approval.expand` / `jing.approval.copy`（`invoke` 动作与鼠标点击完全同源，`bounds` 取自 `approval_expand_rect` / `approval_copy_rect`，绘制端 `draw_tracked_button` 同步绑定 `action_node`）；展开态卡片高度改为按完整命令 `measure_document` 实测折行高度计算（下限 232px、上限 `min(476, avail_h)`），短命令展开不再撑出大片空白灰底，长命令仍向上生长显示更多行。副标题与标题文字列（`x+44`）左对齐，`Enter` / `A` / `Esc` 用正文深色突出显示。过程折叠卡展开后的 `[工具]` / `[结果]` 行拆为「标签 run + 正文 run」（`[工具]` 青瓷 caption 标签配正文色 label、`[结果]` 弱色标签缩进配 `text_dim` 摘要，组间 9px / 组内 2px），**两个 run 文本拼接与原行字节完全一致**（保留 `[工具]`/`[结果]` 字面契约）。
   command（如 `approval.allow`）；右栏与对话流中的 shell/工具执行条目以圆角描边卡片展示，卡片头含命令/工具摘要、
   右上角状态 `Badge`（`运行中`/`exit 0`/`exit N`/`工具` 等）与折叠 `chevron`，点击头部展开/收起详情；工具、shell 与附件展开状态统一存于 `card_expanded_map`；
 - `fs_edit`：对 UTF-8 文本做精确字符串替换：`old_string` 必须恰好匹配一次
