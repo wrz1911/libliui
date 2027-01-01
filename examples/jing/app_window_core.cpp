@@ -4411,6 +4411,20 @@ void App::handle_pointer(const PointerEvent &event) {
         if (approval_command_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
+                if (contains(approval_expand_rect(), event.x, event.y)) {
+                    set_approval_expanded(!approval_expanded_state());
+                    request_frame();
+                    return;
+                }
+                if (contains(approval_copy_rect(), event.x, event.y)) {
+                    if (window != nullptr) {
+                        (void)window->copy_text(*approval_command_);
+                    }
+                    status = "已复制完整命令";
+                    push_toast("已复制完整命令", "copy", false);
+                    request_frame();
+                    return;
+                }
                 if (contains(approval_allow_rect(), event.x, event.y)) {
                     resolve_approval(true);
                     return;
@@ -7562,9 +7576,25 @@ void App::draw(Canvas &base, const Theme &theme) {
                 dialog.x + 20.0f, dialog.y + 57.0f,
                 "景请求执行以下系统操作 · Enter 允许 · A 本回合允许 · Esc 拒绝",
                 TextRole::caption, ThemeColor::text_dim);
+            // 标题行右侧「待确认」Badge 旁：展开/收起与复制完整命令辅助按钮（矩形与点击同源）。
+            {
+                const bool narrow = dialog.width < 450.0f;
+                libliui::ui::ButtonDesc eb;
+                eb.label = approval_expanded_state()
+                    ? "收起"
+                    : (narrow ? "展开" : "展开全部");
+                eb.kind = libliui::ui::ButtonKind::ghost;
+                eb.height = approval_expand_rect().height;
+                (void)draw_tracked_button(canvas, approval_expand_rect(), eb);
+                libliui::ui::ButtonDesc cb;
+                cb.label = narrow ? "复制" : "复制命令";
+                cb.kind = libliui::ui::ButtonKind::ghost;
+                cb.height = approval_copy_rect().height;
+                (void)draw_tracked_button(canvas, approval_copy_rect(), cb);
+            }
             const Rect cmd_box{dialog.x + 20.0f, dialog.y + 68.0f,
                            std::max(1.0f, dialog.width - 40.0f),
-                           std::max(40.0f, dialog.height - 68.0f - 78.0f)};
+                           std::max(40.0f, dialog.height - 68.0f - 72.0f)};
             const auto code_bg_c = theme_
                 ? jing_theme_custom_color(*theme_, "code_bg",
                       libliui::core::Color{0.94f, 0.96f, 0.97f, 1.0f})
@@ -7572,11 +7602,11 @@ void App::draw(Canvas &base, const Theme &theme) {
             (void)canvas.base().fill_rect(cmd_box, code_bg_c, 8.0f);
             (void)canvas.stroke(cmd_box, 8.0f, 1.0f, ThemeColor::line);
             const std::string command_preview =
-                approval_command_preview(*approval_command_);
+                approval_command_display_preview(*approval_command_, cmd_box.height);
             DocumentBuilder command_builder;
             DocumentRun crun;
             crun.text = command_preview;
-            crun.role = TextRole::body;
+            crun.role = TextRole::caption;
             crun.color = ThemeColor::text;
             crun.mono = true;
             command_builder.add_owned_runs(
@@ -7651,7 +7681,7 @@ void App::draw(Canvas &base, const Theme &theme) {
             const std::string header_text = question.header.empty()
                 ? "需要你的选择" : question.header;
             (void)canvas.draw_text(
-                dialog.x + 24.0f, dialog.y + 36.0f,
+                dialog.x + 24.0f, dialog.y + 34.0f,
                 fit_text_to_width(canvas, header_text, dialog.width - 48.0f, TextRole::title),
                 TextRole::title, ThemeColor::text);
             DocumentBuilder question_builder;
@@ -7662,12 +7692,12 @@ void App::draw(Canvas &base, const Theme &theme) {
             const libliui::ui::DocumentDesc question_document =
                 question_builder.make(question_blocks);
             (void)canvas.base().push_clip(
-                Rect{dialog.x + 20.0f, dialog.y + 50.0f,
-                     dialog.width - 40.0f, 66.0f});
+                Rect{dialog.x + 20.0f, dialog.y + 42.0f,
+                     dialog.width - 40.0f, 64.0f});
             (void)libliui::ui::draw_document(
                 canvas,
-                Rect{dialog.x + 24.0f, dialog.y + 54.0f,
-                     dialog.width - 48.0f, 62.0f},
+                Rect{dialog.x + 24.0f, dialog.y + 46.0f,
+                     dialog.width - 48.0f, 60.0f},
                 question_document);
             (void)canvas.base().pop_clip();
 
@@ -7689,8 +7719,8 @@ void App::draw(Canvas &base, const Theme &theme) {
                 (void)canvas.stroke(row, 8.0f, 1.0f,
                                     hovered ? ThemeColor::border : jing_dialog_card_edge_token(*theme_));
                 const float num_box_h = 22.0f;
-                const float num_box_y = has_desc
-                    ? (row.y + 12.0f) : (row.y + (row.height - num_box_h) * 0.5f);
+                const float num_box_y =
+                    row.y + (row.height - num_box_h) * 0.5f;
                 (void)canvas.fill(
                     Rect{row.x + 12.0f, num_box_y, num_box_h, num_box_h},
                     6.0f, jing_dialog_bg_token(*theme_));
@@ -7705,18 +7735,23 @@ void App::draw(Canvas &base, const Theme &theme) {
                 const std::string option_label = fit_text_to_width(
                     canvas, question.options[index].label,
                     std::max(24.0f, row.width - 62.0f), TextRole::label);
-                const float title_baseline = has_desc
-                    ? (row.y + 24.0f)
+                const bool two_line =
+                    has_desc && row.height >= 46.0f &&
+                    !question.options[index].description.empty();
+                const float title_baseline = two_line
+                    ? (row.y + std::min(24.0f, row.height - 28.0f))
                     : (row.y + row.height * 0.5f + 4.5f);
                 (void)canvas.draw_text(row.x + 46.0f, title_baseline,
                                        option_label, TextRole::label,
                                        ThemeColor::text);
-                if (!question.options[index].description.empty()) {
+                if (two_line) {
+                    const float desc_baseline =
+                        std::min(row.y + 45.0f, row.y + row.height - 10.0f);
                     const std::string desc_shown = fit_text_to_width(
                         canvas, question.options[index].description,
                         std::max(24.0f, row.width - 62.0f), TextRole::caption);
                     (void)canvas.draw_text(
-                        row.x + 46.0f, row.y + 45.0f, desc_shown,
+                        row.x + 46.0f, desc_baseline, desc_shown,
                         TextRole::caption, ThemeColor::text_dim);
                 }
             }
@@ -7769,9 +7804,9 @@ void App::draw(Canvas &base, const Theme &theme) {
                 submit.height = submit_rect.height;
                 (void)draw_tracked_button(canvas, submit_rect, submit);
             }
-            // 底部按钮栏（60px 高、1px 分隔线、32px 跳过按钮右对齐）
+            // 底部按钮栏（52px 高独立底栏、1px 分隔线、32px 跳过按钮右对齐）
             (void)canvas.fill(
-                Rect{dialog.x + 1.0f, dialog.y + dialog.height - 60.0f,
+                Rect{dialog.x + 1.0f, dialog.y + dialog.height - 52.0f,
                      dialog.width - 2.0f, 1.0f},
                 0.0f, ThemeColor::line);
             const Rect skip_rect = question_skip_rect(question);
@@ -7787,7 +7822,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                 q_hint, TextRole::caption, ThemeColor::text_dim);
             if (!qhw || *qhw < skip_rect.x - dialog.x - 40.0f) {
                 (void)canvas.draw_text(
-                    dialog.x + 24.0f, dialog.y + dialog.height - 26.0f,
+                    dialog.x + 24.0f, skip_rect.y + 21.0f,
                     q_hint, TextRole::caption, ThemeColor::text_dim);
             }
         }
@@ -8808,6 +8843,7 @@ void App::drain_events() {
                     set_search_focus(false);
                 }
                 approval_command_ = std::move(queued.command);
+                set_approval_expanded(false);
                 status = "等待你的确认";
                 set_input_focus(false);
                 if (window_unattended() && approval_command_) {

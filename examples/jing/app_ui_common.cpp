@@ -1207,17 +1207,49 @@ Rect jobs_close_rect(std::size_t rows) {
                 68.0f, 30.0f};
 }
 
+namespace {
+bool g_approval_expanded = false;
+}
+
+void set_approval_expanded(bool expanded) {
+    g_approval_expanded = expanded;
+}
+
+bool approval_expanded_state() {
+    return g_approval_expanded;
+}
+
 Rect approval_panel_rect() {
-    // FE-08 会话内吸底审批卡片：位于 Composer 上方 10px，居中于中栏，不再全屏模态遮挡。
+    // FE-08 会话内吸底审批卡片：位于 Composer 上方 10px，居中于中栏，不遮挡中栏顶栏。
+    // 展开态向上生长显示更多完整命令行（上限 476px），折叠态保持 232px 紧凑尺寸。
     const Rect panel = input_panel_rect();
     const Rect c = center_rect();
     const float width = std::min(
         680.0f, std::min(std::max(360.0f, panel.width - 8.0f),
                          std::max(320.0f, c.width - 24.0f)));
-    const float height = 232.0f;
+    const float avail_h = std::max(232.0f, (panel.y - 10.0f) - (c.y + 78.0f));
+    const float height = g_approval_expanded
+        ? std::min(476.0f, avail_h)
+        : std::min(232.0f, avail_h);
     const float x = c.x + (c.width - width) * 0.5f;
     const float y = std::max(c.y + 78.0f, panel.y - height - 10.0f);
     return Rect{x, y, width, height};
+}
+
+Rect approval_copy_rect() {
+    // 标题行右侧「待确认」Badge 左侧：复制完整命令按钮（窄卡自动缩短宽度）。
+    const Rect d = approval_panel_rect();
+    const bool narrow = d.width < 450.0f;
+    const float cw = narrow ? 52.0f : 82.0f;
+    return Rect{d.x + d.width - 78.0f - cw, d.y + 17.0f, cw, 26.0f};
+}
+
+Rect approval_expand_rect() {
+    const Rect d = approval_panel_rect();
+    const bool narrow = d.width < 450.0f;
+    const float ew = narrow ? 50.0f : 86.0f;
+    const Rect cr = approval_copy_rect();
+    return Rect{cr.x - 6.0f - ew, d.y + 17.0f, ew, 26.0f};
 }
 
 namespace {
@@ -1276,24 +1308,98 @@ std::string approval_command_preview(std::string_view command,
     return preview;
 }
 
-float question_row_height(const jing::UserQuestion &question) {
+namespace {
+int approval_preview_max_lines(float box_height) {
+    // caption 等宽行高约 16.5px，预留上下内边距 16px，按 18px 保守行距折算可完整容纳的行数。
+    return std::max(3, static_cast<int>(std::floor((box_height - 16.0f) / 18.0f)));
+}
+}
+
+std::string approval_command_display_preview(const std::string &command,
+                                             float box_height) {
+    std::vector<std::string> lines;
+    std::size_t start = 0;
+    while (start <= command.size()) {
+        const std::size_t nl = command.find('\n', start);
+        lines.push_back(command.substr(
+            start, nl == std::string::npos ? std::string::npos : nl - start));
+        if (nl == std::string::npos) break;
+        start = nl + 1;
+    }
+    while (!lines.empty() && lines.back().empty()) {
+        lines.pop_back();
+    }
+    const int max_lines = approval_preview_max_lines(box_height);
+    if (static_cast<int>(lines.size()) <= max_lines) {
+        // 行数装得下就原样完整显示（不截断、不留半行残影）。
+        std::string out;
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            if (i) out += '\n';
+            out += lines[i];
+        }
+        return out;
+    }
+    std::string out;
+    const int head_rows = std::max(1, max_lines - 1);
+    for (int i = 0; i < head_rows; ++i) {
+        std::string row = lines[static_cast<std::size_t>(i)];
+        if (row.size() > 112u) {
+            std::size_t cut = 108u;
+            while (cut > 0 &&
+                   (static_cast<unsigned char>(row[cut]) & 0xC0u) == 0x80u) {
+                --cut;
+            }
+            row = row.substr(0, cut) + "…";
+        }
+        if (i) out += '\n';
+        out += row;
+    }
+    const int hidden_rows = static_cast<int>(lines.size()) - head_rows;
+    out += "\n… 其余 " + std::to_string(hidden_rows) +
+           " 行未展开（点右上「展开全部」看全部 " +
+           std::to_string(lines.size()) + " 行，或点「复制命令」取全文）";
+    return out;
+}
+
+namespace {
+constexpr float kQHeaderH = 112.0f;
+constexpr float kQFooterH = 52.0f;
+constexpr float kQFreeRowH = 52.0f;
+
+float question_ideal_row_height(const jing::UserQuestion &question) {
     const bool has_description = std::any_of(
         question.options.begin(), question.options.end(),
-        [](const jing::UserQuestionOption &option) {
-            return !option.description.empty();
+        [](const jing::UserQuestionOption &opt) {
+            return !opt.description.empty();
         });
-    // 含 8px 卡片间距的步距：有描述 68（卡高 60），无描述 48（卡高 40）。
     return has_description ? 68.0f : 48.0f;
+}
+} // namespace
+
+float question_row_height(const jing::UserQuestion &question) {
+    // 空间充足时用理想步距；选项多或窗口矮时按可用选项区总高均匀压缩 pitch，
+    // 保证 N 个选项总占位严格 <= 可用选项区高度，绝不压到自由文本行或底栏「跳过」按钮。
+    const float pitch0 = question_ideal_row_height(question);
+    const int n = static_cast<int>(question.options.size());
+    if (n <= 0) {
+        return pitch0;
+    }
+    const Rect panel = question_panel_rect(question);
+    const float avail_opts = panel.height - kQHeaderH -
+        (question.allow_free_text ? kQFreeRowH : 0.0f) - kQFooterH;
+    const float fit_pitch = std::max(28.0f, avail_opts / static_cast<float>(n));
+    return std::min(pitch0, fit_pitch);
 }
 
 Rect question_panel_rect(const jing::UserQuestion &question) {
     const float width = std::min(620.0f, window_width - 40.0f);
-    const float free_text_height =
-        question.allow_free_text ? 56.0f : 0.0f;
-    const float height = std::min(
-        window_height - 32.0f,
-        128.0f + question_row_height(question) * question.options.size() +
-            free_text_height + 60.0f);
+    const float max_h = std::max(280.0f, window_height - 32.0f);
+    const float ideal_h =
+        kQHeaderH +
+        question_ideal_row_height(question) *
+            static_cast<float>(question.options.size()) +
+        (question.allow_free_text ? kQFreeRowH : 0.0f) + kQFooterH;
+    const float height = std::min(max_h, ideal_h);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
@@ -1301,25 +1407,24 @@ Rect question_panel_rect(const jing::UserQuestion &question) {
 Rect question_option_rect(const jing::UserQuestion &question, std::size_t index) {
     const Rect panel = question_panel_rect(question);
     const float pitch = question_row_height(question);
-    return Rect{panel.x + 24.0f, panel.y + 128.0f + pitch * index,
-                panel.width - 48.0f, pitch - 8.0f};
+    return Rect{panel.x + 24.0f, panel.y + kQHeaderH + pitch * index,
+                panel.width - 48.0f, std::max(24.0f, pitch - 8.0f)};
 }
 
 Rect question_skip_rect(const jing::UserQuestion &question) {
     const Rect panel = question_panel_rect(question);
     return Rect{panel.x + panel.width - 24.0f - 88.0f,
-                panel.y + panel.height - 46.0f, 88.0f, 32.0f};
+                panel.y + panel.height - kQFooterH + 10.0f, 88.0f, 32.0f};
 }
 
 Rect question_text_rect(const jing::UserQuestion &question) {
-    const Rect panel = question_panel_rect(question);
     if (!question.allow_free_text) {
         return {};
     }
+    const Rect panel = question_panel_rect(question);
+    const float pitch = question_row_height(question);
     return Rect{panel.x + 24.0f,
-                panel.y + 128.0f +
-                    question_row_height(question) *
-                        question.options.size() + 6.0f,
+                panel.y + kQHeaderH + pitch * question.options.size() + 8.0f,
                 std::max(80.0f, panel.width - 48.0f - 104.0f - 8.0f), 36.0f};
 }
 

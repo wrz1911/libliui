@@ -820,6 +820,13 @@ Rect approval_remember_rect();
 // push the buttons out of view. Show a bounded UTF-8-safe prefix plus the
 // original byte count.
 
+void set_approval_expanded(bool expanded);
+bool approval_expanded_state();
+Rect approval_expand_rect();
+Rect approval_copy_rect();
+std::string approval_command_display_preview(const std::string &command,
+                                             float box_height);
+
 std::string approval_command_preview(std::string_view command,
                                      std::size_t max_bytes = 600);
 
