@@ -2474,7 +2474,24 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
             desc.kind = kind;
             (void)draw_tracked_button(canvas, r, desc, action_node);
         };
-        const auto switch_row = [&](const Rect &row, bool on, bool disabled) {
+        // 开关行统一键盘焦点桥：焦点框紧凑居中包裹开关轨道（40x22 轨道四周各留 8px → 56x32），
+        // 不盖左侧标签文字，也不框整行长条；先画 ghost 桥（hover 底色垫层 + focus 焦点环），
+        // 后画开关轨道使开关本体始终鲜亮在上层不被 hover 底色盖灰。鼠标点击仍保留整行热区不变。
+        const auto switch_row = [&](const Rect &row, bool on, bool disabled,
+                                    const char *action_node = nullptr) {
+            if (action_node != nullptr) {
+                const Rect focus_r{row.x + row.width - 16.0f - 40.0f - 8.0f,
+                                  row.y + (row.height - 32.0f) * 0.5f,
+                                  56.0f, 32.0f};
+                libliui::ui::ButtonDesc wb;
+                wb.label = "";
+                wb.kind = libliui::ui::ButtonKind::ghost;
+                wb.height = focus_r.height;
+                if (disabled) {
+                    wb.state = libliui::ui::ButtonState::disabled;
+                }
+                (void)draw_tracked_button(canvas, focus_r, wb, action_node);
+            }
             draw_settings_switch_row(canvas, row, on, disabled,
                                      row_hovered(row));
         };
@@ -2599,13 +2616,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 // 开关画在原 web_chat_button_rect() 点击热区内部，保留空 label ghost 按钮注册 Tab 焦点桥。
                 {
                     const Rect wr = settings_row_in_card(card_c, 54.0f, 54.0f);
-                    switch_row(wr, web_chat_on, false);
-                    libliui::ui::ButtonDesc wb;
-                    wb.label = "";
-                    wb.kind = libliui::ui::ButtonKind::ghost;
-                    wb.height = web_chat_button_rect().height;
-                    (void)draw_tracked_button(canvas, web_chat_button_rect(), wb,
-                                              "jing.settings.web_chat");
+                    switch_row(wr, web_chat_on, false,
+                               "jing.settings.web_chat");
                 }
                 break;
             }
@@ -2704,7 +2716,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 draw_settings_row_text(canvas, exec_row, 1, 2, 72.0f,
                                        current, TextRole::caption,
                                        ThemeColor::text_dim);
-                switch_row(host_toggle_rect(), enabled, remote_session_);
+                switch_row(host_toggle_rect(), enabled, remote_session_,
+                           "jing.settings.hosts.remote_toggle");
 
                 const Rect card_b = settings_hosts_add_card();
                 card_group(card_b, "添加远程主机");
@@ -2908,7 +2921,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                                        "自动备份", TextRole::label, ThemeColor::text);
                 draw_settings_row_text(canvas, l1r2, 1, 2, 62.0f,
                     backup_note, TextRole::caption, ThemeColor::text_dim);
-                switch_row(l1r2, git_backup_enabled(), git_backup_busy_.load());
+                switch_row(l1r2, git_backup_enabled(), git_backup_busy_.load(),
+                       "jing.settings.backup.auto");
 
                 const Rect l1r3 = backup_git_history_rect();
                 draw_settings_row_text(canvas, l1r3, 0, 2, 62.0f,
@@ -2919,7 +2933,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                         : "轮换已关闭，不清理旧提交",
                     TextRole::caption, ThemeColor::text_dim);
                 switch_row(l1r3, git_history_retention_enabled(),
-                    git_backup.empty() || git_backup_busy_.load() || busy_);
+                       git_backup.empty() || git_backup_busy_.load() || busy_,
+                       "jing.settings.backup.history");
 
                 // 左栏卡片 L2：状态备份
                 const Rect l2 = settings_backup_state_card();
@@ -2958,7 +2973,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 draw_settings_row_text(canvas, l2r2, 1, 2, 62.0f,
                     state_note, TextRole::caption, ThemeColor::text_dim);
                 switch_row(l2r2, state_retention_enabled(),
-                    state_backup_busy_.load() || busy_ || path_picker_busy_.load());
+                       state_backup_busy_.load() || busy_ || path_picker_busy_.load(),
+                       "jing.settings.state.retention");
 
                 // 右栏卡片 R1：btrfs 快照
                 const std::size_t visible_snap = std::min<std::size_t>(snapshots.size(), 3);
@@ -3010,7 +3026,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     "共 " + std::to_string(snapshots.size()) + " 个快照",
                     TextRole::caption, ThemeColor::text_dim);
                 switch_row(rc3, btrfs_snapshot_enabled(),
-                    !is_subvolume || snapshot_busy_.load() || busy_ || !helper_available);
+                       !is_subvolume || snapshot_busy_.load() || busy_ || !helper_available,
+                       "jing.settings.snapshots.auto");
 
                 const Rect rc4 = backup_helper_cache_rect();
                 draw_settings_row_text(canvas, rc4, 0, 2, 62.0f,
@@ -3019,7 +3036,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                                        helper_note, TextRole::caption,
                                        ThemeColor::text_dim);
                 switch_row(rc4, helper_auth_cache_enabled(),
-                    !helper_available || snapshot_busy_.load() || busy_);
+                       !helper_available || snapshot_busy_.load() || busy_,
+                       "jing.settings.backup.helper_cache");
 
                 if (snapshots.empty()) {
                     draw_settings_text_in_box(canvas, snapshot_row_rect(0),
