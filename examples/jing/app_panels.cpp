@@ -2515,7 +2515,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     : libliui::ui::ButtonKind::primary;
                 btn(account_action_rect(),
                     logged_in ? "退出登录" : "连接 DeepSeek 账号",
-                    act_kind, account_busy_.load());
+                    act_kind, account_busy_.load(),
+                    "jing.settings.account.action");
 
                 const Rect card_b = settings_account_kimi_card();
                 card_group(card_b, "第三方模型凭据");
@@ -2574,11 +2575,16 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 const char *short_labels[3] = {"自动", "仅账号", "仅 API Key"};
                 const char *mode_keys[3] = {"auto", "account", "api_key"};
                 for (int i = 0; i < 3; ++i) {
+                    static const char *const auth_ids[3] = {
+                        "jing.settings.auth_mode.auto",
+                        "jing.settings.auth_mode.account",
+                        "jing.settings.auth_mode.key"};
                     btn(auth_mode_button_rect(i), short_labels[i],
                         current_auth_mode == mode_keys[i]
                             ? libliui::ui::ButtonKind::tonal
                             : libliui::ui::ButtonKind::secondary,
-                        false);
+                        false,
+                        auth_ids[i]);
                 }
                 const bool web_chat_on = session_store &&
                     session_store->app_setting("web_chat_mode").value_or("off") == "on";
@@ -2621,7 +2627,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                                        ThemeColor::text_dim);
                 btn(workspace_pick_rect(),
                     path_picker_busy_ ? "正在选择目录…" : "选择工作区目录",
-                    libliui::ui::ButtonKind::secondary, path_picker_busy_);
+                    libliui::ui::ButtonKind::secondary, path_picker_busy_,
+                    "jing.settings.workspace.pick");
 
                 const std::string mode_key = session_store
                     ? session_store->app_setting("theme_mode").value_or("system")
@@ -2638,10 +2645,15 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 const char *labels[3] = {"跟随系统", "浅色", "深色"};
                 const char *keys[3] = {"system", "light", "dark"};
                 for (int i = 0; i < 3; ++i) {
+                    static const char *const theme_ids[3] = {
+                        "jing.settings.theme.system",
+                        "jing.settings.theme.light",
+                        "jing.settings.theme.dark"};
                     btn(theme_mode_button_rect(i), labels[i],
                         mode_key == keys[i] ? libliui::ui::ButtonKind::tonal
                                             : libliui::ui::ButtonKind::secondary,
-                        false);
+                        false,
+                        theme_ids[i]);
                 }
 
                 const Rect card_c = settings_workspace_fold_card();
@@ -2658,7 +2670,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     const bool selected = (fi == 0) == view_state_.reasoning_auto_fold;
                     btn(reasoning_fold_button_rect(fi), fold_labels[fi],
                         selected ? libliui::ui::ButtonKind::tonal
-                                 : libliui::ui::ButtonKind::secondary, false);
+                                 : libliui::ui::ButtonKind::secondary, false,
+                        fi == 0 ? "jing.settings.reasoning.autofold" : "jing.settings.reasoning.keep");
                 }
                 break;
             }
@@ -2734,7 +2747,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 }
                 btn(host_add_rect(), host_probe_busy_.load() ? "正在探测…" : "添加主机",
                     libliui::ui::ButtonKind::secondary,
-                    host_probe_busy_.load() || !enabled || remote_session_);
+                    host_probe_busy_.load() || !enabled || remote_session_,
+                    "jing.settings.hosts.add");
                 // hosts.note 槽位在添加卡片内部下方预留区
                 draw_settings_text_in_box(canvas, settings_hosts_note_slot(),
                                           note, TextRole::caption,
@@ -2790,10 +2804,13 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     }
                     if (has_del) {
                         const bool pending = host_delete_pending_ == hosts[index - 1].name;
+                        const std::string del_id =
+                            "jing.settings.hosts.delete." + std::to_string(index - 1);
                         btn(host_delete_rect(static_cast<int>(index)),
                             pending ? "确认删除" : "删除",
                             pending ? libliui::ui::ButtonKind::danger
-                                    : libliui::ui::ButtonKind::secondary, false);
+                                    : libliui::ui::ButtonKind::secondary, false,
+                            del_id.c_str());
                     }
                 }
 
@@ -2872,7 +2889,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     TextRole::caption, ThemeColor::text_dim);
                 btn(backup_git_pick_rect(),
                     path_picker_busy_.load() ? "选择中…" : "选择目录",
-                    libliui::ui::ButtonKind::secondary, path_picker_busy_.load());
+                    libliui::ui::ButtonKind::secondary, path_picker_busy_.load(),
+                    "jing.settings.backup.pick");
 
                 const Rect l1r1 = settings_row_in_card(l1, 52.0f, 54.0f);
                 draw_settings_row_text(canvas, l1r1, 0, 2, 106.0f,
@@ -2882,7 +2900,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 btn(backup_git_run_rect(),
                     git_backup_busy_.load() ? "正在备份…" : "立即备份",
                     libliui::ui::ButtonKind::secondary,
-                    git_backup_busy_.load() || git_backup.empty() || busy_);
+                    git_backup_busy_.load() || git_backup.empty() || busy_,
+                    "jing.settings.backup.run");
 
                 const Rect l1r2 = backup_git_auto_rect();
                 draw_settings_row_text(canvas, l1r2, 0, 2, 62.0f,
@@ -2917,7 +2936,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     path_picker_busy_.load() ? "选择中…" : "选择目录",
                     libliui::ui::ButtonKind::secondary,
                     path_picker_busy_.load() || state_backup_busy_.load() ||
-                        recovery_busy_.load());
+                        recovery_busy_.load(),
+                    "jing.settings.state.pick");
 
                 const Rect l2r1 = settings_row_in_card(l2, 52.0f, 52.0f);
                 draw_settings_row_text(canvas, l2r1, 0, 2, 106.0f,
@@ -2929,7 +2949,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     libliui::ui::ButtonKind::secondary,
                     state_backup_busy_.load() || busy_ || state_destination.empty() ||
                         git_backup_busy_.load() || snapshot_busy_.load() ||
-                        recovery_busy_.load() || path_picker_busy_.load());
+                        recovery_busy_.load() || path_picker_busy_.load(),
+                    "jing.settings.state.run");
 
                 const Rect l2r2 = backup_state_retention_rect();
                 draw_settings_row_text(canvas, l2r2, 0, 2, 62.0f,
@@ -2967,7 +2988,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     is_subvolume ? ThemeColor::accent : ThemeColor::danger);
                 btn(backup_snapshot_init_rect(), is_subvolume ? "已是子卷" : "初始化子卷",
                     libliui::ui::ButtonKind::secondary,
-                    is_subvolume || snapshot_busy_.load() || busy_ || !helper_available);
+                    is_subvolume || snapshot_busy_.load() || busy_ || !helper_available,
+                    "jing.settings.snapshots.initialize");
 
                 const Rect rc2 = settings_row_in_card(r1, 104.0f, 52.0f);
                 draw_settings_row_text(canvas, rc2, 0, 2, 104.0f,
@@ -2978,7 +3000,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 btn(backup_snapshot_create_rect(),
                     snapshot_busy_.load() ? "等待 Polkit…" : "创建快照",
                     libliui::ui::ButtonKind::secondary,
-                    !is_subvolume || snapshot_busy_.load() || busy_ || !helper_available);
+                    !is_subvolume || snapshot_busy_.load() || busy_ || !helper_available,
+                    "jing.settings.snapshots.create");
 
                 const Rect rc3 = backup_snapshot_auto_rect();
                 draw_settings_row_text(canvas, rc3, 0, 2, 62.0f,
@@ -3013,11 +3036,14 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     (void)canvas.draw_text(sr.x,
                         mid_baseline(TextRole::caption, ThemeColor::text, sr),
                         cut, TextRole::caption, ThemeColor::text);
+                    const std::string sdel_id =
+                        "jing.settings.snapshots.delete." + std::to_string(index);
                     btn(snapshot_delete_rect(static_cast<int>(index)),
                         pending ? "确认删除" : "删除",
                         pending ? libliui::ui::ButtonKind::danger
                                 : libliui::ui::ButtonKind::secondary,
-                        snapshot_busy_.load() || busy_ || !helper_available);
+                        snapshot_busy_.load() || busy_ || !helper_available,
+                        sdel_id.c_str());
                 }
                 break;
             }
@@ -3088,7 +3114,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                         (void)canvas.draw_text(tx, list_card.y + 66.0f, sub_t,
                                               TextRole::caption, ThemeColor::text_dim);
                         btn(recovery_go_backup_rect(), "去备份",
-                            libliui::ui::ButtonKind::tonal, false);
+                            libliui::ui::ButtonKind::tonal, false,
+                            "jing.settings.recovery.go_backup");
                     }
                     break;
                 }
@@ -3155,17 +3182,21 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 btn(recovery_restore_selected_rect(),
                     "恢复选中 (" + std::to_string(selected_count) + ")",
                     libliui::ui::ButtonKind::primary,
-                    selected_count == 0 || recovery_busy_.load() || busy_);
+                    selected_count == 0 || recovery_busy_.load() || busy_,
+                    "jing.settings.recovery.restore_selected");
                 btn(recovery_restore_all_rect(), "恢复全部",
                     libliui::ui::ButtonKind::secondary,
-                    recovery_files_.empty() || recovery_busy_.load() || busy_);
+                    recovery_files_.empty() || recovery_busy_.load() || busy_,
+                    "jing.settings.recovery.restore_all");
                 btn(recovery_back_rect(), "返回列表",
-                    libliui::ui::ButtonKind::secondary, recovery_busy_.load());
+                    libliui::ui::ButtonKind::secondary, recovery_busy_.load(),
+                    "jing.settings.recovery.back");
                 btn(recovery_export_rect(),
                     path_picker_busy_.load() ? "选择导出目录…" : "导出离线包",
                     libliui::ui::ButtonKind::secondary,
                     recovery_busy_.load() || path_picker_busy_.load() ||
-                        git_backup_busy_.load() || snapshot_busy_.load());
+                        git_backup_busy_.load() || snapshot_busy_.load(),
+                    "jing.settings.recovery.export");
                 break;
             }
         }

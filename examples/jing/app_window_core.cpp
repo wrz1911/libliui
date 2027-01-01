@@ -6781,9 +6781,12 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
             return true;
         };
 
+        // 弹层文本输入框聚焦期间，Enter/Space 归输入框自身键盘分支处理（回车保存/添加、空格输入空格），
+        // 绝不因残留 focused_control_id 被劫持成触发按钮。Tab 移出输入框时会同步清掉输入框焦点。
         if ((event.keysym == XKB_KEY_Return ||
              event.keysym == XKB_KEY_KP_Enter ||
              event.keysym == XKB_KEY_space) &&
+            !kimi_input_focused_ && !host_input_focused_ &&
             !view_state_.focused_control_id.empty()) {
             if (modal_panel_open &&
                 !in_active_panel_scope(view_state_.focused_control_id)) {
@@ -6820,29 +6823,54 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
         if (modal_panel_open) {
             if (input_focused_) set_input_focus(false);
             if (search_focused_) set_search_focus(false);
-            std::vector<const ButtonBridgeItem *> in_scope_items;
+            // 统一候选：本弹层内的已绑定 World 动作按钮 + 当前设置页可见的文本输入框。
+            // kind: 0=按钮, 1=Kimi API key 输入框（内部 Tab 游标标识，不进 World）, 2=主机地址输入框。
+            struct ModalTabCandidate {
+                Rect rect;
+                std::string id;
+                int kind = 0;
+            };
+            const std::string kimi_tab_id = "jing.settings.kimi_input";
+            const std::string host_tab_id = "jing.settings.hosts.input";
+            std::vector<ModalTabCandidate> cands;
             for (const auto &item : button_bridge_frame_) {
                 if (item.disabled || item.action_node.empty() ||
                     !in_active_panel_scope(item.action_node)) {
                     continue;
                 }
-                in_scope_items.push_back(&item);
+                cands.push_back(ModalTabCandidate{item.rect, item.action_node, 0});
             }
-            std::stable_sort(in_scope_items.begin(), in_scope_items.end(),
-                             [](const ButtonBridgeItem *a, const ButtonBridgeItem *b) {
-                                 const float ba = std::floor(a->rect.y / 24.0f);
-                                 const float bb = std::floor(b->rect.y / 24.0f);
+            if (account_panel_open_ && settings_tab_ == SettingsTab::account) {
+                cands.push_back(ModalTabCandidate{kimi_key_field_rect(), kimi_tab_id, 1});
+            }
+            if (account_panel_open_ && settings_tab_ == SettingsTab::hosts &&
+                !remote_session_) {
+                cands.push_back(ModalTabCandidate{host_input_rect(), host_tab_id, 2});
+            }
+            std::stable_sort(cands.begin(), cands.end(),
+                             [](const ModalTabCandidate &a, const ModalTabCandidate &b) {
+                                 const float ba = std::floor(a.rect.y / 24.0f);
+                                 const float bb = std::floor(b.rect.y / 24.0f);
                                  if (ba != bb) return ba < bb;
-                                 return a->rect.x < b->rect.x;
+                                 return a.rect.x < b.rect.x;
                              });
-            std::vector<std::string> scoped;
-            for (const auto *it : in_scope_items) {
-                if (std::find(scoped.begin(), scoped.end(), it->action_node) ==
-                    scoped.end()) {
-                    scoped.push_back(it->action_node);
+            std::vector<ModalTabCandidate> scoped;
+            for (const auto &c : cands) {
+                bool dup = false;
+                for (const auto &s : scoped) {
+                    if (s.id == c.id) { dup = true; break; }
                 }
+                if (!dup) scoped.push_back(c);
             }
-            const std::string prev_focus = view_state_.focused_control_id;
+            // 输入框聚焦时 focused_control_id 为空（保持输入框键盘路由优先），游标从输入框自身键继续。
+            std::string prev_focus = view_state_.focused_control_id;
+            if (kimi_input_focused_ && account_panel_open_ &&
+                settings_tab_ == SettingsTab::account) {
+                prev_focus = kimi_tab_id;
+            } else if (host_input_focused_ && account_panel_open_ &&
+                       settings_tab_ == SettingsTab::hosts) {
+                prev_focus = host_tab_id;
+            }
             view_state_.focused_control_id.clear();
             for (auto &kv : button_states_) {
                 kv.second.focused = false;
@@ -6851,20 +6879,31 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
                 const int n = static_cast<int>(scoped.size());
                 int cur_idx = -1;
                 for (int i = 0; i < n; ++i) {
-                    if (scoped[i] == prev_focus) {
-                        cur_idx = i;
-                        break;
+                    if (scoped[i].id == prev_focus) { cur_idx = i; break; }
+                }
+                const int next_idx = (cur_idx < 0)
+                    ? (shift ? (n - 1) : 0)
+                    : ((cur_idx + (shift ? -1 : 1) + n) % n);
+                const ModalTabCandidate &next = scoped[static_cast<std::size_t>(next_idx)];
+                if (next.kind == 1) {
+                    // set_kimi_input_focus(true) 内部互斥关闭 host/input/search 焦点并同步 IME。
+                    set_kimi_input_focus(true);
+                } else if (next.kind == 2) {
+                    if (kimi_input_focused_) set_kimi_input_focus(false);
+                    if (!host_input_focused_) {
+                        host_input_focused_ = true;
+                        sync_text_input_state();
                     }
-                }
-                std::string next;
-                if (cur_idx < 0) {
-                    next = shift ? scoped.back() : scoped.front();
                 } else {
-                    const int next_idx = (cur_idx + (shift ? -1 : 1) + n) % n;
-                    next = scoped[static_cast<std::size_t>(next_idx)];
+                    if (kimi_input_focused_) set_kimi_input_focus(false);
+                    if (host_input_focused_) {
+                        host_input_focused_ = false;
+                        if (host_edit_) (void)host_edit_->clear_preedit();
+                        sync_text_input_state();
+                    }
+                    view_state_.focused_control_id = next.id;
+                    button_states_[next.id].focused = true;
                 }
-                view_state_.focused_control_id = next;
-                button_states_[next].focused = true;
             }
             request_frame();
             return true;
