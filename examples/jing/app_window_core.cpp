@@ -6766,12 +6766,19 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
         const bool text_menu_open =
             text_context_menu_target_ != TextContextMenuTarget::none;
 
-        auto belongs_to_active_panel = [](const std::string &node_id) {
-            return node_id.rfind("jing.jobs.", 0) == 0 ||
-                   node_id.rfind("jing.archive.", 0) == 0 ||
-                   node_id.rfind("jing.memory.", 0) == 0 ||
-                   node_id.rfind("jing.operations.", 0) == 0 ||
-                   node_id.rfind("jing.settings.", 0) == 0;
+        // 按当前实际打开的弹层精确匹配作用域（不再跨弹层共用前缀白名单，避免 A 弹层开着时焦点串到 B 弹层节点）。
+        // 记忆弹层同时包含笔记按钮 jing.memory.* 与待办切换按钮 jing.todo.toggle.*。
+        const auto in_active_panel_scope = [&](const std::string &node_id) -> bool {
+            if (!modal_panel_open) return true;
+            if (jobs_panel_open_) return node_id.rfind("jing.jobs.", 0) == 0;
+            if (archive_panel_open_) return node_id.rfind("jing.archive.", 0) == 0;
+            if (operations_panel_open_) return node_id.rfind("jing.operations.", 0) == 0;
+            if (memory_panel_open_) {
+                return node_id.rfind("jing.memory.", 0) == 0 ||
+                       node_id.rfind("jing.todo.", 0) == 0;
+            }
+            if (account_panel_open_) return node_id.rfind("jing.settings.", 0) == 0;
+            return true;
         };
 
         if ((event.keysym == XKB_KEY_Return ||
@@ -6779,7 +6786,7 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
              event.keysym == XKB_KEY_space) &&
             !view_state_.focused_control_id.empty()) {
             if (modal_panel_open &&
-                !belongs_to_active_panel(view_state_.focused_control_id)) {
+                !in_active_panel_scope(view_state_.focused_control_id)) {
                 // 弹层打开期间若焦点不在弹层内节点，拒绝触发背景按钮。
                 view_state_.focused_control_id.clear();
                 return true;
@@ -6807,33 +6814,55 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
             return false;
         }
 
-        // 弹层打开时 Tab 只在弹层内部候选间循环，绝不进入背景按钮。
+        // 弹层打开时 Tab 只在弹层内部候选间循环（视觉从上到下、从左到右），按当前焦点游标推进，
+        // 绝不进入背景按钮。原实现每次先 clear 再直接取 front/back，导致连续按 Tab 永远卡在首项、
+        // Shift+Tab 永远卡在末项，第 2 个及之后的弹层控件键盘完全走不到。
         if (modal_panel_open) {
             if (input_focused_) set_input_focus(false);
             if (search_focused_) set_search_focus(false);
-            std::string scope_prefix;
-            if (jobs_panel_open_) scope_prefix = "jing.jobs.";
-            else if (archive_panel_open_) scope_prefix = "jing.archive.";
-            else if (operations_panel_open_) scope_prefix = "jing.operations.";
-            else if (memory_panel_open_) scope_prefix = "jing.memory.";
-            else if (account_panel_open_) scope_prefix = "jing.settings.";
-
-            std::vector<std::string> scoped;
+            std::vector<const ButtonBridgeItem *> in_scope_items;
             for (const auto &item : button_bridge_frame_) {
-                if (item.disabled || item.action_node.rfind(scope_prefix, 0) != 0) {
+                if (item.disabled || item.action_node.empty() ||
+                    !in_active_panel_scope(item.action_node)) {
                     continue;
                 }
-                if (std::find(scoped.begin(), scoped.end(), item.action_node) ==
+                in_scope_items.push_back(&item);
+            }
+            std::stable_sort(in_scope_items.begin(), in_scope_items.end(),
+                             [](const ButtonBridgeItem *a, const ButtonBridgeItem *b) {
+                                 const float ba = std::floor(a->rect.y / 24.0f);
+                                 const float bb = std::floor(b->rect.y / 24.0f);
+                                 if (ba != bb) return ba < bb;
+                                 return a->rect.x < b->rect.x;
+                             });
+            std::vector<std::string> scoped;
+            for (const auto *it : in_scope_items) {
+                if (std::find(scoped.begin(), scoped.end(), it->action_node) ==
                     scoped.end()) {
-                    scoped.push_back(item.action_node);
+                    scoped.push_back(it->action_node);
                 }
             }
+            const std::string prev_focus = view_state_.focused_control_id;
             view_state_.focused_control_id.clear();
             for (auto &kv : button_states_) {
                 kv.second.focused = false;
             }
             if (!scoped.empty()) {
-                const std::string next = shift ? scoped.back() : scoped.front();
+                const int n = static_cast<int>(scoped.size());
+                int cur_idx = -1;
+                for (int i = 0; i < n; ++i) {
+                    if (scoped[i] == prev_focus) {
+                        cur_idx = i;
+                        break;
+                    }
+                }
+                std::string next;
+                if (cur_idx < 0) {
+                    next = shift ? scoped.back() : scoped.front();
+                } else {
+                    const int next_idx = (cur_idx + (shift ? -1 : 1) + n) % n;
+                    next = scoped[static_cast<std::size_t>(next_idx)];
+                }
                 view_state_.focused_control_id = next;
                 button_states_[next].focused = true;
             }
