@@ -228,7 +228,7 @@
 ### 批次 F2（P0 · 第 2 批）：`scripts/lap` 客户端 Agent First 重构（零 C ABI / 零线协议破坏）
 
 - **对应差距**：AF-01。
-- **状态**：⬜ 待实施。
+- **状态**：✅ 已完成（主实现 commit `9fdeb4d`，2027-01-02）。
 - **施工原则**：`scripts/lap` 只是 LAP 的本地客户端、不是第二套协议——只改它怎么收发与编排，不为迁就它而在协议里加旁路。保持对当前 `libliui-agency/0.2` 可用，L1/L2 升 0.3 时同步改它的 `PROTOCOL` 常量与新字段。
 - **施工图**：
   1. **按 `id` 路由的单 reader 内核**：`LapClient` 改为后台守护 reader 线程 + `send_lock`（id 自增、组包、发送同锁原子完成）；响应按 `id` 投递到对应 `PendingCall`（`Event` + 结果槽），`observe.event` notification 进入独立有界事件队列（带 Condition）；提供 `next_event(timeout)`。断线/EOF 唤醒所有挂起请求并抛结构化异常。
@@ -241,6 +241,13 @@
   - 订阅后交错发 200 个 `call` 与推送洪峰，0 次响应错位、事件队列收全推送；
   - `expect`/`expect_error` 退出码正确，`error.data` 完整输出；`lease: true` 多步写自动带 token；
   - `capture` 抓到 `frame_generation` 严格递增的新帧；不带外层 `JING_STATE_DIR` 跑 `lap run --app libliui_jing` 时，正式 `~/.local/state/libliui/jing/jing.sqlite3` 的 mtime 保持不变（铁证未碰正式库）。
+
+  **实测记录（2027-01-02）**：
+  - 新增 `core.lap_cli_headless` / `core.lap_cli_display` 并注册进 CTest（`libliui_add_test` 自动带 TIMEOUT/SKIP）：10 线程并发共 **200 个乱序响应 call + 300 条推送洪峰**交错下 **0 次响应错位、`dropped_events=0`、300 条推送收全**；超时摘除后迟到响应正确归入 unmatched 不污染后续请求、断线立即唤醒挂起 call。
+  - `session`：`expect` 成败退出码（0/1）正确、`expect_error` 匹配返回 `ok:true` 且 `error.data`（含嵌套对象/数组）与原始字节完全一致、超时输出 `timeout` 结构化错误无 traceback；`lease:true` + `chain_seq` 自动租约与上一步 `seq` 链式传递、`save_as`/`$name.field` 引用、`wait_for` 成功与超时、`--follow` 均实测通过。
+  - 安全状态铁证：外层故意设 decoy `JING_STATE_DIR` 时 `lap run` 子进程收到的 `JING_STATE_DIR` 为自动临时目录且 decoy 零写入，`lap stop` 自动清理（`state_removed:true`）；**不带外层 `JING_STATE_DIR` 跑 `lap run --app libliui_jing`（无显示失败退出与 `--virtual-display` 真跑成功两种情形）正式 `jing.sqlite3` mtime_ns 前后严格不变**。
+  - 抓图与 debug：`capture` 与 `session capture` 连续三次 `frame_generation` 严格递增（如 `1->2->3...`）；`lap debug` 在 gdb 失败/lap 成功与 gdb 成功/lap 失败时均 `ok=false` 且 `rc!=0`，`--no-gdb` 正常 `ok=true rc=0`。
+  - 定点 CTest：独立虚拟 KWin 下 `core.lap_*` **8/8 Passed（12.10s）**（含全部既有 6 个测试原断言或合理同步更新后通过）；`agency.*` + `jing.contract/auth_401/observability` **16/16 Passed（8.64s）**，`agency.abi_symbols`/`abi_headers` 全过；无外层 Wayland 下 `core.lap_*` 3 Passed + 5 如实 Skipped。真实景 `observe.subscribe` 激活后连续 40 次 `call` **40/40 正确返回**并正常收到推送事件；`lap session --app libliui_jing --virtual-display`（首行 `lease:true`）端到端 `rc=0` 并产出有效 PNG。
 
 ### 批次 F3（P0 · 第 3 批）：统一 Python testkit、虚拟 KWin 安全沙箱、最小复现包 v1 与日志接线补齐（零 ABI / 零协议）
 
@@ -376,7 +383,7 @@
 | 批次 | 名称（优先级） | 对应哲学与差距 | 协议 / 公共 ABI / Schema 影响 | 规模 | 状态 | Commit |
 |---|---|---|---|---|---|---|
 | **F1** | 测试假安全感与契约勘误（P0，第 1 批） | 约束维护 Agent 正确性；AF-02、AF-05 | 零协议 / 零 ABI / 零 schema | M | ✅ 已完成 | `75bafb5` |
-| **F2** | `scripts/lap` Agent First 重构（P0，第 2 批） | 工具顺手、实往上达；AF-01 | 零协议变更（客户端按 LAP 0.2，L 批同步升 0.3）/ 零 ABI / 零 schema | M | ⬜ 待实施 | — |
+| **F2** | `scripts/lap` Agent First 重构（P0，第 2 批） | 工具顺手、实往上达；AF-01 | 零协议变更（客户端按 LAP 0.2，L 批同步升 0.3）/ 零 ABI / 零 schema | M | ✅ 已完成 | `9fdeb4d` |
 | **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ⬜ 待实施 | — |
 | **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 若改 ABI 同规则升）；schema 保持 5 | L | ⬜ 待实施 | — |
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ⬜ 待实施 | — |
