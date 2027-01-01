@@ -1,3 +1,8 @@
+#include <mutex>
+#include <nlohmann/json.hpp>
+#include "file_locks.hpp"
+#include "storage_capabilities.hpp"
+#include "session_store.hpp"
 #include "state_backup.hpp"
 
 #include "backup.hpp"
@@ -185,9 +190,6 @@ bool copy_blobs(const std::filesystem::path &source,
         filesystem_error) {
         return true;
     }
-    if (previous_source.empty()) {
-        return copy_tree(source, destination, error);
-    }
     std::filesystem::create_directories(destination,
                                         filesystem_error);
     if (filesystem_error) {
@@ -234,33 +236,14 @@ bool copy_blobs(const std::filesystem::path &source,
         if (!std::filesystem::is_regular_file(status)) {
             continue;
         }
-        const auto previous = previous_source / relative;
-        const auto current_size =
-            iterator->file_size(filesystem_error);
-        if (filesystem_error) {
-            break;
+        // DB-10：废除跨备份按 size 硬链接（同 size 不同内容会错链、改前次备份会污染新备份）；
+        // 统一用 reflink(FICLONE) 克隆源 blob（COW 独立 inode，不支持时 copy_file_reflink 内部自动回退普通复制）。
+        (void)previous_source;
+        const auto cloned = copy_file_reflink(iterator->path(), target);
+        if (!cloned) {
+            error = cloned.error();
+            filesystem_error = std::error_code(EIO, std::generic_category());
         }
-        const auto previous_size =
-            std::filesystem::is_regular_file(previous,
-                                             filesystem_error)
-                ? std::filesystem::file_size(previous,
-                                             filesystem_error)
-                : 0;
-        if (!filesystem_error &&
-            previous_size == current_size &&
-            std::filesystem::is_regular_file(previous,
-                                             filesystem_error)) {
-            std::filesystem::create_hard_link(
-                previous, target, filesystem_error);
-            if (!filesystem_error) {
-                continue;
-            }
-            filesystem_error.clear();
-        }
-        std::filesystem::copy_file(
-            iterator->path(), target,
-            std::filesystem::copy_options::overwrite_existing,
-            filesystem_error);
         if (filesystem_error) {
             break;
         }
@@ -309,7 +292,8 @@ std::string readme_text(
 
 std::expected<StateBackupResult, std::string>
 create_state_backup(const std::filesystem::path &state_root,
-                    const std::filesystem::path &destination_root) {
+                    const std::filesystem::path &destination_root,
+                    SessionStore *store_guard) {
     std::error_code error;
     const auto source =
         std::filesystem::weakly_canonical(state_root, error);
@@ -354,52 +338,88 @@ create_state_backup(const std::filesystem::path &state_root,
     };
 
     std::string failure;
-    if (!backup_sqlite(database, staging / "jing.sqlite3", failure)) {
+    // DB-10：独立状态快照跨进程锁（与 git 锁完全分离，慢 git 不会卡 state 备份）。
+    bool state_flock_ok = false;
+    jing::detail::FlockGuard state_flock(source / ".state-backup.lock", 15000, &state_flock_ok);
+    if (!state_flock_ok) {
         cleanup();
-        return std::unexpected(failure);
+        return std::unexpected("获取状态备份互斥锁超时");
     }
-    if (!copy_blobs(source / "blobs", staging / "blobs",
-                    previous.empty() ? std::filesystem::path{}
-                                     : previous / "blobs",
-                    failure) ||
-        !copy_tree(source / "tools", staging / "tools", failure)) {
+    const std::filesystem::path arch_db_rel = std::filesystem::path("archive") / "jing-archive.sqlite3";
+    const auto archive_source = source / "archive";
+    auto do_clone_all_blobs = [&](std::string &err) -> bool {
+        const std::filesystem::path prev_b = previous.empty() ? std::filesystem::path{} : previous / "blobs";
+        if (!copy_blobs(source / "blobs", staging / "blobs", prev_b, err)) return false;
+        if (std::filesystem::is_directory(archive_source / "blobs")) {
+            std::error_code dec;
+            std::filesystem::create_directories(staging / "archive", dec);
+            const std::filesystem::path prev_ab = previous.empty() ? std::filesystem::path{}
+                : previous / "archive" / "blobs";
+            if (!copy_blobs(archive_source / "blobs", staging / "archive" / "blobs", prev_ab, err)) return false;
+        }
+        return true;
+    };
+    bool exported = false;
+    if (store_guard != nullptr) {
+        // 持 SessionStore::store_lock + blob_move_mutex：从同一连接导出 main 与 archive，并立刻在锁内 reflink 克隆 blobs。
+        std::error_code mk_ec;
+        std::filesystem::create_directories(staging / "archive", mk_ec);
+        exported = store_guard->export_consistent_databases(
+            staging / "jing.sqlite3", staging / "archive" / "jing-archive.sqlite3", failure,
+            [&](std::string &err) { return do_clone_all_blobs(err); });
+        if (exported && !std::filesystem::is_regular_file(staging / "archive" / "jing-archive.sqlite3")) {
+            std::error_code r_ec;
+            std::filesystem::remove(staging / "archive", r_ec); // 无归档库时清理空目录
+            if (std::filesystem::is_directory(staging / "archive" / "blobs")) {
+                // 极端情况有归档 blobs 但无归档库：保留目录
+                std::filesystem::create_directories(staging / "archive", r_ec);
+            }
+        }
+        if (exported) {
+            if (!copy_tree(source / "tools", staging / "tools", failure)) exported = false;
+        }
+    }
+    if (!store_guard) {
+        // 无 store 指针兜底：在 blob_move_mutex 下冻结 blob 搬移并在锁内依次导出主库/归档库与克隆 blobs。
+        std::lock_guard<std::mutex> bm_lk(jing::detail::blob_move_mutex());
+        exported = backup_sqlite(database, staging / "jing.sqlite3", failure);
+        if (exported && std::filesystem::is_regular_file(archive_source / "jing-archive.sqlite3")) {
+            std::error_code dec;
+            std::filesystem::create_directories(staging / "archive", dec);
+            exported = backup_sqlite(archive_source / "jing-archive.sqlite3",
+                                     staging / arch_db_rel, failure);
+        }
+        if (exported) exported = do_clone_all_blobs(failure);
+        if (exported) exported = copy_tree(source / "tools", staging / "tools", failure);
+        // 清理无文件的 archive 空目录（若不存在归档 blobs）
+        if (exported && !std::filesystem::is_regular_file(staging / arch_db_rel) &&
+            !std::filesystem::exists(staging / "archive" / "blobs")) {
+            std::error_code r_ec;
+            std::filesystem::remove(staging / "archive", r_ec);
+        }
+    }
+    if (!exported) {
         cleanup();
-        return std::unexpected(failure);
+        return std::unexpected(failure.empty() ? std::string("一致性快照导出失败") : failure);
     }
     {
-        const auto archive_source = source / "archive";
-        if (std::filesystem::is_directory(archive_source, error)) {
-            const auto archive_destination = staging / "archive";
-            std::filesystem::create_directories(
-                archive_destination, error);
-            if (error) {
-                cleanup();
-                return std::unexpected(
-                    "不能创建状态归档副本: " + error.message());
-            }
-            const auto archive_database =
-                archive_source / "jing-archive.sqlite3";
-            if (std::filesystem::is_regular_file(
-                    archive_database, error)) {
-                if (!backup_sqlite(
-                        archive_database,
-                        archive_destination /
-                            "jing-archive.sqlite3",
-                        failure)) {
-                    cleanup();
-                    return std::unexpected(failure);
-                }
-            }
-            if (!copy_blobs(
-                    archive_source / "blobs",
-                    archive_destination / "blobs",
-                    previous.empty()
-                        ? std::filesystem::path{}
-                        : previous / "archive" / "blobs",
-                    failure)) {
-                cleanup();
-                return std::unexpected(failure);
-            }
+        // DB-10：写 JSON manifest 记录快照一致性与 schema 版本（同时保留 README.txt 兼容原格式）。
+        nlohmann::json manifest = {
+            {"format", "jing-state-snapshot-v1"},
+            {"created_at_ms", static_cast<std::int64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count())},
+            {"user_version", 4},
+            {"archive_user_version", 4},
+            {"consistent_snapshot", true},
+            {"reflink_blobs", true},
+            {"hardlink_by_size", false},
+        };
+        std::ofstream mf(staging / "manifest.json", std::ios::binary | std::ios::trunc);
+        mf << manifest.dump(2) << "\n";
+        if (!mf) {
+            cleanup();
+            return std::unexpected("不能写入状态备份 manifest.json");
         }
     }
     {

@@ -2435,6 +2435,20 @@ if(LIBLIUI_BUILD_JING)
     add_test(NAME jing.sessions COMMAND libliui_jing_session_test)
     set_tests_properties(jing.sessions PROPERTIES TIMEOUT 20)
 
+    add_executable(libliui_jing_storage_r9_test
+        tests/jing/storage_r9_test.cpp
+        examples/jing/session_recall.cpp
+        examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_storage_r9_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+    target_link_libraries(libliui_jing_storage_r9_test PRIVATE
+        nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
+        Threads::Threads)
+    add_test(NAME jing.storage_r9 COMMAND libliui_jing_storage_r9_test)
+    set_tests_properties(jing.storage_r9 PROPERTIES TIMEOUT 30)
+
     add_executable(libliui_jing_backup_test
         tests/jing/backup_test.cpp
         examples/jing/backup.cpp)

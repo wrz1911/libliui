@@ -11,6 +11,9 @@
 #include <vector>
 
 namespace jing {
+// 内部公开包装：判断工具调用是否属于变更类（用于 before_tool checkpoint 合并过滤）。
+bool is_mutating_tool_for_checkpoint(std::string_view tool, std::string_view arguments);
+
 
 class SessionStore;
 

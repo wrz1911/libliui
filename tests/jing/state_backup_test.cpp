@@ -76,7 +76,7 @@ int main() {
     write_file(state / "snapshots" / "snap", "snapshot\n");
 
     const auto result =
-        jing::create_state_backup(state, root / "state-backups");
+        jing::create_state_backup(state, root / "state-backups", &store);
     check(result.has_value(), "create selective state backup");
     if (result) {
         const std::filesystem::path backup = result->path;
@@ -116,7 +116,7 @@ int main() {
         }
     }
     const auto second = jing::create_state_backup(
-        state, root / "state-backups");
+        state, root / "state-backups", &store);
     check(second.has_value(), "create second state backup");
     {
         bool hidden_left = false;
@@ -137,8 +137,9 @@ int main() {
             std::filesystem::path(result->path) / "blobs" / "blob-1",
             std::filesystem::path(second->path) / "blobs" / "blob-1",
             equivalent_error);
-        check(!equivalent_error && shared_blob,
-              "identical blob is hardlinked across state backups");
+        // DB-10：废除跨备份按 size 硬链接，reflink/复制后两份备份独立 inode（equivalent 应为 false）且内容一致。
+        check(!equivalent_error && !shared_blob,
+              "blobs are reflinked/copied with independent inodes (no cross-backup hardlink sharing)");
     }
     const auto nested = jing::create_state_backup(
         state, state / "inside");

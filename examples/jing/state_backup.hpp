@@ -5,6 +5,7 @@
 #include <string>
 
 namespace jing {
+class SessionStore;
 
 struct StateBackupResult {
     std::string path;
@@ -17,6 +18,7 @@ struct StateBackupResult {
  */
 [[nodiscard]] std::expected<StateBackupResult, std::string>
 create_state_backup(const std::filesystem::path &state_root,
-                    const std::filesystem::path &destination_root);
+                    const std::filesystem::path &destination_root,
+                    SessionStore *store_guard = nullptr);
 
 } // namespace jing

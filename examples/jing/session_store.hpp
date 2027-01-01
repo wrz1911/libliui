@@ -5,6 +5,8 @@
 #include <expected>
 #include <filesystem>
 #include <map>
+#include <functional>
+#include <vector>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -15,6 +17,7 @@
 #include <nlohmann/json.hpp>
 
 #include "storage_capabilities.hpp"
+#include "file_locks.hpp"
 
 struct sqlite3;
 
@@ -502,8 +505,13 @@ public:
     // 已提交时间线（绝不拼接两条时间线、不抵消 compact），当前会话内存 history_
     // 同步更新为最终落盘的有效结果（调用方应据此回灌 Agent 内存历史）。
     bool save_agent_history();
+    std::size_t gc_unreferenced_artifacts(std::uint64_t grace_ms);
     // R5（DB-03）：在后台 worker 线程按显式 session_id 定向落盘给定历史快照
     // （不修改 store 当前会话的 current_id_ 与全局 history_ 内存，避免异步落盘串会话）。
+    // R9 DB-10：同一 store_lock 内从同一连接导出 main/archive 并回调克隆 blobs（同一时刻一致快照）。
+    bool export_consistent_databases(const std::filesystem::path &main_dst, const std::filesystem::path &archive_dst,
+                                     std::string &error,
+                                     const std::function<bool(std::string &)> &clone_blobs_in_lock = {});
     bool save_history_snapshot_for(std::string_view session_id,
                                    const nlohmann::json &snapshot_history,
                                    bool *out_needs_resync = nullptr);
@@ -686,8 +694,11 @@ private:
     mutable std::shared_ptr<const std::vector<Entry>>
         entries_snapshot_;
     nlohmann::json history_ = nlohmann::json::array();
+    std::map<std::string, std::vector<std::uint64_t>> persisted_msg_hashes_;
+    std::map<std::string, std::int64_t> persisted_hash_version_;
     // 各会话当前已加载/保存的持久化 history_version 基准（用于乐观锁 CAS）。
     std::map<std::string, std::int64_t> history_versions_;
+    std::shared_ptr<void> writer_flock_; // 跨进程写者 flock 保活（须在 db_ 关闭后释放）
     int write_batch_depth_ = 0;
     bool write_batch_failed_ = false;
     bool last_history_save_forked_ = false;
@@ -696,6 +707,11 @@ private:
     bool insert_event_in_tx(std::string_view session_id, Entry::Channel channel,
                             Entry::Kind kind, std::string title, std::string text,
                             std::int64_t timestamp, std::string *out_target_title);
+    bool append_or_barrier_tx(const std::string &session_id, const nlohmann::json &hist,
+                              std::int64_t cur_version, std::int64_t &out_new_version,
+                              bool &out_wrote, const char *explicit_barrier_kind = nullptr,
+                              const std::vector<std::uint64_t> *precomputed_cur_hashes = nullptr,
+                              bool force_version_bump = false);
     bool save_history_cas_merge(const std::string &session_id,
                                 const nlohmann::json &incoming,
                                 bool update_current_memory);

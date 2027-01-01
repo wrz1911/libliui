@@ -36,6 +36,7 @@
 #include <sys/stat.h>
 
 #include <sqlite3.h>
+#include <sys/random.h>
 #include <zlib.h>
 #include <zstd.h>
 
@@ -49,8 +50,8 @@ constexpr std::uint64_t default_database_limit_bytes =
     1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t default_artifact_limit_bytes =
     512ull * 1024ull * 1024ull;
-constexpr int session_schema_version = 3;
-constexpr int archive_schema_version = 3;
+constexpr int session_schema_version = 4;
+constexpr int archive_schema_version = 4;
 constexpr std::size_t max_job_result_bytes = 8u * 1024u * 1024u;
 constexpr const char *sqlite_cache_pragma =
     "PRAGMA cache_size=-65536;";
@@ -573,10 +574,7 @@ bool read_history_version_only(sqlite3 *db, const std::string &session_id,
 bool read_session_state_row(sqlite3 *db, const std::string &session_id,
                             nlohmann::json &out_history,
                             std::int64_t &out_version);
-bool write_session_state_row(sqlite3 *db, const std::string &session_id,
-                             const nlohmann::json &history,
-                             std::int64_t new_version,
-                             const std::string *pre_dumped = nullptr);
+
 
 std::string compress_history(std::string_view json) {
     if (json.empty() || json.size() > history_uncompressed_limit) {
@@ -674,6 +672,155 @@ std::optional<std::string> decompress_history(std::string_view stored) {
     // Legacy plain JSON text.
     return std::string(stored);
 }
+
+std::string make_msg_uuid32() {
+    std::array<unsigned char, 16> b{};
+    std::size_t off = 0;
+    while (off < b.size()) {
+        const ssize_t n = ::getrandom(b.data() + off, b.size() - off, 0);
+        if (n > 0) { off += static_cast<std::size_t>(n); continue; }
+        if (n < 0 && errno == EINTR) continue;
+        break;
+    }
+    static constexpr char d[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(32);
+    for (unsigned char c : b) { out.push_back(d[c >> 4]); out.push_back(d[c & 15]); }
+    return out;
+}
+
+std::uint64_t hash_single_message(const nlohmann::json &m) {
+    const std::string s = m.dump();
+    std::uint64_t h = 14695981039346656037ULL;
+    for (unsigned char c : s) { h ^= c; h *= 1099511628211ULL; }
+    return h;
+}
+
+std::vector<std::uint64_t> hash_history_messages(const nlohmann::json &arr) {
+    std::vector<std::uint64_t> out;
+    if (arr.is_array()) {
+        out.reserve(arr.size());
+        for (const auto &m : arr) out.push_back(hash_single_message(m));
+    }
+    return out;
+}
+
+bool read_history_from_messages(sqlite3 *db, const std::string &sid,
+                                const char *state_tbl, const char *msg_tbl, const char *snap_tbl,
+                                nlohmann::json &out, std::int64_t &out_ver, bool do_repair) {
+    out = nlohmann::json::array();
+    out_ver = 0;
+    std::string base_snap;
+    {
+        Statement st(db, ("SELECT history_version, base_snapshot_id FROM " + std::string(state_tbl) + " WHERE session_id = ?").c_str());
+        if (!st) return false;
+        st.bind_text(1, sid);
+        if (st.step_row()) {
+            out_ver = sqlite3_column_int64(st.get(), 0);
+            base_snap = column_text(st.get(), 1);
+        }
+    }
+    std::int64_t after_seq = 0;
+    if (!base_snap.empty()) {
+        Statement sn(db, ("SELECT msg_seq, base_history FROM " + std::string(snap_tbl) + " WHERE snapshot_id = ? AND session_id = ?").c_str());
+        if (!sn) return false;
+        sn.bind_text(1, base_snap);
+        sn.bind_text(2, sid);
+        if (sn.step_row()) {
+            after_seq = sqlite3_column_int64(sn.get(), 0);
+            const auto txt = decompress_history(history_blob(sn.get(), 1));
+            if (txt) {
+                try {
+                    auto parsed = nlohmann::json::parse(*txt);
+                    if (parsed.is_array()) out = std::move(parsed);
+                } catch (...) {}
+            }
+        }
+    }
+    {
+        Statement q(db, ("SELECT content_json FROM " + std::string(msg_tbl) + " WHERE session_id = ? AND msg_seq > ? AND is_barrier = 0 ORDER BY msg_seq ASC").c_str());
+        if (!q) return false;
+        q.bind_text(1, sid);
+        q.bind_int64(2, after_seq);
+        while (q.step_row()) {
+            try {
+                nlohmann::json m = nlohmann::json::parse(column_text(q.get(), 0));
+                if (m.is_object()) out.push_back(std::move(m));
+            } catch (...) {}
+        }
+    }
+    if (do_repair && out.is_array()) repair_tool_pairing(out);
+    return true;
+}
+
+void collect_artifact_ids_walk(const nlohmann::json &node, std::vector<std::string> &out, int depth) {
+    if (depth > 4) return;
+    if (node.is_object()) {
+        for (auto it = node.begin(); it != node.end(); ++it) {
+            if (it.key() == "artifact_id" && it.value().is_string()) {
+                out.push_back(it.value().get<std::string>());
+            } else if (it.key() == "artifact" && it.value().is_object()) {
+                if (it.value().contains("id") && it.value()["id"].is_string()) {
+                    out.push_back(it.value()["id"].get<std::string>());
+                }
+            }
+            collect_artifact_ids_walk(it.value(), out, depth + 1);
+        }
+    } else if (node.is_array()) {
+        for (const auto &v : node) collect_artifact_ids_walk(v, out, depth + 1);
+    } else if (node.is_string()) {
+        const std::string s = node.get<std::string>();
+        if (s.size() > 2 && s.size() <= 262144 && s.find("artifact_id") != std::string::npos) {
+            const std::size_t fs = s.find_first_not_of(" \t\r\n");
+            if (fs != std::string::npos && (s[fs] == '{' || s[fs] == '[')) {
+                try { collect_artifact_ids_walk(nlohmann::json::parse(s), out, depth + 1); } catch (...) {}
+            }
+        }
+        std::size_t pos = 0;
+        while ((pos = s.find("artifact_id:", pos)) != std::string::npos) {
+            std::size_t p = pos + 12;
+            while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+            if (p + 32 <= s.size()) {
+                const std::string cand = s.substr(p, 32);
+                if (cand.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) out.push_back(cand);
+            }
+            pos += 12;
+        }
+    }
+}
+
+void register_artifact_refs_tx(sqlite3 *db, const std::string &sid, const char *ref_kind,
+                               const std::string &item_key, const nlohmann::json &node) {
+    std::vector<std::string> ids;
+    collect_artifact_ids_walk(node, ids, 0);
+    if (ids.empty()) return;
+    std::vector<std::string> uniq;
+    for (const auto &id : ids) {
+        if (id.empty() || id.size() > 128) continue;
+        if (std::find(uniq.begin(), uniq.end(), id) == uniq.end()) uniq.push_back(id);
+    }
+    for (const auto &id : uniq) {
+        {
+            Statement ex(db, "SELECT 1 FROM artifacts WHERE id = ? LIMIT 1");
+            if (!ex) continue;
+            ex.bind_text(1, id);
+            if (!ex.step_row()) continue;
+        }
+        Statement ins(db, "INSERT OR IGNORE INTO artifact_refs(artifact_id, ref_kind, session_id, item_key, created_at) VALUES(?,?,?,?,?)");
+        if (!ins) continue;
+        ins.bind_text(1, id); ins.bind_text(2, ref_kind); ins.bind_text(3, sid);
+        ins.bind_text(4, item_key); ins.bind_int64(5, now_ms());
+        (void)ins.step_done();
+    }
+}
+
+bool read_session_state_row(sqlite3 *db, const std::string &session_id,
+                            nlohmann::json &out_history,
+                            std::int64_t &out_version) {
+    return read_history_from_messages(db, session_id, "session_state", "session_messages",
+                                      "history_snapshots", out_history, out_version, true);
+}
+
 
 
 std::string escape_fts(std::string_view input) {
@@ -874,6 +1021,18 @@ SessionStore::open(std::string_view root) {
     }
     const std::string database_path =
         (store.root_ / "jing.sqlite3").string();
+    // R9 ⑥ 跨进程单写者硬约束：在任何 sqlite3_open_v2 / 版本删库重建之前先拿固定写者锁。
+    {
+        bool flock_ok = false;
+        auto fl = std::make_shared<jing::detail::FlockGuard>(
+            store.root_ / "jing-writer.lock", 0, &flock_ok);
+        if (!flock_ok || !*fl) {
+            return std::unexpected(
+                "single writer lock held: state directory is already opened by another writer process: " +
+                store.root_.string());
+        }
+        store.writer_flock_ = std::move(fl);
+    }
     const bool database_existed =
         std::filesystem::exists(database_path, error) && !error;
     const int opened = sqlite3_open_v2(
@@ -967,6 +1126,9 @@ SessionStore::open(std::string_view root) {
                     remove_error.message());
             }
         }
+        std::error_code blob_clean_ec;
+        std::filesystem::remove_all(store.root_ / "blobs", blob_clean_ec);
+        std::filesystem::remove_all(store.root_ / "archive" / "blobs", blob_clean_ec);
         // 主库丢弃重建时同步清理归档库文件，避免主库 archived_sessions 清空后
         // 旧归档库残留行/旧主键成为孤儿并导致后续归档撞 UNIQUE 永久失败。
         {
@@ -1039,6 +1201,7 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       entries_snapshot_(std::move(other.entries_snapshot_)),
       history_(std::move(other.history_)),
       history_versions_(std::move(other.history_versions_)),
+      writer_flock_(std::move(other.writer_flock_)),
       current_id_(std::move(other.current_id_)),
       current_title_(std::move(other.current_title_)),
       current_parent_id_(std::move(other.current_parent_id_)),
@@ -1058,6 +1221,7 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
 SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
     if (this != &other) {
         close_session_db(db_);
+        writer_flock_.reset();
         root_ = std::move(other.root_);
         mutex_ = std::move(other.mutex_);
         db_ = std::exchange(other.db_, nullptr);
@@ -1070,6 +1234,7 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
             std::move(other.entries_snapshot_);
         history_ = std::move(other.history_);
         history_versions_ = std::move(other.history_versions_);
+        writer_flock_ = std::move(other.writer_flock_);
       current_id_ = std::move(other.current_id_);
       current_title_ = std::move(other.current_title_);
       current_parent_id_ = std::move(other.current_parent_id_);
@@ -1091,6 +1256,56 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
 
 SessionStore::~SessionStore() {
     close_session_db(db_);
+    writer_flock_.reset();
+}
+
+bool SessionStore::export_consistent_databases(
+    const std::filesystem::path &main_dst,
+    const std::filesystem::path &archive_dst, std::string &error,
+    const std::function<bool(std::string &)> &clone_blobs_in_lock) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr) { error = "数据库未打开"; return false; }
+    std::lock_guard<std::mutex> move_lock(jing::detail::blob_move_mutex());
+    auto backup_one = [&](const char *src_schema, const std::filesystem::path &dst) -> bool {
+        std::error_code ec;
+        std::filesystem::remove(dst, ec);
+        sqlite3 *out_db = nullptr;
+        if (sqlite3_open_v2(dst.string().c_str(), &out_db,
+                            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX,
+                            nullptr) != SQLITE_OK) {
+            error = out_db != nullptr ? sqlite3_errmsg(out_db) : "open backup dest failed";
+            if (out_db) sqlite3_close(out_db);
+            return false;
+        }
+        sqlite3_backup *bk = sqlite3_backup_init(out_db, "main", db_, src_schema);
+        bool ok = bk != nullptr;
+        while (ok) {
+            const int step = sqlite3_backup_step(bk, -1);
+            if (step == SQLITE_DONE) break;
+            if (step == SQLITE_BUSY || step == SQLITE_LOCKED) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                continue;
+            }
+            ok = false; break;
+        }
+        if (bk) sqlite3_backup_finish(bk);
+        sqlite3_close(out_db);
+        if (!ok) error = std::string("sqlite backup failed for ") + src_schema;
+        return ok;
+    };
+    if (!backup_one("main", main_dst)) return false;
+    {
+        Statement chk(db_, "PRAGMA database_list;");
+        bool has_archive = false;
+        while (chk && chk.step_row()) {
+            if (column_text(chk.get(), 1) == "archive") { has_archive = true; break; }
+        }
+        if (has_archive && std::filesystem::exists(root_ / "archive" / "jing-archive.sqlite3")) {
+            if (!backup_one("archive", archive_dst)) return false;
+        }
+    }
+    if (clone_blobs_in_lock && !clone_blobs_in_lock(error)) return false;
+    return true;
 }
 
 namespace {
@@ -1258,9 +1473,42 @@ bool SessionStore::ensure_schema() {
         CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
         CREATE TABLE IF NOT EXISTS session_state(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-            history TEXT NOT NULL,
-            history_version INTEGER NOT NULL DEFAULT 0
+            history TEXT NOT NULL DEFAULT '[]',
+            history_version INTEGER NOT NULL DEFAULT 0,
+            base_snapshot_id TEXT NOT NULL DEFAULT '',
+            head_msg_seq INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS session_messages(
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            msg_seq INTEGER NOT NULL,
+            msg_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content_json TEXT NOT NULL,
+            is_barrier INTEGER NOT NULL DEFAULT 0,
+            barrier_kind TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY(session_id, msg_seq)
+        );
+        CREATE INDEX IF NOT EXISTS session_messages_msgid ON session_messages(session_id, msg_id);
+        CREATE TABLE IF NOT EXISTS history_snapshots(
+            snapshot_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            msg_seq INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            base_history BLOB NOT NULL,
+            history_version INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS history_snapshots_sid ON history_snapshots(session_id, msg_seq);
+        CREATE TABLE IF NOT EXISTS artifact_refs(
+            artifact_id TEXT NOT NULL,
+            ref_kind TEXT NOT NULL,
+            session_id TEXT NOT NULL DEFAULT '',
+            item_key TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY(artifact_id, ref_kind, item_key)
+        );
+        CREATE INDEX IF NOT EXISTS artifact_refs_aid ON artifact_refs(artifact_id);
         CREATE TABLE IF NOT EXISTS user_checkpoints(
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
             entry_seq INTEGER NOT NULL,
@@ -1564,6 +1812,7 @@ bool SessionStore::ensure_archive() {
             sqlite3_close(probe);
         }
         if (uv != archive_schema_version) {
+            { std::error_code b_ec; std::filesystem::remove_all(root_ / "archive" / "blobs", b_ec); }
             remove_archive_files();
         }
     }
@@ -1706,8 +1955,30 @@ bool SessionStore::ensure_archive() {
         END;
         CREATE TABLE IF NOT EXISTS archived_session_state(
             session_id TEXT PRIMARY KEY,
-            history TEXT NOT NULL,
-            history_version INTEGER NOT NULL DEFAULT 1
+            history TEXT NOT NULL DEFAULT '[]',
+            history_version INTEGER NOT NULL DEFAULT 1,
+            base_snapshot_id TEXT NOT NULL DEFAULT '',
+            head_msg_seq INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS archived_session_messages(
+            session_id TEXT NOT NULL,
+            msg_seq INTEGER NOT NULL,
+            msg_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content_json TEXT NOT NULL,
+            is_barrier INTEGER NOT NULL DEFAULT 0,
+            barrier_kind TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY(session_id, msg_seq)
+        );
+        CREATE TABLE IF NOT EXISTS archived_history_snapshots(
+            snapshot_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            msg_seq INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            base_history BLOB NOT NULL,
+            history_version INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS archived_user_checkpoints(
             session_id TEXT NOT NULL,
@@ -2536,6 +2807,12 @@ bool SessionStore::delete_session_tree(std::string_view id,
                         session_id) &&
              run_delete("DELETE FROM session_state WHERE session_id = ?",
                         session_id) &&
+             run_delete("DELETE FROM session_messages WHERE session_id = ?",
+                        session_id) &&
+             run_delete("DELETE FROM history_snapshots WHERE session_id = ?",
+                        session_id) &&
+             run_delete("DELETE FROM artifact_refs WHERE session_id = ?",
+                        session_id) &&
              run_delete(
                  "DELETE FROM user_checkpoints WHERE session_id = ?",
                  session_id) &&
@@ -2571,6 +2848,10 @@ bool SessionStore::delete_session_tree(std::string_view id,
                            session_id) &&
                 run_delete("DELETE FROM archive.archived_session_state WHERE session_id = ?",
                            session_id) &&
+                run_delete("DELETE FROM archive.archived_session_messages WHERE session_id = ?",
+                           session_id) &&
+                run_delete("DELETE FROM archive.archived_history_snapshots WHERE session_id = ?",
+                           session_id) &&
                 run_delete("DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?",
                            session_id);
             if (!step_ok) {
@@ -2587,6 +2868,7 @@ bool SessionStore::delete_session_tree(std::string_view id,
     }
     for (const std::string &sid : tree) {
         history_versions_.erase(sid);
+    persisted_msg_hashes_.erase(sid);
     }
     (void)reload_sessions();
     if (deleted_sessions != nullptr) {
@@ -4275,25 +4557,8 @@ bool SessionStore::load_current(std::string_view id,
     std::reverse(entries.begin(), entries.end());
     nlohmann::json history = nlohmann::json::array();
     std::int64_t loaded_history_version = 0;
-    Statement state(db_,
-                    "SELECT history, history_version FROM session_state WHERE session_id = ?");
-    if (state) {
-        state.bind_text(1, id);
-        if (state.step_row()) {
-            loaded_history_version = sqlite3_column_int64(state.get(), 1);
-            const auto text =
-                decompress_history(history_blob(state.get(), 0));
-            if (text) {
-                try {
-                    const nlohmann::json parsed =
-                        nlohmann::json::parse(*text);
-                    if (parsed.is_array()) {
-                        history = parsed;
-                    }
-                } catch (...) {
-                }
-            }
-        }
+    if (!read_session_state_row(db_, std::string(id), history, loaded_history_version)) {
+        return false;
     }
     model_.clear();
     reasoning_effort_.clear();
@@ -4347,8 +4612,10 @@ bool SessionStore::load_current(std::string_view id,
     updated_at_ = updated;
     entries_ = std::move(entries);
     entries_snapshot_.reset();
-    history_ = std::move(history);
     history_versions_[current_id_] = loaded_history_version;
+    persisted_msg_hashes_[current_id_] = hash_history_messages(history);
+    persisted_hash_version_[current_id_] = loaded_history_version;
+    history_ = std::move(history);
     current_entry_count_ = total_entries;
     next_entry_id_ = max_id + 1;
     return true;
@@ -4409,9 +4676,19 @@ bool SessionStore::archive_one_session(std::string_view session_id) {
                         "WHERE session_id = ?") &&
                     exec_bind1(
                         "INSERT OR REPLACE INTO archive.archived_session_state("
-                        "session_id, history, history_version) "
-                        "SELECT session_id, history, history_version "
+                        "session_id, history, history_version, base_snapshot_id, head_msg_seq) "
+                        "SELECT session_id, history, history_version, base_snapshot_id, head_msg_seq "
                         "FROM main.session_state WHERE session_id = ?") &&
+                    exec_bind1(
+                        "INSERT OR REPLACE INTO archive.archived_session_messages("
+                        "session_id, msg_seq, msg_id, role, content_json, is_barrier, barrier_kind, created_at) "
+                        "SELECT session_id, msg_seq, msg_id, role, content_json, is_barrier, barrier_kind, created_at "
+                        "FROM main.session_messages WHERE session_id = ?") &&
+                    exec_bind1(
+                        "INSERT OR REPLACE INTO archive.archived_history_snapshots("
+                        "snapshot_id, session_id, msg_seq, kind, base_history, history_version, created_at) "
+                        "SELECT snapshot_id, session_id, msg_seq, kind, base_history, history_version, created_at "
+                        "FROM main.history_snapshots WHERE session_id = ?") &&
                     exec_bind1(
                         "INSERT OR IGNORE INTO archive.archived_user_checkpoints("
                         "session_id, entry_seq, history, created_at) "
@@ -4474,6 +4751,8 @@ bool SessionStore::archive_one_session(std::string_view session_id) {
                 exec_bind1("DELETE FROM main.events WHERE session_id = ?") &&
                 exec_bind1("DELETE FROM main.operations WHERE session_id = ?") &&
                 exec_bind1("DELETE FROM main.session_state WHERE session_id = ?") &&
+                exec_bind1("DELETE FROM main.session_messages WHERE session_id = ?") &&
+                exec_bind1("DELETE FROM main.history_snapshots WHERE session_id = ?") &&
                 exec_bind1("DELETE FROM main.user_checkpoints WHERE session_id = ?");
         }
         if (!clean_ok || !exec_sql(db_, "COMMIT;")) {
@@ -4503,12 +4782,16 @@ bool SessionStore::archive_one_session(std::string_view session_id) {
         {
             std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
             Statement hot_refs(
-                db_, "SELECT 1 FROM main.events WHERE artifact_id = ? LIMIT 1");
+                db_, "SELECT 1 FROM main.events WHERE artifact_id = ? "
+                     "UNION ALL SELECT 1 FROM artifact_refs WHERE artifact_id = ? AND session_id != ? LIMIT 1");
             if (!hot_refs) continue;
             hot_refs.bind_text(1, artifact);
+            hot_refs.bind_text(2, artifact);
+            hot_refs.bind_text(3, session_id);
             if (hot_refs.step_row()) continue;
         }
         std::error_code error;
+        std::lock_guard<std::mutex> blob_mv_lk(jing::detail::blob_move_mutex());
         const auto hot = root_ / "blobs" / artifact;
         const auto cold = root_ / "archive" / "blobs" / artifact;
         if (!std::filesystem::exists(hot, error) || error) {
@@ -4575,9 +4858,19 @@ bool SessionStore::thaw_archived_session(std::string_view session_id) {
             "WHERE session_id = ?") &&
         exec_bind1(
             "INSERT OR IGNORE INTO main.session_state("
-            "session_id, history, history_version) "
-            "SELECT session_id, history, history_version "
+            "session_id, history, history_version, base_snapshot_id, head_msg_seq) "
+            "SELECT session_id, history, history_version, base_snapshot_id, head_msg_seq "
             "FROM archive.archived_session_state WHERE session_id = ?") &&
+        exec_bind1(
+            "INSERT OR IGNORE INTO main.session_messages("
+            "session_id, msg_seq, msg_id, role, content_json, is_barrier, barrier_kind, created_at) "
+            "SELECT session_id, msg_seq, msg_id, role, content_json, is_barrier, barrier_kind, created_at "
+            "FROM archive.archived_session_messages WHERE session_id = ?") &&
+        exec_bind1(
+            "INSERT OR IGNORE INTO main.history_snapshots("
+            "snapshot_id, session_id, msg_seq, kind, base_history, history_version, created_at) "
+            "SELECT snapshot_id, session_id, msg_seq, kind, base_history, history_version, created_at "
+            "FROM archive.archived_history_snapshots WHERE session_id = ?") &&
         exec_bind1(
             "INSERT OR IGNORE INTO main.user_checkpoints("
             "session_id, entry_seq, history, created_at) "
@@ -4600,6 +4893,10 @@ bool SessionStore::thaw_archived_session(std::string_view session_id) {
                 "DELETE FROM archive.archived_operations WHERE session_id = ?") &&
             exec_bind1(
                 "DELETE FROM archive.archived_session_state WHERE session_id = ?") &&
+            exec_bind1(
+                "DELETE FROM archive.archived_session_messages WHERE session_id = ?") &&
+            exec_bind1(
+                "DELETE FROM archive.archived_history_snapshots WHERE session_id = ?") &&
             exec_bind1(
                 "DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?");
         if (phase2_ok) {
@@ -4676,6 +4973,8 @@ bool SessionStore::reconcile_archive_state() {
             (void)del_one("DELETE FROM archive.archived_events WHERE session_id = ?");
             (void)del_one("DELETE FROM archive.archived_operations WHERE session_id = ?");
             (void)del_one("DELETE FROM archive.archived_session_state WHERE session_id = ?");
+            (void)del_one("DELETE FROM archive.archived_session_messages WHERE session_id = ?");
+            (void)del_one("DELETE FROM archive.archived_history_snapshots WHERE session_id = ?");
             (void)del_one("DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?");
             (void)del_one("DELETE FROM main.archived_sessions WHERE session_id = ?");
         }
@@ -4685,6 +4984,22 @@ bool SessionStore::reconcile_archive_state() {
 
 std::size_t SessionStore::archive_idle_sessions(
     std::time_t now, bool capacity_pressure) {
+    // R9 DB-07 后台宽限 GC：由 StorageActor 维护调用链驱动（10 分钟节流一次，绝不在此频繁扫表）。
+    {
+        static std::atomic<std::int64_t> last_auto_gc_ms{0};
+        const auto now_ms_v = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        std::int64_t prev = last_auto_gc_ms.load(std::memory_order_relaxed);
+        if (now_ms_v - prev >= 10 * 60 * 1000 &&
+            last_auto_gc_ms.compare_exchange_strong(prev, now_ms_v)) {
+            std::uint64_t grace_ms = 3600000ull;
+            if (const char *env_g = std::getenv("JING_ARTIFACT_GC_GRACE_MS"); env_g != nullptr && *env_g != '\0') {
+                const unsigned long v = std::strtoul(env_g, nullptr, 10);
+                if (v <= 86400000ul) grace_ms = static_cast<std::uint64_t>(v);
+            }
+            (void)gc_unreferenced_artifacts(grace_ms);
+        }
+    }
     std::unique_lock<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || archive_in_progress_) {
         return 0;
@@ -4833,6 +5148,8 @@ SessionStore::prune_archived_sessions(std::int64_t max_age_days) {
             run("DELETE FROM archive.archived_events WHERE session_id = ?") &&
             run("DELETE FROM archive.archived_operations WHERE session_id = ?") &&
             run("DELETE FROM archive.archived_session_state WHERE session_id = ?") &&
+            run("DELETE FROM archive.archived_session_messages WHERE session_id = ?") &&
+            run("DELETE FROM archive.archived_history_snapshots WHERE session_id = ?") &&
             run("DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?") &&
             run("DELETE FROM archived_sessions WHERE session_id = ?") &&
             run("DELETE FROM sessions WHERE id = ?");
@@ -5533,10 +5850,6 @@ SessionStore::put_artifact(std::string_view data,
     if (db_ == nullptr) {
         return std::unexpected("会话数据库未打开");
     }
-    std::string quota_reason;
-    if (!artifact_storage_available(data.size(), quota_reason)) {
-        return std::unexpected(quota_reason);
-    }
     std::string content_hash;
     if (media_type.starts_with("text/")) {
         content_hash = artifact_text_hash(data);
@@ -5591,7 +5904,13 @@ SessionStore::put_artifact(std::string_view data,
     }
     std::string id;
     {
-        Statement id_statement(
+            {
+        std::string quota_reason;
+        if (!artifact_storage_available(data.size(), quota_reason)) {
+            return std::unexpected(quota_reason);
+        }
+    }
+Statement id_statement(
             db_, "SELECT lower(hex(randomblob(16)))");
         if (!id_statement || !id_statement.step_row()) {
             return std::unexpected("不能生成 artifact id");
@@ -5890,12 +6209,18 @@ bool SessionStore::delete_artifact(std::string_view id) {
             "SELECT 1 FROM events WHERE artifact_id = ? "
             "UNION ALL "
             "SELECT 1 FROM archive.archived_events WHERE artifact_id = ? "
+            "UNION ALL "
+            "SELECT 1 FROM artifact_refs WHERE artifact_id = ? "
+            "UNION ALL "
+            "SELECT 1 FROM jobs WHERE result LIKE '%' || ? || '%' "
             "LIMIT 1");
         if (!references) {
             return false;
         }
         references.bind_text(1, id);
         references.bind_text(2, id);
+        references.bind_text(3, id);
+        references.bind_text(4, id);
         if (references.step_row()) {
             return false;
         }
@@ -5960,6 +6285,55 @@ std::size_t SessionStore::retain_artifacts(
     return removed;
 }
 
+std::size_t SessionStore::gc_unreferenced_artifacts(std::uint64_t grace_ms) {
+    std::vector<std::string> removed_ids;
+    {
+        std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+        if (db_ == nullptr) return 0;
+        const std::int64_t cutoff = now_ms() - static_cast<std::int64_t>(grace_ms);
+        std::vector<std::string> candidates;
+        {
+            Statement q(db_, "SELECT id FROM artifacts WHERE created_at < ? LIMIT 500");
+            if (q) {
+                q.bind_int64(1, cutoff);
+                while (q.step_row()) candidates.push_back(column_text(q.get(), 0));
+            }
+        }
+        if (candidates.empty()) return 0;
+        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) return 0;
+        for (const auto &id : candidates) {
+            bool referenced = false;
+            {
+                Statement r(db_,
+                    "SELECT 1 FROM artifact_refs WHERE artifact_id = ? "
+                    "UNION ALL SELECT 1 FROM events WHERE artifact_id = ? "
+                    "UNION ALL SELECT 1 FROM archive.archived_events WHERE artifact_id = ? "
+                    "UNION ALL SELECT 1 FROM jobs WHERE result LIKE '%' || ? || '%' LIMIT 1");
+                if (r) {
+                    r.bind_text(1, id); r.bind_text(2, id); r.bind_text(3, id); r.bind_text(4, id);
+                    if (r.step_row()) referenced = true;
+                }
+            }
+            if (referenced) continue;
+            Statement del(db_, "DELETE FROM artifacts WHERE id = ?");
+            if (del) {
+                del.bind_text(1, id);
+                if (del.step_done()) removed_ids.push_back(id);
+            }
+        }
+        if (!exec_sql(db_, "COMMIT;")) {
+            (void)exec_sql(db_, "ROLLBACK;");
+            return 0;
+        }
+    }
+    for (const auto &id : removed_ids) {
+        std::error_code ec;
+        std::filesystem::remove(root_ / "blobs" / id, ec);
+        std::filesystem::remove(root_ / "archive" / "blobs" / id, ec);
+    }
+    return removed_ids.size();
+}
+
 std::uint64_t SessionStore::append(Entry::Channel channel,
                                    Entry::Kind kind, std::string title,
                                    std::string text,
@@ -5996,10 +6370,8 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
             entry.text =
                 artifact_preview(entry.text, artifact->id);
         } else {
-            entry.text =
-                artifact_omitted_preview(entry.text,
-                                          artifact.error());
-            search_text = entry.text;
+            entry.text = artifact_omitted_preview(entry.text, artifact.error());
+            // DB-07：保留 search_text 全文，不砍原文。
         }
     }
     const std::int64_t updated = now_ms();
@@ -6043,6 +6415,15 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
         insert.bind_text(8, entry.artifact_id);
         insert.bind_text(9, entry.text);
         if (!insert.step_done()) {
+        if (!entry.artifact_id.empty()) {
+            Statement ar(db_, "INSERT OR IGNORE INTO artifact_refs(artifact_id, ref_kind, session_id, item_key, created_at) VALUES(?,'event',?,?,?)");
+            if (ar) {
+                ar.bind_text(1, entry.artifact_id); ar.bind_text(2, current_id_);
+                ar.bind_text(3, (current_id_ + ":ev:" + std::to_string(entry.id)).c_str());
+                ar.bind_int64(4, now_ms());
+                (void)ar.step_done();
+            }
+        }
             return false;
         }
         Statement update(
@@ -6114,9 +6495,8 @@ bool SessionStore::insert_event_in_tx(
             stored_text =
                 artifact_preview(stored_text, artifact->id);
         } else {
-            stored_text =
-                artifact_omitted_preview(stored_text, artifact.error());
-            search_text = stored_text;
+            stored_text = artifact_omitted_preview(stored_text, artifact.error());
+            // DB-07：保留 search_text 全文，不砍原文。
         }
     }
     std::int64_t next_seq = 1;
@@ -6171,6 +6551,15 @@ bool SessionStore::insert_event_in_tx(
     }
     if (out_target_title != nullptr) {
         *out_target_title = std::move(target_title);
+    }
+    if (!artifact_id_text.empty()) {
+        Statement ar(db_, "INSERT OR IGNORE INTO artifact_refs(artifact_id, ref_kind, session_id, item_key, created_at) VALUES(?,'event',?,?,?)");
+        if (ar) {
+            ar.bind_text(1, artifact_id_text); ar.bind_text(2, session_id);
+            ar.bind_text(3, (std::string(session_id) + ":ev:" + std::to_string(next_seq)).c_str());
+            ar.bind_int64(4, now_ms());
+            (void)ar.step_done();
+        }
     }
     return true;
 }
@@ -6316,8 +6705,8 @@ bool SessionStore::merge_events_atomic(
                 {"merged_context", true}
             });
             repair_tool_pairing(next_hist);
-            next_ver = cur_ver + 1;
-            if (!write_session_state_row(db_, tid, next_hist, next_ver)) {
+            bool hist_wrote = false;
+            if (!append_or_barrier_tx(tid, next_hist, cur_ver, next_ver, hist_wrote, "merge")) {
                 ok = false;
             }
         }
@@ -6397,30 +6786,7 @@ bool SessionStore::run_write_batch(const std::function<bool()> &fn) {
 
 namespace {
 
-bool write_session_state_row(sqlite3 *db, const std::string &session_id,
-                             const nlohmann::json &history,
-                             std::int64_t new_version,
-                             const std::string *pre_dumped) {
-    Statement statement(
-        db,
-        "INSERT INTO session_state(session_id, history, history_version) "
-        "VALUES(?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET "
-        "history = excluded.history, "
-        "history_version = excluded.history_version");
-    if (!statement) {
-        return false;
-    }
-    statement.bind_text(1, session_id);
-    const std::string owned_json = pre_dumped != nullptr ? std::string{} : history.dump();
-    const std::string &json = pre_dumped != nullptr ? *pre_dumped : owned_json;
-    const std::string compressed = compress_history(json);
-    if (compressed.empty()) {
-        return false;
-    }
-    statement.bind_blob(2, compressed);
-    statement.bind_int64(3, new_version);
-    return statement.step_done();
-}
+
 
 // 只读 history_version 整数列：无冲突 CAS 预检不读取/解压/解析旧 history blob。
 // 行不存在时 out_version=0 且返回 true；仅 SQL 准备失败返回 false。
@@ -6439,42 +6805,141 @@ bool read_history_version_only(sqlite3 *db, const std::string &session_id,
     return true;
 }
 
-bool read_session_state_row(sqlite3 *db, const std::string &session_id,
-                            nlohmann::json &out_history,
-                            std::int64_t &out_version) {
-    out_history = nlohmann::json::array();
-    out_version = 0;
-    Statement select(
-        db, "SELECT history, history_version FROM session_state WHERE session_id = ?");
-    if (!select) {
-        return false;
-    }
-    select.bind_text(1, session_id);
-    if (select.step_row()) {
-        out_version = sqlite3_column_int64(select.get(), 1);
-        const auto text = decompress_history(history_blob(select.get(), 0));
-        if (text) {
-            try {
-                const nlohmann::json parsed = nlohmann::json::parse(*text);
-                if (parsed.is_array()) {
-                    out_history = parsed;
-                }
-            } catch (...) {
-            }
-        }
-    }
-    return true;
-}
+
 
 } // namespace
+
+bool SessionStore::append_or_barrier_tx(const std::string &sid, const nlohmann::json &hist,
+                                         std::int64_t cur_version, std::int64_t &out_new_version,
+                                         bool &out_wrote, const char *explicit_barrier_kind,
+                                         const std::vector<std::uint64_t> *precomputed_cur_hashes,
+                                         bool force_version_bump) {
+    out_new_version = cur_version;
+    out_wrote = false;
+    if (db_ == nullptr || sid.empty() || !hist.is_array()) return false;
+
+    std::vector<std::uint64_t> prev_hashes;
+    const auto pv_it = persisted_hash_version_.find(sid);
+    if (pv_it != persisted_hash_version_.end() && pv_it->second == cur_version &&
+        persisted_msg_hashes_.count(sid) != 0) {
+        prev_hashes = persisted_msg_hashes_[sid];
+    } else {
+        // 缓存版本与磁盘 cur_version 不符（被其它实例推进过）：以 DB 当前重放为 diff 基准，绝不拿过期指纹。
+        nlohmann::json raw_disk = nlohmann::json::array();
+        std::int64_t dver = 0;
+        if (!read_history_from_messages(db_, sid, "session_state", "session_messages",
+                                        "history_snapshots", raw_disk, dver, true)) return false;
+        prev_hashes = hash_history_messages(raw_disk);
+        persisted_msg_hashes_[sid] = prev_hashes;
+        persisted_hash_version_[sid] = cur_version;
+    }
+    std::vector<std::uint64_t> cur_hashes = precomputed_cur_hashes != nullptr
+        ? *precomputed_cur_hashes : hash_history_messages(hist);
+    if (prev_hashes == cur_hashes) {
+        if (!force_version_bump) return true;
+        // 冲突合并保留 disk 原时间线：内容零新增行，但仍按原 CAS 契约推进 history_version。
+        out_new_version = cur_version + 1;
+        Statement upv(db_, "UPDATE session_state SET history_version = ? WHERE session_id = ?");
+        if (!upv) return false;
+        upv.bind_int64(1, out_new_version); upv.bind_text(2, sid);
+        if (!upv.step_done()) return false;
+        persisted_hash_version_[sid] = out_new_version;
+        history_versions_[sid] = out_new_version;
+        out_wrote = true;
+        return true;
+    }
+
+    std::size_t common = 0;
+    const std::size_t min_n = std::min(prev_hashes.size(), cur_hashes.size());
+    while (common < min_n && prev_hashes[common] == cur_hashes[common]) ++common;
+    const bool pure_append = (common == prev_hashes.size());
+
+    std::string base_snap;
+    std::int64_t head_seq = 0;
+    {
+        Statement st(db_, "SELECT base_snapshot_id, head_msg_seq FROM session_state WHERE session_id = ?");
+        if (!st) return false;
+        st.bind_text(1, sid);
+        if (st.step_row()) {
+            base_snap = column_text(st.get(), 0);
+            head_seq = sqlite3_column_int64(st.get(), 1);
+        } else {
+            Statement ins(db_, "INSERT INTO session_state(session_id, history, history_version, base_snapshot_id, head_msg_seq) VALUES(?, '[]', 0, '', 0)");
+            if (!ins) return false;
+            ins.bind_text(1, sid);
+            if (!ins.step_done()) return false;
+        }
+    }
+
+    if (pure_append) {
+        for (std::size_t i = prev_hashes.size(); i < cur_hashes.size(); ++i) {
+            const std::string mid = make_msg_uuid32();
+            head_seq += 1;
+            const std::string cj = hist[i].dump();
+            const std::string role = hist[i].value("role", std::string(""));
+            Statement ins(db_, "INSERT INTO session_messages(session_id, msg_seq, msg_id, role, content_json, is_barrier, barrier_kind, created_at) VALUES(?,?,?,?,?,0,'',?)");
+            if (!ins) return false;
+            ins.bind_text(1, sid); ins.bind_int64(2, head_seq); ins.bind_text(3, mid);
+            ins.bind_text(4, role); ins.bind_text(5, cj); ins.bind_int64(6, now_ms());
+            if (!ins.step_done()) return false;
+            register_artifact_refs_tx(db_, sid, "message", mid, hist[i]);
+        }
+    } else {
+        std::string kind = explicit_barrier_kind != nullptr ? std::string(explicit_barrier_kind) : std::string();
+        if (kind.empty()) {
+            std::string first_c;
+            if (!hist.empty() && hist[0].is_object() && hist[0].contains("content") && hist[0]["content"].is_string()) {
+                first_c = hist[0]["content"].get<std::string>();
+            }
+            if (first_c.find("【较早对话摘要】") != std::string::npos) kind = "compact";
+            else kind = "rewrite_or_truncate";
+        }
+        const std::string snapshot_id = make_msg_uuid32();
+        const std::string mid = make_msg_uuid32();
+        head_seq += 1;
+        {
+            Statement ins(db_, "INSERT INTO session_messages(session_id, msg_seq, msg_id, role, content_json, is_barrier, barrier_kind, created_at) VALUES(?,?,?,'barrier',?,1,?,?)");
+            if (!ins) return false;
+            const std::string bj = nlohmann::json{{"kind", kind}, {"snapshot_id", snapshot_id}, {"base_size", hist.size()}}.dump();
+            ins.bind_text(1, sid); ins.bind_int64(2, head_seq); ins.bind_text(3, mid);
+            ins.bind_text(4, bj); ins.bind_text(5, kind); ins.bind_int64(6, now_ms());
+            if (!ins.step_done()) return false;
+        }
+        const std::string compressed = compress_history(hist.dump());
+        if (compressed.empty()) return false;
+        {
+            Statement sps(db_, "INSERT INTO history_snapshots(snapshot_id, session_id, msg_seq, kind, base_history, history_version, created_at) VALUES(?,?,?,?,?,?,?)");
+            if (!sps) return false;
+            sps.bind_text(1, snapshot_id); sps.bind_text(2, sid); sps.bind_int64(3, head_seq);
+            sps.bind_text(4, kind); sps.bind_blob(5, compressed);
+            sps.bind_int64(6, cur_version + 1); sps.bind_int64(7, now_ms());
+            if (!sps.step_done()) return false;
+        }
+        base_snap = snapshot_id;
+        register_artifact_refs_tx(db_, sid, "snapshot", snapshot_id, hist);
+    }
+
+    out_new_version = cur_version + 1;
+    Statement up(db_, "INSERT INTO session_state(session_id, history, history_version, base_snapshot_id, head_msg_seq) "
+                      "VALUES(?, '[]', ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET "
+                      "history = '[]', history_version = excluded.history_version, "
+                      "base_snapshot_id = excluded.base_snapshot_id, head_msg_seq = excluded.head_msg_seq");
+    if (!up) return false;
+    up.bind_text(1, sid); up.bind_int64(2, out_new_version);
+    up.bind_text(3, base_snap); up.bind_int64(4, head_seq);
+    if (!up.step_done()) return false;
+
+    persisted_msg_hashes_[sid] = std::move(cur_hashes);
+    persisted_hash_version_[sid] = out_new_version;
+    history_versions_[sid] = out_new_version;
+    out_wrote = true;
+    return true;
+}
 
 bool SessionStore::save_history_cas_merge(const std::string &session_id,
                                           const nlohmann::json &incoming,
                                           bool update_current_memory) {
-    // 调用方须已持有 *mutex_（recursive_mutex）。版本比对与写入在同一 BEGIN IMMEDIATE 写事务内原子完成。
-    if (session_id.empty() || !incoming.is_array()) {
-        return false;
-    }
+    if (session_id.empty() || !incoming.is_array()) return false;
     last_history_save_forked_ = false;
     std::int64_t expected = 0;
     if (const auto it = history_versions_.find(session_id);
@@ -6484,44 +6949,19 @@ bool SessionStore::save_history_cas_merge(const std::string &session_id,
         return false;
     }
 
-    // FNV-1a 64 轻量内容指纹（对同一份已序列化字符串计算，避免重复 dump）
-    auto fingerprint_text = [](const std::string &s) -> std::uint64_t {
-        std::uint64_t h = 14695981039346656037ULL;
-        for (const unsigned char c : s) {
-            h ^= static_cast<std::uint64_t>(c);
-            h *= 1099511628211ULL;
-        }
-        return h;
-    };
-
-    nlohmann::json to_write;
-    std::uint64_t content_fp = 0;
-    bool skip_blob_write = false;
-
-    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
-        return false;
-    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) return false;
     std::int64_t cur_version = 0;
     if (!read_history_version_only(db_, session_id, cur_version)) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
 
+    nlohmann::json to_write;
     if (cur_version == expected) {
         to_write = incoming;
         const bool pairing_was_ok = has_valid_tool_pairing(to_write);
         repair_tool_pairing(to_write);
-        if (!pairing_was_ok) {
-            // repair 改写了内容（配对补齐/重排），需要回灌 Agent
-            last_history_save_forked_ = true;
-        }
-        content_fp = 0;  // 下方统一序列化后计算
-        if (const auto fp_it = last_saved_hist_fp_.find(session_id);
-            fp_it != last_saved_hist_fp_.end() &&
-            fp_it->second == content_fp && pairing_was_ok) {
-            // 内容与上次成功落盘完全一致且磁盘版本未变：跳过重压缩与全量写 blob
-            skip_blob_write = true;
-        }
+        if (!pairing_was_ok) last_history_save_forked_ = true;
     } else {
         nlohmann::json disk_hist = nlohmann::json::array();
         std::int64_t disk_ver = cur_version;
@@ -6529,59 +6969,35 @@ bool SessionStore::save_history_cas_merge(const std::string &session_id,
             (void)exec_sql(db_, "ROLLBACK;");
             return false;
         }
-        if (!disk_hist.is_array()) {
-            disk_hist = nlohmann::json::array();
-        }
         auto resolution = resolve_diverged_history(disk_hist, incoming);
         to_write = std::move(resolution.chosen);
         if (resolution.had_true_fork) {
-            std::fprintf(
-                stderr,
-                "jing: 历史版本分叉 session=%s expected=%lld cur=%lld，保留已提交 disk 时间线（%zu 条），"
-                "舍弃未落盘 local 分叉（%zu 条），不拼接历史\n",
-                session_id.c_str(),
-                static_cast<long long>(expected),
-                static_cast<long long>(cur_version),
-                disk_hist.size(), incoming.size());
+            std::fprintf(stderr, "jing: 历史版本分叉 session=%s expected=%lld cur=%lld，保留已提交 disk 时间线（%zu 条），舍弃 local（%zu 条）\n",
+                         session_id.c_str(), static_cast<long long>(expected),
+                         static_cast<long long>(cur_version), disk_hist.size(), incoming.size());
         }
         repair_tool_pairing(to_write);
-        // 真分叉保留 disk 或纯追加合并后落盘与 incoming 不同则回灌；为免全量比较，
-        // 只要发生过版本冲突合并且 resolution.chosen 来自 disk（分叉）就标记回灌：
         last_history_save_forked_ = (to_write != incoming);
     }
 
-    // 全程只做一次 JSON 序列化：同时供指纹比对与压缩落盘复用
-    const std::string json_str = to_write.dump();
-    content_fp = fingerprint_text(json_str);
-    if (!skip_blob_write && cur_version == expected) {
-        if (const auto fp_it = last_saved_hist_fp_.find(session_id);
-            fp_it != last_saved_hist_fp_.end() &&
-            fp_it->second == content_fp) {
-            skip_blob_write = true;
-        }
-    }
-
     std::int64_t final_version = cur_version;
-    if (!skip_blob_write) {
-        final_version = cur_version + 1;
-        if (!write_session_state_row(db_, session_id, to_write, final_version,
-                                     &json_str)) {
-            (void)exec_sql(db_, "ROLLBACK;");
-            return false;
-        }
+    bool wrote = false;
+    if (!append_or_barrier_tx(session_id, to_write, cur_version, final_version, wrote, nullptr, nullptr,
+                              /*force_version_bump=*/cur_version != expected)) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
     }
     if (!exec_sql(db_, "COMMIT;")) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
-
     history_versions_[session_id] = final_version;
-    last_saved_hist_fp_[session_id] = content_fp;
     if (update_current_memory && session_id == current_id_) {
         history_ = to_write;
     }
     return true;
 }
+
 
 bool SessionStore::save_agent_history_for(
     std::string_view session_id, const nlohmann::json &history) {
@@ -6610,8 +7026,11 @@ bool SessionStore::save_agent_history_cas(
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
-    const std::int64_t next_version = cur_version + 1;
-    if (!write_session_state_row(db_, sid, history, next_version)) {
+    std::int64_t next_version = cur_version + 1;
+    bool wrote = false;
+    nlohmann::json sanitized = history;
+    repair_tool_pairing(sanitized);
+    if (!append_or_barrier_tx(sid, sanitized, cur_version, next_version, wrote)) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
@@ -6637,9 +7056,8 @@ std::int64_t SessionStore::current_history_version(
     if (sid.empty() || db_ == nullptr) {
         return -1;
     }
-    nlohmann::json ignored;
     std::int64_t version = 0;
-    if (!read_session_state_row(db_, sid, ignored, version)) {
+    if (!read_history_version_only(db_, sid, version)) {
         return -1;
     }
     return version;
@@ -6657,16 +7075,10 @@ bool SessionStore::set_agent_history(nlohmann::json history) {
 bool SessionStore::save_history_snapshot_for(
     std::string_view session_id, const nlohmann::json &snapshot_history,
     bool *out_needs_resync) {
-    if (out_needs_resync != nullptr) {
-        *out_needs_resync = false;
-    }
-    if (session_id.empty() || !snapshot_history.is_array()) {
-        return false;
-    }
+    if (out_needs_resync != nullptr) *out_needs_resync = false;
+    if (session_id.empty() || !snapshot_history.is_array()) return false;
     const std::string sid(session_id);
 
-    // ---- 第一段：完全不持 store_lock 做重 CPU 工作（序列化、配对修复、ZSTD 压缩）----
-    // 这样后台 worker 压缩几十毫秒期间绝不占全局 store_lock，UI 主线程查询/追加不被锁卡住。
     nlohmann::json repaired_hist;
     const nlohmann::json *effective = &snapshot_history;
     bool was_repaired = false;
@@ -6676,81 +7088,45 @@ bool SessionStore::save_history_snapshot_for(
         effective = &repaired_hist;
         was_repaired = true;
     }
-    const std::string json_str = effective->dump();
-    std::string compressed = compress_history(json_str);
-    if (compressed.empty()) {
-        return false;
-    }
-    std::uint64_t fp = 14695981039346656037ULL;
-    for (const unsigned char c : json_str) {
-        fp ^= static_cast<std::uint64_t>(c);
-        fp *= 1099511628211ULL;
-    }
 
-    // ---- 第二段：短持 store_lock，仅做整数版本比对与已压缩 blob 写入（毫秒级）----
+    // 锁外预计算消息指纹序列，锁内只做 u64 向量比对与新增行 INSERT（杜绝锁内 10MB 逐条 dump 卡 UI）。
+    std::vector<std::uint64_t> pre_hashes = hash_history_messages(*effective);
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr) {
-        return false;
-    }
+    if (db_ == nullptr) return false;
     std::int64_t expected = 0;
-    if (const auto it = history_versions_.find(sid);
-        it != history_versions_.end()) {
+    if (const auto it = history_versions_.find(sid); it != history_versions_.end()) {
         expected = it->second;
     } else if (!read_history_version_only(db_, sid, expected)) {
         return false;
     }
-    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
-        return false;
-    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) return false;
     std::int64_t cur_version = 0;
     if (!read_history_version_only(db_, sid, cur_version)) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
     if (cur_version != expected) {
-        // 罕见跨进程版本冲突：先释放本短事务，交给完整合并逻辑处理（同递归锁安全）
         (void)exec_sql(db_, "ROLLBACK;");
         last_history_save_forked_ = false;
-        const bool ok = save_history_cas_merge(sid, *effective,
-                                               /*update_current_memory=*/false);
-        if (out_needs_resync != nullptr) {
-            *out_needs_resync = ok && last_history_save_forked_;
-        }
+        const bool ok = save_history_cas_merge(sid, *effective, false);
+        if (out_needs_resync != nullptr) *out_needs_resync = ok && last_history_save_forked_;
         return ok;
     }
-    if (const auto it = last_saved_hist_fp_.find(sid);
-        it != last_saved_hist_fp_.end() && it->second == fp) {
-        (void)exec_sql(db_, "ROLLBACK;");
-        if (out_needs_resync != nullptr) {
-            *out_needs_resync = was_repaired;
-        }
-        return true;
-    }
-    const std::int64_t next_version = cur_version + 1;
-    Statement upsert(
-        db_,
-        "INSERT INTO main.session_state(session_id, history, history_version) "
-        "VALUES(?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET "
-        "history = excluded.history, "
-        "history_version = excluded.history_version");
-    if (!upsert) {
+    std::int64_t next_version = cur_version;
+    bool wrote = false;
+    if (!append_or_barrier_tx(sid, *effective, cur_version, next_version, wrote, nullptr, &pre_hashes)) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
-    upsert.bind_text(1, sid);
-    upsert.bind_blob(2, compressed);
-    upsert.bind_int64(3, next_version);
-    if (!upsert.step_done() || !exec_sql(db_, "COMMIT;")) {
+    if (!exec_sql(db_, "COMMIT;")) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
     history_versions_[sid] = next_version;
-    last_saved_hist_fp_[sid] = fp;
-    if (out_needs_resync != nullptr) {
-        *out_needs_resync = was_repaired;
-    }
+    if (out_needs_resync != nullptr) *out_needs_resync = was_repaired;
     return true;
 }
+
 
 nlohmann::json SessionStore::stored_history_for(std::string_view session_id) const {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);

@@ -1,3 +1,4 @@
+#include <sqlite3.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -77,6 +78,7 @@
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
 #include "app_common.hpp"
+#include "tool_checkpoint_merger.hpp"
 #include "app_theme.hpp"
 #include "app_ui_common.hpp"
 #include "app_window.hpp"
@@ -318,6 +320,31 @@ void persist_rpc_agent_history(jing::SessionStore &store,
     }
 }
 
+// R9 ⑥ 只读读取 app_setting：不经过 SessionStore::open（不拿写者 flock、不写 PRAGMA、不建表、不删库），
+// 供抢锁前探测 remote_hosts / default 配置，确保非 owner 绝不直写主库。
+std::optional<std::string> read_setting_readonly(const std::string &key) {
+    const std::string db_path = session_root() + "/jing.sqlite3";
+    if (!std::filesystem::exists(db_path)) return std::nullopt;
+    sqlite3 *db = nullptr;
+    if (sqlite3_open_v2(db_path.c_str(), &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nullptr) != SQLITE_OK) {
+        if (db) sqlite3_close(db);
+        return std::nullopt;
+    }
+    (void)sqlite3_exec(db, "PRAGMA query_only=ON;", nullptr, nullptr, nullptr);
+    sqlite3_stmt *st = nullptr;
+    std::optional<std::string> out;
+    if (sqlite3_prepare_v2(db, "SELECT value FROM app_settings WHERE key = ?", -1, &st, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, key.c_str(), static_cast<int>(key.size()), SQLITE_TRANSIENT);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            const unsigned char *txt = sqlite3_column_text(st, 0);
+            if (txt != nullptr) out = std::string(reinterpret_cast<const char *>(txt));
+        }
+    }
+    if (st) sqlite3_finalize(st);
+    sqlite3_close(db);
+    return out;
+}
+
 int run_rpc_mode(jing::AgentSettings settings,
                  jing::ShellRunner shell_runner,
                  std::string active_host, bool serve, bool headless) {
@@ -334,8 +361,17 @@ int run_rpc_mode(jing::AgentSettings settings,
     }
     auto opened = jing::SessionStore::open(session_root());
     if (!opened) {
-        std::fprintf(stderr, "session store failed: %s\n",
-                     opened.error().c_str());
+        const std::string open_err = opened.error();
+        // R9 ⑥ 非写者自动接入 owner：另一进程已持有主库写者 flock 且提供 rpc-server.sock 时，
+        // 本进程绝不直写 SQLite，自动作为本地 RPC 客户端中继到 owner。
+        const std::string rpc_sock = session_root() + "/rpc-server.sock";
+        if (open_err.find("single writer lock held") != std::string::npos &&
+            std::filesystem::exists(rpc_sock)) {
+            std::fprintf(stderr, "auto-attaching to existing state owner via %s (no direct SQLite write)\n",
+                         rpc_sock.c_str());
+            return run_rpc_server_relay(rpc_sock);
+        }
+        std::fprintf(stderr, "session store failed: %s\n", open_err.c_str());
         return 1;
     }
     jing::SessionStore store = std::move(*opened);
@@ -353,10 +389,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     } else {
         (void)store.switch_to(store.sessions().front().id);
     }
-    (void)store.retain_artifacts(
-        std::vector<std::string_view>{"image/bgra8", "image/png",
-                                      "image/jpeg"},
-        2);
     {
         std::string workspace_error;
         if (!apply_workspace_root(settings, store, &workspace_error)) {
@@ -709,14 +741,13 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             return arr;
         };
+    auto tool_cp_merger = std::make_shared<jing::ToolCheckpointMerger>(
+        store, settings.workspace_root.string());
     settings.before_tool =
-        [&](std::string_view tool, std::string_view arguments,
-            std::string_view call_id) {
-        (void)jing::operation_checkpoint_json(
-            store,
-            make_backup_agent_config(store,
-                                     settings.workspace_root),
-            tool, arguments, call_id);
+        [tool_cp_merger](std::string_view tool, std::string_view arguments,
+                         std::string_view call_id) {
+        // DB-10：回合 worker 仅异步投递并合并连续工具备份，后台单 worker 合并 commit，不卡回合。
+        tool_cp_merger->submit(tool, arguments, call_id);
     };
     settings.check_shell_command =
         [&](std::string_view command) -> std::string {
@@ -3015,21 +3046,15 @@ int main(int argc, char **argv) {
         // sessions; this window only mirrors/drives them, so no unixd
         // connection or ssh tunnel is needed here. "允许远程连接" gates the
         // whole remote path: with the switch off no ssh is started.
-        auto probe = jing::SessionStore::open(session_root());
-        if (!probe) {
-            std::fprintf(stderr, "session store failed: %s\n",
-                         probe.error().c_str());
-            return 1;
-        }
-        if (probe->app_setting("remote_connections_enabled")
-                .value_or("") != "1") {
+        // R9：抢锁前只读探测配置，绝不打开 SessionStore 直写主库。
+        if (read_setting_readonly("remote_connections_enabled").value_or("") != "1") {
             std::fprintf(stderr,
                          "remote connections disabled: 允许远程连接已关闭"
                          "（设置 → 主机）\n");
             return 2;
         }
         remote_ssh_target = resolve_ssh_target(
-            probe->app_setting("remote_hosts").value_or(""),
+            read_setting_readonly("remote_hosts").value_or(""),
             remote_session_host);
         active_host_name = remote_session_host;
     } else {
@@ -3037,17 +3062,12 @@ int main(int argc, char **argv) {
         if (ad_hoc) {
             active_host_name = "ad-hoc";
         } else {
-            auto probe = jing::SessionStore::open(session_root());
-            if (!probe) {
-                std::fprintf(stderr, "session store failed: %s\n",
-                             probe.error().c_str());
-                return 1;
-            }
+            // R9：纯只读读取 hosts 配置，不打开 SessionStore。
             remote_hosts = parse_remote_hosts(
-                probe->app_setting("remote_hosts").value_or(""));
+                read_setting_readonly("remote_hosts").value_or(""));
             std::string wanted = unix_host;
             if (wanted.empty() && mode == "rpc") {
-                wanted = probe->app_setting("remote_host_default")
+                wanted = read_setting_readonly("remote_host_default")
                              .value_or("");
             }
             if (!wanted.empty() && wanted != "local") {
@@ -3061,7 +3081,7 @@ int main(int argc, char **argv) {
                                  wanted.c_str());
                     return 2;
                 }
-                if (probe->app_setting("remote_connections_enabled")
+                if (read_setting_readonly("remote_connections_enabled")
                         .value_or("") != "1") {
                     std::fprintf(
                         stderr,
@@ -3596,10 +3616,6 @@ int main(int argc, char **argv) {
     } else {
         (void)initial_store.create_new();
     }
-    (void)initial_store.retain_artifacts(
-        std::vector<std::string_view>{"image/bgra8", "image/png",
-                                      "image/jpeg"},
-        2);
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
     app.storage_actor_ = std::make_unique<jing::StorageActor>();
@@ -3931,20 +3947,17 @@ int main(int argc, char **argv) {
         }
         return app.backup_jobs->retry(job_id);
     };
+    std::shared_ptr<jing::ToolCheckpointMerger> gui_cp_merger =
+        app.session_store
+            ? std::make_shared<jing::ToolCheckpointMerger>(
+                  *app.session_store,
+                  app.session_store->root().string())
+            : nullptr;
     settings.before_tool =
-        [&app](std::string_view tool, std::string_view arguments,
-               std::string_view call_id) {
-        if (!app.session_store) {
-            return;
-        }
-        const auto fallback =
-            app.agent ? app.agent->workspace_root()
-                      : std::filesystem::path{};
-        (void)jing::operation_checkpoint_json(
-            *app.session_store,
-            make_backup_agent_config(*app.session_store,
-                                     fallback),
-            tool, arguments, call_id);
+        [gui_cp_merger](std::string_view tool, std::string_view arguments,
+                        std::string_view call_id) {
+        if (!gui_cp_merger) return;
+        gui_cp_merger->submit(tool, arguments, call_id);
     };
     settings.check_shell_command =
         [&app](std::string_view command) -> std::string {

@@ -13,6 +13,8 @@ Checks:
   - the plain process (same state dir, takes jing.lock) accepts a prompt
     and finishes the turn;
   - alternating writes both succeed;
+  - the second plain process never opens jing.sqlite3 directly (/proc/<pid>/fd)
+    because it relays to the single writer owner;
   - the events table for the session has contiguous seq 1..N (no gaps or
     duplicates) and contains both user messages and both answers.
 """
@@ -261,6 +263,33 @@ def main() -> int:
             local.wait_for(
                 lambda value: value.get("type") == "event"
                 and value.get("event") == "turn_finished")
+
+        # R9 G1 单写者铁证：第二进程 local 全程经 RPC relay 接入 owner，绝不直接打开主库 SQLite 文件。
+        fd_dir = f"/proc/{local.process.pid}/fd"
+        opened_targets = []
+        for fd_name in os.listdir(fd_dir):
+            try:
+                opened_targets.append(os.readlink(os.path.join(fd_dir, fd_name)))
+            except OSError:
+                pass
+        leaked = [
+            path for path in opened_targets
+            if os.path.basename(path) in (
+                "jing.sqlite3", "jing.sqlite3-wal",
+                "jing.sqlite3-shm", "jing.sqlite3-journal",
+            )
+        ]
+        if leaked:
+            raise RuntimeError(
+                f"second process holds direct SQLite fds: {leaked}")
+        daemon_fds = [
+            os.readlink(os.path.join(f"/proc/{daemon.pid}/fd", fd_name))
+            for fd_name in os.listdir(f"/proc/{daemon.pid}/fd")
+            if os.path.exists(os.path.join(f"/proc/{daemon.pid}/fd", fd_name))
+            or os.path.lexists(os.path.join(f"/proc/{daemon.pid}/fd", fd_name))
+        ]
+        if not any(os.path.basename(p) == "jing.sqlite3" for p in daemon_fds):
+            raise RuntimeError("owner daemon does not hold jing.sqlite3 fd")
 
         db_path = os.path.join(state.name, "jing.sqlite3")
         db = sqlite3.connect("file:" + db_path + "?mode=ro", uri=True)

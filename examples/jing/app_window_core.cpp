@@ -9088,12 +9088,23 @@ void App::configure_remote_session(std::string host, std::shared_ptr<RemoteSessi
                     enqueue_remote_event(std::move(value));
                 });
         }
-        if (auto probe = jing::SessionStore::open(session_root())) {
-            remote_hosts_cache_ = parse_remote_hosts(
-                probe->app_setting("remote_hosts").value_or(""));
-            remote_enabled_cache_ =
-                probe->app_setting("remote_connections_enabled")
-                    .value_or("") == "1";
+        // R9 ⑥ 客户端模式绝不打开主库 SessionStore（避免直写主库）：改经 RPC host.list 拉取配置缓存。
+        if (remote_link_) {
+            const auto body = remote_link_->request(nlohmann::json{{"type", "host.list"}}, 5000);
+            if (body) {
+                try {
+                    const auto data = body->value("data", nlohmann::json::object());
+                    if (data.contains("hosts") && data["hosts"].is_array()) {
+                        remote_hosts_cache_ = parse_remote_hosts(data["hosts"].dump());
+                    }
+                    if (data.contains("remote_connections_enabled")) {
+                        remote_enabled_cache_ = data["remote_connections_enabled"].is_boolean()
+                            ? data["remote_connections_enabled"].get<bool>()
+                            : (data["remote_connections_enabled"].is_string() &&
+                               data["remote_connections_enabled"].get<std::string>() == "1");
+                    }
+                } catch (...) {}
+            }
         }
     }
 

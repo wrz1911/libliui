@@ -1,4 +1,5 @@
 #include "backup.hpp"
+#include "file_locks.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -300,6 +301,12 @@ create_git_backup(const std::filesystem::path &source,
         }
     }
 
+    // DB-10：跨进程 flock（放在不被 rename 的 bare 库同级固定文件 <repo>.lock，O_CLOEXEC 防泄漏给 git 子进程）。
+    jing::detail::FlockGuard cross_repo_lock(
+        jing::detail::git_repo_flock_path(absolute_repo), 15000);
+    if (!cross_repo_lock) {
+        return std::unexpected("Git 备份仓库正被其它进程占用（跨进程 flock 超时）");
+    }
     std::error_code repository_error;
     const bool repository_ready =
         std::filesystem::is_regular_file(

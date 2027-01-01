@@ -2035,10 +2035,6 @@ libliui_result LIBLIUI_CALL App::desktop_observe_result(void *userdata, const ch
                     libliui_desktop_frame_release(frame);
                     return LIBLIUI_RESULT_INTERNAL;
                 }
-                (void)app_ref->session_store->retain_artifacts(
-                    std::vector<std::string_view>{
-                        "image/bgra8", "image/png", "image/jpeg"},
-                    2);
                 artifact = {
                     {"id", stored->id},
                     {"size", stored->size},

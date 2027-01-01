@@ -337,10 +337,10 @@ def main() -> int:
     try:
         with Handler.lock:
             requests = list(Handler.requests)
-        connection = sqlite3.connect(db_path)
-        state_rows = connection.execute(
-            "SELECT session_id, length(history) FROM session_state"
-        ).fetchall()
+        connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        from history_replay import read_session_history
+        sids = [r[0] for r in connection.execute("SELECT DISTINCT session_id FROM session_messages").fetchall()]
+        state_rows = [(sid, len(json.dumps(read_session_history(connection, sid) or []))) for sid in sids]
         connection.close()
     finally:
         state.cleanup()

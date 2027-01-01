@@ -955,7 +955,8 @@ void App::start_state_backup() {
                 try {
                     const auto result =
                         jing::create_state_backup(source,
-                                                  destination);
+                                                  destination,
+                                                  session_store.get());
                     if (result) {
                         outcome.ok = true;
                         outcome.path = result->path;

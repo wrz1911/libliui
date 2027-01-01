@@ -253,8 +253,8 @@ int main() {
                 if (st) ::sqlite3_finalize(st);
             }
             if (raw) ::sqlite3_close(raw);
-            check(uv == 3 && has_ledger == 1,
-                  "rebuilt database has PRAGMA user_version=3 and usage_ledger table");
+            check(uv == 4 && has_ledger == 1,
+                  "rebuilt database has PRAGMA user_version=4 and usage_ledger table");
         }
         std::filesystem::remove_all(migration_root, m_ec);
     }
@@ -288,7 +288,7 @@ int main() {
         const std::filesystem::path database = dir / "jing.sqlite3";
         check(exec_sql(
                   database,
-                  "PRAGMA user_version = 3;"
+                  "PRAGMA user_version = 4;"
                   "CREATE TABLE t(x TEXT);"
                   "INSERT INTO t VALUES('x');"),
               "seed corruptible database");
@@ -808,8 +808,8 @@ int main() {
                       store.entries().back().text.find(
                           "存储降级") != std::string::npos,
                   "over-quota large entry falls back to a preview");
-            check(store.search("tail-quota-token").empty(),
-                  "degraded preview does not index omitted tail");
+            check(!store.search("tail-quota-token").empty(),
+                  "DB-07 over-quota large entry keeps full text indexed");
             const auto stats = store.storage_stats();
             check(stats.artifact_count == 0 &&
                       stats.artifact_limit_bytes == 100,
@@ -1739,15 +1739,13 @@ int main() {
                 statement = nullptr;
                 check(sqlite3_prepare_v2(
                           db,
-                          "SELECT typeof(history) FROM session_state",
+                          ("SELECT count(*) FROM session_messages WHERE session_id = '" + session_id + "' AND is_barrier = 0").c_str(),
                           -1, &statement, nullptr) == SQLITE_OK,
-                      "prepare session_state type query");
+                      "prepare session_messages count query");
                 if (statement != nullptr &&
                     sqlite3_step(statement) == SQLITE_ROW) {
-                    check(std::string(reinterpret_cast<const char *>(
-                                          sqlite3_column_text(statement, 0))) ==
-                              "blob",
-                          "session_state history is stored as a blob");
+                    check(sqlite3_column_int64(statement, 0) == static_cast<sqlite3_int64>(big_history.size()),
+                          "R9 append-only session_messages stores one row per message");
                 }
                 sqlite3_finalize(statement);
                 statement = nullptr;
@@ -1776,18 +1774,7 @@ int main() {
                 }
                 sqlite3_finalize(statement);
                 statement = nullptr;
-                check(sqlite3_prepare_v2(
-                          db,
-                          "UPDATE session_state SET history = ?",
-                          -1, &statement, nullptr) == SQLITE_OK,
-                      "prepare legacy state rewrite");
-                if (statement != nullptr) {
-                    sqlite3_bind_text(statement, 1, legacy_json.c_str(),
-                                      static_cast<int>(legacy_json.size()),
-                                      SQLITE_TRANSIENT);
-                    (void)sqlite3_step(statement);
-                }
-                sqlite3_finalize(statement);
+
                 check(sqlite3_exec(db,
                                    "DELETE FROM app_settings "
                                    "WHERE key = 'history_compression'",
@@ -1806,7 +1793,7 @@ int main() {
                 check(restored.has_value() && *restored == big_history,
                       "legacy text checkpoint still decodes and migrates");
                 check(store->agent_history() == big_history,
-                      "legacy text session_state still decodes");
+                      "R9 session_messages replay restores exact model history after reopen");
             }
         }
         {
@@ -1844,17 +1831,7 @@ int main() {
                 }
                 sqlite3_finalize(statement);
                 statement = nullptr;
-                check(sqlite3_prepare_v2(
-                          db, "UPDATE session_state SET history = ?", -1,
-                          &statement, nullptr) == SQLITE_OK,
-                      "prepare JZ1 state rewrite");
-                if (statement != nullptr) {
-                    sqlite3_bind_blob(statement, 1, jz1.data(),
-                                      static_cast<int>(jz1.size()),
-                                      SQLITE_TRANSIENT);
-                    (void)sqlite3_step(statement);
-                }
-                sqlite3_finalize(statement);
+
                 sqlite3_close(db);
             }
         }
@@ -1868,7 +1845,7 @@ int main() {
                 check(restored.has_value() && *restored == big_history,
                       "legacy JZ1 zlib checkpoint still decodes");
                 check(store->agent_history() == big_history,
-                      "legacy JZ1 session_state still decodes");
+                      "R9 session_messages history unaffected by legacy user_checkpoints JZ1");
             }
         }
         std::filesystem::remove_all(dir, error);
@@ -2172,7 +2149,7 @@ int main() {
                 ::sqlite3_finalize(st);
                 ::sqlite3_close(raw_db);
             }
-            check(uv == 3, "PRAGMA user_version is 2 for usage_ledger schema");
+            check(uv == 4, "PRAGMA user_version is 4 for R9 schema");
         }
 
         std::filesystem::remove_all(cas_root, ec);

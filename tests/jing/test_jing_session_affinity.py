@@ -431,10 +431,9 @@ def main() -> int:
                 "SELECT COUNT(*) FROM events WHERE session_id=? AND title='shell · 后台完成'",
                 (s_sess_a,),
             ).fetchone()[0]
-            b_hist_row = db2.execute("SELECT history FROM session_state WHERE session_id=?", (s_sess_b,)).fetchone()
-            b_hist_text = ""
-            if b_hist_row and b_hist_row[0]:
-                b_hist_text = json.dumps(decode_history_blob(b_hist_row[0]), ensure_ascii=False)
+            from history_replay import read_session_history
+            b_hist = read_session_history(db2, s_sess_b)
+            b_hist_text = json.dumps(b_hist if b_hist is not None else [], ensure_ascii=False)
             assert b_leak_ev == 0, f"B session events polluted by A background job: count={b_leak_ev}"
             assert "R2_BG_SENTINEL_TEXT" not in b_hist_text, "B model history polluted by A job output"
             assert a_got_done >= 1, "A session did not receive its own background job completion event via append_to"

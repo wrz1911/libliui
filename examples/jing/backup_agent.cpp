@@ -1461,7 +1461,8 @@ std::string backup_run_json(SessionStore &store,
             }
             auto result = create_state_backup(
                 store.root(),
-                config.state_backup_directory);
+                config.state_backup_directory,
+                &store);
             if (!result) {
                 return error_json(result.error());
             }
@@ -2167,6 +2168,11 @@ std::optional<std::uint64_t> find_backup_record(
 }
 
 } // namespace
+
+bool is_mutating_tool_for_checkpoint(std::string_view tool,
+                                     std::string_view arguments) {
+    return tool_requires_checkpoint(tool, arguments);
+}
 
 std::string operation_checkpoint_json(
     SessionStore &store, const BackupAgentConfig &config,

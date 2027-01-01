@@ -1,3 +1,4 @@
+#include "file_locks.hpp"
 #include "git_history.hpp"
 
 #include "backup.hpp"
@@ -225,6 +226,14 @@ std::string retain_git_history_json(
     if (repository.empty()) {
         result["ok"] = false;
         result["errors"].push_back("不能解析 Git 备份库路径");
+        return result.dump();
+    }
+    // DB-10：在 inspect/rotate(rename 活动 bare 库)/prune 全程持同一把跨进程 flock，与 create_git_backup 互斥。
+    jing::detail::FlockGuard cross_repo_lock(
+        jing::detail::git_repo_flock_path(repository), 15000);
+    if (!cross_repo_lock) {
+        result["ok"] = false;
+        result["errors"].push_back("Git 备份仓库被其它进程锁定（轮转获取跨进程 flock 超时）");
         return result.dump();
     }
     const long long max_commits =
