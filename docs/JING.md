@@ -431,7 +431,7 @@ libliui 包与 `libliui_unix`，景专属能力仍留在应用层，不反向进
 覆盖颜色与圆角等 token（支持 `custom.brand`/`custom.accent_soft`/`custom.code_bg`）：查找顺序为环境变量 `JING_THEME_FILE`
 指定路径、状态目录 `theme.ini`、`$XDG_CONFIG_HOME/libliui/jing/theme.ini`；文件非法时回退内置主题。
 按钮交互状态（`FE-03`）：全部按钮通过 `draw_tracked_button` 统一接入 `reduce_behavior` 提供悬停/按下/焦点视觉状态，
-支持 Tab/Shift+Tab 焦点环、Enter/Space 触发焦点按钮与 Escape 逐层关闭菜单/设置浮层。Agent 回合运行期间模型按钮、权限
+支持完整键盘焦点闭环：输入框或左栏搜索框内按 Tab 移焦到 Composer 工具行按钮（按钮显示青瓷色焦点环并同步 World `state.focused`），普通 Tab/Shift+Tab 按视觉行列顺序在可见按钮间循环，Enter/Space 触发当前焦点按钮的 World `invoke`；设置面板与四个列表弹层打开期间 Tab 严格限制在弹层内部按钮间循环（关闭与行内动作按钮均接入真实 World invoke ID），背景按钮呈惰性不获焦也不可被 Enter 误触发；模型/权限/会话菜单与文本右键菜单打开期间 Tab 在菜单内循环选择（Shift+Tab 反向），Escape 逐层关闭菜单并在按钮焦点下再次按 Escape 将焦点归还输入框。Agent 回合运行期间模型按钮、权限
 菜单与新对话不再一刀切禁用（本地回合进行中新建对话会把当前回合转入后台继续运行）；运行中主按钮显示“停止”可一键中断
 （键盘 Enter 与 `wish.submit` 仍支持向当前回合追加排队消息）；运行中选择模型会记录为“下一回合生效”在下一回合启动前应用。
 
