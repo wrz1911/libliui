@@ -768,6 +768,7 @@ bool handle_overlay_menu_key(const KeyEvent &event, const std::string &kind);
 void draw_component_menu(libliui::ui::Canvas &canvas, std::string_view kind);
 void apply_welcome_starter(int index);
 void draw_welcome_starter_overlay(libliui::ui::Canvas &canvas);
+void register_sidebar_row_focus(libliui::ui::Canvas &canvas, const Rect &vis_rect, const std::string &action_node);
 std::array<Rect, 3> welcome_starter_rects_frame_{};
 bool welcome_starter_visible_frame_ = false;
 void draw_tracked_menu_button(libliui::ui::Canvas &canvas, const Rect &rect,

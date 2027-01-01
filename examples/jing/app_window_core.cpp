@@ -7199,6 +7199,24 @@ void App::prepare_frame_data() {
         }
     }
 
+void App::register_sidebar_row_focus(libliui::ui::Canvas &canvas,
+                                     const Rect &vis_rect,
+                                     const std::string &action_node) {
+        if (action_node.empty() || vis_rect.width <= 4.0f || vis_rect.height <= 4.0f) {
+            return;
+        }
+        // 会话行/搜索结果行由 draw_sidebar_row 纯绘制（非 draw_tracked_button），但 World 已发布同名按钮节点与 invoke。
+        // 此处把与视觉卡片完全一致的 vis 矩形注册进按钮 bridge，使主界面 Tab/Shift+Tab 按视觉顺序遍历会话列表，
+        // Enter/Space 走 handle_tab_focus_or_escape -> world_action(invoke) 调 open_conversation / open_search_hit，
+        // 鼠标点击与 row.selected / row.hovered 视觉仍走原分支完全不变。
+        button_bridge_frame_.push_back(ButtonBridgeItem{action_node, action_node, vis_rect, false});
+        if (view_state_.focused_control_id == action_node) {
+            (void)canvas.stroke(Rect{vis_rect.x - 1.5f, vis_rect.y - 1.5f,
+                                    vis_rect.width + 3.0f, vis_rect.height + 3.0f},
+                                9.5f, 1.5f, ThemeColor::focus_ring);
+        }
+    }
+
 void App::draw(Canvas &base, const Theme &theme) {
         const auto size = base.size();
         if (!size) {
@@ -7507,6 +7525,11 @@ void App::draw(Canvas &base, const Theme &theme) {
                             ptr_y < row_screen_y + pitch;
                         draw_sidebar_row(canvas, theme, session_view,
                                          row_screen_y, row_in);
+                        register_sidebar_row_focus(
+                            canvas,
+                            sidebar_session_row_visual_rect(session_view, row_screen_y),
+                            "jing.search_result." + hit.session_id + "." +
+                                std::to_string(hit.seq));
                     }
                 }
             }
@@ -7576,6 +7599,9 @@ void App::draw(Canvas &base, const Theme &theme) {
                     row_in.reserve_trailing = row_in.hovered;
                     draw_sidebar_row(canvas, theme, session_view,
                                      row_top, row_in);
+                    register_sidebar_row_focus(
+                        canvas, sidebar_session_row_visual_rect(session_view, row_top),
+                        "jing.session." + summary.id);
                     // 仅当标题实际超宽被截断时才提供「完整标题」悬停 Tooltip（完整可见标题不弹冗余 Tip）。
                     {
                         const Rect vis = sidebar_session_row_visual_rect(session_view, row_top);
