@@ -153,6 +153,12 @@
   ABI 实验性自行扩大模块功能。
 - **文档与提交语言（2026-12-23 用户指定）**：后续新增或修改的文档、说明文字
   与 commit message 尽量使用简体中文；已经提交的历史内容不追溯改写。
+- 景后端审计改进实验期「零兼容包袱」与 LAP 优先铁律（2027-01-01 用户当面拍板，**本条优先级高于下文所有历史条目中关于迁移/补列兼容/保留旧库回退/旧符号 shim/0.1 协议兼容的表述**）：
+  - **唯一用户与数据可丢弃性**：本项目为纯实验项目，除作者本人外没有任何用户；`jing.sqlite3`（含 `-wal`/`-shm`/`-journal`）里的全部会话、历史、事件、索引、归档数据**可以随时直接删除，没有保留价值**（唯一保留 `deepseek-account.json` 登录凭证文件，它不是库数据）。用户原话：「那个数据库可以随便删，那里面根本没有重要数据。因为你改了存储结构，必然要动数据库，不要搞兼容，而是直接删。这个项目全是实验性质的，没有用户的，除了我。」
+  - **Schema 直接删库重建**：改表结构/FTS/索引即递增 `session_schema_version`（`PRAGMA user_version`），利用 `SessionStore::open` 已有的版本不符直接删除 `jing.sqlite3*` 重建分支换新库；**禁止**编写 `ALTER TABLE` 历史补列迁移、旧数据搬迁 SQL、保留旧表只读回退、迁移前备份等兼容代码（`ensure_schema`/`migrate_legacy` 中旧有补列代码在 R5 动存储结构时顺手清理）。
+  - **C ABI 与 IPC 协议同样去旧兼容包袱**：允许直接破坏性修改 `include/` 公共 ABI 与 IPC 协议，仓库内全部目标一起重编；**不留 0.1/0.2 双协议栈解析、不留旧 NDJSON shim、不留旧符号 shim 包装**。协议升级直接换版本串并在 `hello` 强校验版本与能力位（不符明确报错拒绝）；破坏性 C ABI 升对应库 `SOVERSION` 并在 commit message 写明。`docs/JING-BACKEND-AUDIT.md` 第 0 节第 5 条与 2.3 节已按此同步更新（实验期豁免 `docs/ABI-POLICY.md` 中旧符号保留 shim 条款）。
+  - **区分「不兼容旧库文件」与「运行时不变量」**：删旧数据绝不等于放松运行时产生的配对不变量（取消/超预算/length 截断实时产生的孤儿 `tool_calls` 仍须 R1 RAII/repair 兜死）。`repair_tool_pairing` 注意 id 唯一性只在**单个 assistant 的 `tool_calls` 数组作用域内**处理，绝不跨 assistant 全局改 id（跨轮复用同一 id 时全局改名会使紧邻 tool 对不上号被误删真实输出，已实测踩坑并加回归测试）。**线上真实 DeepSeek API 已验证（HTTP 200）**：历史 tool_calls 使用未声明的兜底 name（如 `unknown_tool`）+ 配对补齐 tool 返回 200；跨不同 assistant 复用相同 `tool_call_id` 各自紧邻配对也返回 200。
+  - **善用 LAP 调试与验证**：用户明确要求「善用 lap 调试」。凡涉及后端回合状态、工具执行/取消、会话切换、事件流或 UI 状态投影的批次，除定点 CTest 与虚拟 KWin Python 基线外，必须在**独立虚拟 KWin + 独立临时 `JING_STATE_DIR`**（绝不碰默认正式库与用户桌面 KWin）下用 `scripts/lap`（`run`/`describe`/`observe.snapshot`/`call`/`session`/`capture`/`stop`）驱动真实景 GUI 做增量调试与冒烟；确定性时序优先配本地假 OpenAI HTTP 服务（`JING_ENDPOINT`），再上真实 DeepSeek API 验证。
 - 景存储/工具健壮性（2026-12-23）：会话主库以 `PRAGMA user_version` 标识
   实验 schema，版本不匹配直接删除重建（不做迁移兼容）；ToolStore 新建先写
   隐藏临时目录再整体 rename，更新先归档再提交脚本/manifest；jobs 的
@@ -479,6 +485,7 @@
   `session_store->agent_history()`（可能已被合并更新）与本地 `agent->history()`，不同则
   `agent->set_history(effective)` 回同步给 Agent，防止下轮再用旧内存覆盖。归档恢复写回
   `session_state` 的版本显式置 1。
+  **（R1 更新：上文 `merge_diverged_histories` 指纹合并与「合并双方新增尾部」逻辑已于 2027-01-01 R1 彻底废除——现改为版本一致直写、纯追加取更长者、真分叉保留 disk 已提交时间线，全路径 `set_history` 回灌收敛内存，详见顶部「实验期零兼容包袱」条目与审计报告 R1。）**
 - 景结构化模型错误分类（2027-01-01，`ARCH-3`）：新增 `enum class ModelErrorKind`（`cancelled`、
   `missing_credential`、`auth`、`quota`、`rate_limit`、`context_length`、`invalid_request`、
   `content_risk`、`refusal`、`empty_response`、`server`、`timeout_idle`、`network`、`protocol` 等），

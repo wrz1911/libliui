@@ -1,4 +1,5 @@
 #include "session_store.hpp"
+#include "message_invariants.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -6325,93 +6326,6 @@ bool SessionStore::append_to(std::string_view session_id,
 
 namespace {
 
-// 合并因版本冲突产生的两份历史：保留公共前缀与磁盘已有尾部，再把本地未出现的新增尾部按序追加去重。
-// 对 tool 结果按 tool_call_id 去重（避免同一工具调用产生重复结果导致模型 API 400）；
-// 对 user/assistant 只在分叉尾部之间按内容判重（不误删历史里刻意重复的表达）。
-nlohmann::json merge_diverged_histories(const nlohmann::json &disk,
-                                       const nlohmann::json &local) {
-    if (!disk.is_array() || disk.empty()) {
-        return local.is_array() ? local : nlohmann::json::array();
-    }
-    if (!local.is_array() || local.empty()) {
-        return disk;
-    }
-    std::size_t common = 0;
-    const std::size_t min_size = std::min(disk.size(), local.size());
-    while (common < min_size && disk[common] == local[common]) {
-        ++common;
-    }
-    if (common == disk.size()) {
-        return local;
-    }
-    if (common == local.size()) {
-        return disk;
-    }
-
-    nlohmann::json merged = disk;
-    std::vector<std::string> existing_tool_ids;
-    for (const auto &m : disk) {
-        if (m.is_object() && m.value("role", "") == "tool") {
-            const std::string tid = m.value("tool_call_id", std::string{});
-            if (!tid.empty()) {
-                existing_tool_ids.push_back(tid);
-            }
-        }
-    }
-    auto msg_fingerprint = [](const nlohmann::json &m) -> std::string {
-        if (!m.is_object()) {
-            return {};
-        }
-        const std::string role = m.value("role", "");
-        if (role != "user" && role != "assistant") {
-            return {};
-        }
-        if (m.contains("tool_calls")) {
-            return m.dump();
-        }
-        const std::string content = m.contains("content") && m["content"].is_string()
-            ? m["content"].get<std::string>() : std::string{};
-        return role + "\n" + content;
-    };
-    std::vector<std::string> disk_tail_fingerprints;
-    for (std::size_t i = common; i < disk.size(); ++i) {
-        const std::string fp = msg_fingerprint(disk[i]);
-        if (!fp.empty()) {
-            disk_tail_fingerprints.push_back(fp);
-        }
-    }
-
-    for (std::size_t i = common; i < local.size(); ++i) {
-        const auto &m = local[i];
-        if (!m.is_object()) {
-            continue;
-        }
-        const std::string role = m.value("role", "");
-        if (role == "tool") {
-            const std::string tid = m.value("tool_call_id", std::string{});
-            if (!tid.empty() &&
-                std::find(existing_tool_ids.begin(), existing_tool_ids.end(),
-                          tid) != existing_tool_ids.end()) {
-                continue;
-            }
-            if (!tid.empty()) {
-                existing_tool_ids.push_back(tid);
-            }
-            merged.push_back(m);
-            continue;
-        }
-        const std::string fp = msg_fingerprint(m);
-        if (!fp.empty() &&
-            std::find(disk_tail_fingerprints.begin(),
-                      disk_tail_fingerprints.end(), fp) !=
-                disk_tail_fingerprints.end()) {
-            continue;
-        }
-        merged.push_back(m);
-    }
-    return merged;
-}
-
 bool write_session_state_row(sqlite3 *db, const std::string &session_id,
                              const nlohmann::json &history,
                              std::int64_t new_version) {
@@ -6434,6 +6348,23 @@ bool write_session_state_row(sqlite3 *db, const std::string &session_id,
     }
     statement.bind_int64(3, new_version);
     return statement.step_done();
+}
+
+// 只读 history_version 整数列：无冲突 CAS 预检不读取/解压/解析旧 history blob。
+// 行不存在时 out_version=0 且返回 true；仅 SQL 准备失败返回 false。
+bool read_history_version_only(sqlite3 *db, const std::string &session_id,
+                               std::int64_t &out_version) {
+    out_version = 0;
+    Statement select(
+        db, "SELECT history_version FROM session_state WHERE session_id = ?");
+    if (!select) {
+        return false;
+    }
+    select.bind_text(1, session_id);
+    if (select.step_row()) {
+        out_version = sqlite3_column_int64(select.get(), 0);
+    }
+    return true;
 }
 
 bool read_session_state_row(sqlite3 *db, const std::string &session_id,
@@ -6468,7 +6399,9 @@ bool read_session_state_row(sqlite3 *db, const std::string &session_id,
 bool SessionStore::save_history_cas_merge(const std::string &session_id,
                                           const nlohmann::json &incoming,
                                           bool update_current_memory) {
-    // 调用方须已持有 *mutex_（recursive_mutex）。合并与写入在同一 BEGIN IMMEDIATE 写事务内原子完成。
+    // 调用方须已持有 *mutex_（recursive_mutex）。版本比对与写入在同一 BEGIN IMMEDIATE 写事务内原子完成。
+    // 废除指纹合并：版本一致直接写 incoming（不读旧 blob）；版本冲突绝不拼接两条时间线，
+    // 纯追加取更长者、真分叉保留 disk 已提交时间线（实验期被舍弃分叉不写备份文件，仅打诊断日志）。
     if (session_id.empty() || !incoming.is_array()) {
         return false;
     }
@@ -6476,26 +6409,46 @@ bool SessionStore::save_history_cas_merge(const std::string &session_id,
     if (const auto it = history_versions_.find(session_id);
         it != history_versions_.end()) {
         expected = it->second;
-    } else {
-        nlohmann::json ignored;
-        if (!read_session_state_row(db_, session_id, ignored, expected)) {
-            return false;
-        }
+    } else if (!read_history_version_only(db_, session_id, expected)) {
+        return false;
     }
 
     if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
         return false;
     }
-    nlohmann::json disk_hist;
     std::int64_t cur_version = 0;
-    if (!read_session_state_row(db_, session_id, disk_hist, cur_version)) {
+    if (!read_history_version_only(db_, session_id, cur_version)) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
 
-    nlohmann::json to_write = incoming;
-    if (cur_version != expected && !disk_hist.empty()) {
-        to_write = merge_diverged_histories(disk_hist, incoming);
+    nlohmann::json to_write;
+    if (cur_version == expected) {
+        to_write = incoming;
+        repair_tool_pairing(to_write);
+    } else {
+        nlohmann::json disk_hist = nlohmann::json::array();
+        std::int64_t disk_ver = cur_version;
+        if (!read_session_state_row(db_, session_id, disk_hist, disk_ver)) {
+            (void)exec_sql(db_, "ROLLBACK;");
+            return false;
+        }
+        if (!disk_hist.is_array()) {
+            disk_hist = nlohmann::json::array();
+        }
+        auto resolution = resolve_diverged_history(disk_hist, incoming);
+        to_write = std::move(resolution.chosen);
+        if (resolution.had_true_fork) {
+            std::fprintf(
+                stderr,
+                "jing: 历史版本分叉 session=%s expected=%lld cur=%lld，保留已提交 disk 时间线（%zu 条），"
+                "舍弃未落盘 local 分叉（%zu 条），不拼接历史\n",
+                session_id.c_str(),
+                static_cast<long long>(expected),
+                static_cast<long long>(cur_version),
+                disk_hist.size(), incoming.size());
+        }
+        repair_tool_pairing(to_write);
     }
 
     const std::int64_t next_version = cur_version + 1;

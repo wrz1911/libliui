@@ -867,6 +867,8 @@ private:
     void cleanup_files();
     void cleanup_tool_runs();
     void cleanup_watches();
+    nlohmann::json builtin_dynamic_tools();
+    bool is_builtin_tool_name(std::string_view name);
     nlohmann::json dynamic_tools();
     nlohmann::json context_history(bool &truncated, std::size_t budget,
                                    std::size_t *out_bytes = nullptr);

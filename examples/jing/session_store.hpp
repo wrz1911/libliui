@@ -435,10 +435,11 @@ public:
                    Entry::Kind kind, std::string title, std::string text,
                    std::int64_t timestamp = 0);
     bool set_agent_history(nlohmann::json history);
-    // 带乐观锁与冲突合并的历史持久化（ARCH-6）：
-    // 在同一 BEGIN IMMEDIATE 事务内核对 session_state.history_version，
-    // 若其他写入者已推进版本（本实例版本过期），不静默覆盖，而是合并双方新增尾部后原子落盘；
-    // 当前会话的内存 history_ 同步更新为合并后的有效结果。
+    // 带版本核对的单时间线历史持久化（R1 起废除跨时间线指纹拼接）：
+    // 在同一 BEGIN IMMEDIATE 事务内只读核对 session_state.history_version，
+    // 版本一致直接写入并做配对修复；版本不一致时纯追加取更长者，真分叉保留 disk
+    // 已提交时间线（绝不拼接两条时间线、不抵消 compact），当前会话内存 history_
+    // 同步更新为最终落盘的有效结果（调用方应据此回灌 Agent 内存历史）。
     bool save_agent_history();
     // Save Agent history for an arbitrary session (end of a background
     // turn); does not change the current session's history.

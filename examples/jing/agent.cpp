@@ -1,5 +1,7 @@
 #include "agent.hpp"
 #include "landlock_sandbox.hpp"
+#include "message_invariants.hpp"
+#include "tool_store.hpp"
 #include "model_runner.hpp"
 
 #include <png.h>
@@ -33,6 +35,7 @@
 #include <mutex>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <optional>
 #include <poll.h>
 #include <sstream>
@@ -4108,6 +4111,7 @@ bool Agent::set_history(const nlohmann::json &history) {
     }
     nlohmann::json sanitized = history;
     sanitize_json_strings(sanitized);
+    repair_tool_pairing(sanitized);
     history_ = std::move(sanitized);
     refresh_history_bytes();
     if (!keep_cursor) {
@@ -6644,7 +6648,7 @@ void Agent::cleanup_tool_runs() {
     tool_run_files_.clear();
 }
 
-nlohmann::json Agent::dynamic_tools() {
+nlohmann::json Agent::builtin_dynamic_tools() {
     nlohmann::json tools = nlohmann::json::array();
     if (settings_.goal_tool) {
         tools.push_back(function_tool(
@@ -6759,10 +6763,77 @@ nlohmann::json Agent::dynamic_tools() {
             "every_ms, remaining_runs, paused, prompt).",
             nlohmann::json::object(), nlohmann::json::array()));
     }
+    return tools;
+}
+
+bool Agent::is_builtin_tool_name(std::string_view name) {
+    if (name.empty()) {
+        return false;
+    }
+    const auto matches_name = [&](const nlohmann::json &tool) {
+        return tool.value("function", nlohmann::json::object())
+                   .value("name", std::string{}) == name;
+    };
+    for (const auto &tool : tools_description()) {
+        if (matches_name(tool)) {
+            return true;
+        }
+    }
+    for (const auto &tool : builtin_dynamic_tools()) {
+        if (matches_name(tool)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+nlohmann::json Agent::dynamic_tools() {
+    nlohmann::json tools = builtin_dynamic_tools();
     if (!tool_store_) {
         return tools;
     }
+    std::unordered_set<std::string> occupied;
+    for (const auto &tool : tools_description()) {
+        const std::string n =
+            tool.value("function", nlohmann::json::object())
+                .value("name", std::string{});
+        if (!n.empty()) {
+            occupied.insert(n);
+        }
+    }
+    for (const auto &tool : tools) {
+        const std::string n =
+            tool.value("function", nlohmann::json::object())
+                .value("name", std::string{});
+        if (!n.empty()) {
+            occupied.insert(n);
+        }
+    }
+    // 本地算力换稳定性：每次发给模型前对自建工具 schema 与内置重名做出口过滤，
+    // 存量坏 schema / 重名自建工具绝不发给模型（避免所有后续请求全局 400）。
+    static std::mutex warn_mutex;
+    static std::unordered_set<std::string> warned_once;
     for (const SelfTool &tool : tool_store_->tools()) {
+        std::string schema_error;
+        std::string skip_reason;
+        if (!validate_tool_parameters_schema(tool.parameters, &schema_error)) {
+            skip_reason = "schema 不合法: " + schema_error;
+        } else if (occupied.contains(tool.name)) {
+            skip_reason = "名称与内置或已有工具冲突";
+        }
+        if (!skip_reason.empty()) {
+            const std::string key = tool.name + "|" + skip_reason;
+            {
+                std::lock_guard<std::mutex> lock(warn_mutex);
+                if (warned_once.insert(key).second) {
+                    std::fprintf(stderr,
+                                 "jing: 忽略自建工具 %s（%s），不发送给模型\n",
+                                 tool.name.c_str(), skip_reason.c_str());
+                }
+            }
+            continue;
+        }
+        occupied.insert(tool.name);
         nlohmann::json function = nlohmann::json::object();
         function["name"] = tool.name;
         function["description"] =
@@ -6966,6 +7037,7 @@ bool Agent::compact_context(std::size_t budget,
     if (earlier.empty()) {
         return false;
     }
+    repair_tool_pairing(earlier);
 
     // The summarization request replays the conversation's own system
     // prompt, the messages being condensed verbatim and the same tool
@@ -7223,6 +7295,7 @@ bool Agent::compact_context(std::size_t budget,
     if (compacted_bytes >= previous_bytes) {
         return false;
     }
+    repair_tool_pairing(compacted);
     history_ = std::move(compacted);
     refresh_history_bytes();
     context_prefix_start_ = 0;
@@ -7279,8 +7352,12 @@ std::string Agent::tool_create(std::string_view arguments) {
         !parsed["script"].is_string()) {
         return "tool_create 需要 name、description、parameters、script";
     }
+    const std::string tool_name = parsed["name"].get<std::string>();
+    if (is_builtin_tool_name(tool_name)) {
+        return "工具创建失败: 工具名称与内置工具冲突: " + tool_name;
+    }
     const auto created = tool_store_->create(
-        parsed["name"].get<std::string>(),
+        tool_name,
         parsed["description"].get<std::string>(), parsed["parameters"],
         parsed["script"].get<std::string>());
     if (!created) {
@@ -7332,6 +7409,10 @@ std::string Agent::tool_update(std::string_view arguments) {
             return "script 必须是字符串";
         }
         script = parsed["script"].get<std::string>();
+    }
+    if (is_builtin_tool_name(parsed["name"].get<std::string>())) {
+        return "工具更新失败: 工具名称与内置工具冲突: " +
+               parsed["name"].get<std::string>();
     }
     const auto updated = tool_store_->update(
         parsed["name"].get<std::string>(), std::move(description),
@@ -7432,7 +7513,23 @@ std::string Agent::tool_test(std::string_view arguments) {
             return "找不到归档版本脚本 v" + std::to_string(version);
         }
     }
-    return run_tool_script(*tool, script, tool_arguments.dump());
+    SelfTool effective_tool = *tool;
+    if (script != tool->script_path()) {
+        const std::string archived_manifest_text = read_text_file(
+            script.parent_path() / "manifest.json");
+        if (!archived_manifest_text.empty()) {
+            try {
+                const nlohmann::json manifest =
+                    nlohmann::json::parse(archived_manifest_text);
+                if (manifest.is_object() && manifest.contains("parameters") &&
+                    manifest["parameters"].is_object()) {
+                    effective_tool.parameters = manifest["parameters"];
+                }
+            } catch (...) {
+            }
+        }
+    }
+    return run_tool_script(effective_tool, script, tool_arguments.dump());
 }
 
 std::string Agent::tool_list(std::string_view) {
@@ -7514,6 +7611,11 @@ std::string Agent::run_tool_script(const SelfTool &tool,
     } catch (const std::exception &error) {
         return std::string("自定义工具参数不是合法 JSON: ") +
                error.what();
+    }
+    const std::string arg_error =
+        validate_tool_arguments(tool.parameters, parsed);
+    if (!arg_error.empty()) {
+        return "自定义工具入参未通过 schema 校验（未执行脚本）：" + arg_error;
     }
     const std::filesystem::path run_dir = tool_store_->root() / "runs";
     std::error_code error;
@@ -10197,6 +10299,68 @@ bool Agent::execute_tool_calls(
     std::size_t &turn_tool_calls, std::uint32_t &length_tool_skips) {
     bool skipped_length_tool = false;
 
+    // RAII 配对保命守卫：无论因取消/超预算/length 重试超限提前 return false，
+    // 还是异常栈展开退出，只要 history_ 尾部宿主 assistant 还有未应答 tool_call_id，
+    // 一律补齐「未执行」tool 消息（不 emit tool_result，避免给未展示的调用造孤儿卡片）。
+    // 只从紧邻 host_pos 后的连续 tool 段收集已应答 id，补齐追加在段尾保证块连续。
+    const ScopeGuard tool_pairing_guard([this]() {
+        if (!history_.is_array() || history_.empty()) {
+            return;
+        }
+        std::size_t host_pos = history_.size();
+        for (std::size_t p = history_.size(); p > 0; --p) {
+            const auto &m = history_[p - 1];
+            if (m.is_object() && m.contains("role") &&
+                m["role"].is_string() &&
+                m["role"].get<std::string>() == "assistant" &&
+                m.contains("tool_calls") && m["tool_calls"].is_array() &&
+                !m["tool_calls"].empty()) {
+                host_pos = p - 1;
+                break;
+            }
+        }
+        if (host_pos == history_.size()) {
+            return;
+        }
+        const auto string_field = [](const nlohmann::json &obj,
+                                     const char *key) -> std::string {
+            if (!obj.is_object() || !obj.contains(key) ||
+                !obj[key].is_string()) {
+                return {};
+            }
+            return obj[key].get<std::string>();
+        };
+        std::vector<std::string> answered;
+        for (std::size_t p = host_pos + 1; p < history_.size(); ++p) {
+            const auto &m = history_[p];
+            if (!m.is_object() || string_field(m, "role") != "tool") {
+                break;
+            }
+            answered.push_back(string_field(m, "tool_call_id"));
+        }
+        std::vector<bool> consumed(answered.size(), false);
+        const auto &host_calls = history_[host_pos]["tool_calls"];
+        for (std::size_t k = 0; k < host_calls.size(); ++k) {
+            const std::string id = tool_call_id_at(host_calls[k], k);
+            bool found = false;
+            for (std::size_t a = 0; a < answered.size(); ++a) {
+                if (!consumed[a] && answered[a] == id) {
+                    consumed[a] = true;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                append_history_message(
+                    {{"role", "tool"},
+                     {"tool_call_id", id},
+                     {"content",
+                      "本次工具调用未执行：回合已取消、超出工具调用预算或执行中断。"
+                      "请勿假设该命令已运行，如需执行请重新确认。"}});
+            }
+        }
+    });
+
     const auto budget_exceeded = [&]() {
         return settings_.max_tool_calls_per_turn > 0 &&
                turn_tool_calls >= settings_.max_tool_calls_per_turn;
@@ -10351,8 +10515,7 @@ bool Agent::execute_tool_calls(
                     // 截断项不进入 worker 批次，交给下方串行分支立刻配对补齐。
                     break;
                 }
-                const std::string call_id =
-                    item_call.value("id", std::string{"call"});
+                const std::string call_id = tool_call_id_at(item_call, i);
                 ++turn_tool_calls;
                 emit(AgentEventKind::tool_call,
                      name.empty() ? "tool" : name, arguments, {}, call_id);
@@ -10466,7 +10629,7 @@ bool Agent::execute_tool_calls(
             }
         }
         const std::string name = head_name;
-        const std::string call_id = call.value("id", std::string{"call"});
+        const std::string call_id = tool_call_id_at(call, i);
         emit(AgentEventKind::tool_call, name.empty() ? "tool" : name,
              arguments, {}, call_id);
         if (is_length_truncated_args(arguments)) {
@@ -10868,6 +11031,7 @@ bool Agent::run_turn_impl(std::string_view wish,
             // 请求在摘要路径单独剥离）。
             // Serialized request size estimate for the bytes-per-token
             // calibration (usage prompt_tokens / this size).
+            repair_tool_pairing(rebuilt);
             last_request_bytes_ =
                 fixed_bytes + context_bytes +
                 (context_truncated ? 256u : 0u) + 512u;
@@ -11231,7 +11395,13 @@ bool Agent::run_turn_impl(std::string_view wish,
             emit(AgentEventKind::turn_finished, "景", {});
             return false;
         }
-        append_history_message(message);
+        nlohmann::json history_message = message;
+        if (history_message.contains("tool_calls") &&
+            history_message["tool_calls"].is_array() &&
+            !history_message["tool_calls"].empty()) {
+            normalize_tool_calls(history_message["tool_calls"]);
+        }
+        append_history_message(history_message);
         if (want_native_title) {
             want_native_title = false;
             std::string native_title = response->value("title", std::string{});
@@ -11264,7 +11434,7 @@ bool Agent::run_turn_impl(std::string_view wish,
             emit(AgentEventKind::turn_finished, "景", {});
             return true;
         }
-        if (!execute_tool_calls(message["tool_calls"], finish_reason,
+        if (!execute_tool_calls(history_message["tool_calls"], finish_reason,
                                 turn_tool_calls, length_tool_skips)) {
             return false;
         }

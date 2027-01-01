@@ -34,6 +34,17 @@ struct SelfTool {
  * The Manifest is the schema the model sees; run.sh is invoked with bash and
  * receives one argument: the path to a JSON file containing the tool input.
  */
+// 校验自建工具 parameters 的 JSON Schema 结构合法性（根须为 object，若声明 type 须为 "object"）。
+// 返回 false 时若 error 非空写入具体中文原因。
+bool validate_tool_parameters_schema(const nlohmann::json &parameters_schema,
+                                     std::string *error = nullptr);
+
+// 校验自建工具调用入参是否满足 parameters schema（object、required 存在、声明字段 type 匹配）。
+// 返回空字符串表示通过，非空字符串为具体错误原因（调用方作为普通工具结果返回模型修正）。
+std::string validate_tool_arguments(
+    const nlohmann::json &parameters_schema,
+    const nlohmann::json &arguments);
+
 class ToolStore {
 public:
     static std::expected<ToolStore, std::string>

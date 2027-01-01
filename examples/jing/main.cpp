@@ -305,6 +305,21 @@ int run_rpc_server_relay(const std::string &socket_path) {
     return 0;
 }
 
+// R1：保存模型历史后在所有路径收敛内存——若 CAS 冲突保留了 disk 或保存入口做了配对修复
+// 导致落盘结果与传入不同，立即把有效结果回灌 Agent，避免下轮用旧内存再次覆盖。
+void persist_rpc_agent_history(jing::SessionStore &store,
+                               jing::Agent *agent) {
+    if (agent != nullptr) {
+        (void)store.set_agent_history(agent->history());
+    }
+    if (store.save_agent_history() && agent != nullptr) {
+        const nlohmann::json effective = store.agent_history();
+        if (effective.is_array() && effective != agent->history()) {
+            (void)agent->set_history(effective);
+        }
+    }
+}
+
 int run_rpc_mode(jing::AgentSettings settings,
                  jing::ShellRunner shell_runner,
                  std::string active_host, bool serve, bool headless) {
@@ -950,10 +965,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::process,
                                        "控制 · 停止", value.text);
-                    if (agent) {
-                        (void)store.set_agent_history(agent->history());
-                        (void)store.save_agent_history();
-                    }
+                    persist_rpc_agent_history(store, agent.get());
                     break;
                 case jing::AgentEventKind::server_tool:
                     (void)store.append(jing::Entry::Channel::system,
@@ -1014,10 +1026,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                     // SessionStore::history_ 不随 append 自动更新，必须先
                     // 把 Agent 当前完整模型历史同步进 store 再落库；否则
                     // RPC 路径会把空/旧 history_ 写回 session_state 覆盖真实对话。
-                    if (agent) {
-                        (void)store.set_agent_history(agent->history());
-                    }
-                    (void)store.save_agent_history();
+                    persist_rpc_agent_history(store, agent.get());
                     (void)store.archive_idle_sessions();
                     (void)store.archive_idle_sessions(0, true);
                     running.store(false);
@@ -1159,10 +1168,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (worker.joinable()) {
             worker.join();
         }
-        if (agent) {
-            (void)store.set_agent_history(agent->history());
-        }
-        (void)store.save_agent_history();
+        persist_rpc_agent_history(store, agent.get());
     };
     struct QueuedPrompt {
         std::shared_ptr<RpcClientConn> client;
@@ -1915,8 +1921,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "没有可压缩的历史（需要至少两条消息且能缩小体积）");
                 continue;
             }
-            (void)store.set_agent_history(agent->history());
-            (void)store.save_agent_history();
+            persist_rpc_agent_history(store, agent.get());
             response(id, true, {{"compacted", true}});
             continue;
         }

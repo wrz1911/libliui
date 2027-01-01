@@ -25,7 +25,8 @@
   - `3356918`：`docs/JING-BACKEND-AUDIT.md` 落盘，`docs/JING.md` 头部加了入口链接；
   - `ccde672`（第 63 批）：压缩 65%→25% 调优与 5 个环境变量、裁剪游标持久化、二次压缩修复、**RPC 空历史覆盖修复**；
   - `8b6f051`（第 62 批）：回合统计未命中/缓存互斥口径、原生标题绑定固定会话 ID、bash 文案统一。
-- **R1 的唯一准备产物（未接入、未编译、未验证）**：
+- **R1 已实施完成并推送（2027-01-01）**：`examples/jing/message_invariants.hpp` 已入库接入，详见 `docs/JING-BACKEND-AUDIT.md` 第 6 节进度表与本文第 7 节定稿说明。下一批从 **R2** 开始。（以下为交接当时的历史快照说明，仅存档：）
+- **原交接时的 R1 草稿快照（已过时，仅存档）**：
   - 已写好一个 header-only 不变式模块草稿，原本计划建为 `examples/jing/message_invariants.hpp`，**为了交接干净已移出仓库到 `/tmp/r1_message_invariants_draft.hpp`**。
   - 仓库工作区在写本报告前**没有任何代码改动**（`agent.cpp`、`session_store.cpp` 等自 `3356918` 后未再改动）。本报告提交后仓库除文档外同样干净。
   - 草稿包含完整实现：`ScopeGuard<F>`、`tool_call_id_at`、`repair_tool_pairing`、`has_valid_tool_pairing`、`DivergedHistoryResolution` / `resolve_diverged_history`（规格见第 7 节）。你可以**审查后直接复制回 `examples/jing/message_invariants.hpp` 接着写 R1 补丁**，也可以自行重写。若 `/tmp` 被系统清理，按第 7 节规格重写即可。
@@ -40,6 +41,8 @@
 ## 3. 用户硬约束、授权与偏好（必须严格遵守）
 
 1. **后端优先，不做前端视觉**：用户明确「前端做的再美，后端也要稳定……接下来先不管前端了」。所有工作聚焦后端稳定性、效率与可观测性。
+1a. **实验期「零兼容包袱」铁律（2027-01-01 用户当面拍板，最高优先级）**：项目纯实验、只有作者本人一个用户，SQLite 里所有数据一文不值可随时直接删除；**改 schema 一律直接递增 `session_schema_version`/`PRAGMA user_version` 走 `open` 删库重建，严禁写迁移 SQL/ALTER 补列/旧表回退/迁移备份**。公共 C ABI 与 IPC 协议同样允许直接破坏性改、仓库内一起重编：**不留 0.1 双协议栈、不留旧符号 shim、不留旧 NDJSON shim**，协议换版本串握手强校验、破坏性 C ABI 升 `SOVERSION` 并在 commit 说明（详见审计报告第 0 节第 5 条与 2.3 节）。
+1b. **善用 LAP 调试与验证（用户明确要求）**：除 CTest 与虚拟 KWin Python 基线外，主动用 `scripts/lap` 在**独立虚拟 KWin + 独立临时 `JING_STATE_DIR`** 下驱动景 GUI 做增量调试与冒烟（配本地假 OpenAI 服务测确定性时序，或复制 `deepseek-account.json` 到临时目录测真实 API），先 `describe`/`observe.snapshot` 查 `action_details` 再操作节点；严禁触碰用户桌面 KWin 与默认正式库。
 2. **本地算力换效率与稳定**：不要为「省内存/省 CPU」而做同步阻塞或牺牲一致性；应主动用线程池、异步 IO、缓存预计算、内存池、预校验与冗余校验换可靠与速度。
 3. **直接 commit & push**：每批完成验证后直接提交推送（中文标题 + 要点 + 验证段），**只 `git add` 本批改过的具体文件（严禁 `git add .`）**，推送前 `git fetch origin main` 确认 `BEHIND=0`。
 4. **绝不动用户桌面 KWin**：用户桌面 KWin 是 PID 1216（如重启过以当时为准）。所有需要 Wayland 的 Python 测试一律在**独立虚拟 KWin** 下跑（命令见第 4 节）。纯后端测试优先用 `--mode rpc` 无头模式（不需要 KWin）。
@@ -154,87 +157,36 @@ git diff --check
 
 ---
 
-## 7. R1 批次（历史与工具配对保命批）详细施工指南
+## 7. R1 批次（历史与工具配对保命批）定稿方案与实施说明（已实施，详见审计第 6 节进度）
 
-R1 目标：**杜绝会话 400 死锁与历史合并损坏**。纯内部 C++ 改动，不动公共 `include/` ABI、不改 SQLite schema。
+> 本节已由开工前讨论与实施定稿更新（取代原 7.1~7.4 草稿中「取更长者裁决真分叉、写 `history_conflicts` 备份文件」的旧设想）。R1 纯内部 C++ 改动，不动公共 `include/` ABI、不改 SQLite schema。
 
-### 7.1 草稿头文件 `/tmp/r1_message_invariants_draft.hpp` 说明
+### 7.1 消息不变量模块 `examples/jing/message_invariants.hpp`（已落地）
+- `ScopeGuard<F>`：析构执行回调（禁拷贝/移动，`noexcept` 内部 `try/catch(...)` 兜底，栈展开绝不二次抛异常）。
+- `tool_call_id_at(call, index)` / `normalize_tool_calls(tool_calls)`：取非空 string `id`，缺失/空/非 string 时生成确定下标 id；规范化 `type="function"`、非空 `function.name`（缺失填 `"unknown_tool"`）、`arguments` 统一为 string（非 string 对象 `.dump()`）。
+- `repair_tool_pairing(messages) -> fixed`：幂等、均摊 O(N)。
+  - **按块重组**：对每个含非空 `tool_calls` 的 `assistant`，只扫描**紧邻其后的连续 `tool` 消息段**，剔除孤儿/重复 tool，再**严格按 `tool_calls` 声明顺序**输出对应已有 tool（缺失的补中文「系统补齐配对…未执行」占位），保证 tool 块连续紧跟宿主、绝不被拆成交错的 call/output（吸收 Codex #67880 教训）。
+  - **id 唯一性只在单个 `tool_calls` 数组作用域内保证**：绝不跨 assistant 全局改名 id——实测发现测试/模型在多轮复用同一个 `tool_call_id` 时，跨块改名会让后续 `tool` 消息 id 对不上号而被误删真实结果！此教训已固化为回归测试。
+  - 对完全合法的 `history`（含 `latest_reminder`、多模态 `content` 数组）`fixed == 0` 且内容逐字节不变，保护 DeepSeek 前缀缓存。
+- `has_valid_tool_pairing(messages, reason)`：只读校验（object/非空 role、tool id 匹配当前 pending 且无残留、同组 `tool_calls` id 唯一、`type=="function"`、`function.name` 非空 string、`arguments` 为 string）。
+- `resolve_diverged_history(disk, local) -> {chosen, had_true_fork, discarded_origin}`：一方空取另一方；一方为另一方前缀（纯追加）取更长者（`had_true_fork=false`）；**真分叉一律取 `disk` 已提交时间线**（`had_true_fork=true`, `discarded_origin="local"`），绝不因 local 更长而抵消 disk 的 compact/truncate 或复活已删历史；**不写备份文件**（实验期数据可丢弃原则），返回前对 `chosen` 做 `repair_tool_pairing`。
 
-已写好的 header-only 文件（在 `namespace jing` 下，自包含只依赖 `<nlohmann/json.hpp>` 与标准头），审查后可直接 `cp /tmp/r1_message_invariants_draft.hpp examples/jing/message_invariants.hpp` 使用：
-- `template <typename F> class ScopeGuard`：析构执行回调（不可拷贝），用于工具函数 RAII。
-- `std::string tool_call_id_at(const nlohmann::json &call, std::size_t index_in_assistant)`：取非空 string `id`，否则返回 `"call_auto_<index>"`（保证宿主 assistant 与补写的 tool 消息 id 严格一致）。
-- `std::size_t repair_tool_pairing(nlohmann::json &messages)`：幂等线性修复。剔除孤儿/重复/错位 `role="tool"`；规范化 `assistant.tool_calls` 中非法项（补非空 id、补 `type="function"`、补缺失 `function` 或 `arguments="{}"`、把非 string 的 `arguments` dump 成字符串）；在下一个非 tool 消息之前（或数组末尾）为未应答 id 插入中文「系统补齐配对：此前工具调用未返回结果…」占位 `tool` 消息。**合法消息的内容与相对顺序完全不变**（保护前缀缓存）。
-- `bool has_valid_tool_pairing(const nlohmann::json &messages, std::string *reason=nullptr)`：只读校验（每个 tool 的 id 在 pending 集合内、下一个非 tool 消息前 pending 必为空、tool_call 有非空 id 与 object function 且 arguments 为 string）。可直接用于测试断言。
-- `resolve_diverged_history(disk, local) -> DivergedHistoryResolution { chosen, discarded, discarded_label, had_true_fork }`：替代指纹合并——一方空取另一方；一方是另一方前缀（纯追加）取更长者（无丢弃）；真正分叉时取长度较大一方（相等取 local）作完整单时间线，另一方原样放 `discarded` 供落盘备份，并对 `chosen` 做 `repair_tool_pairing`。
+### 7.2 已落地的生产改动
+1. `Agent::execute_tool_calls`：函数开头实例化 `ScopeGuard` 配对守卫——从后往前找最后一条含非空 `tool_calls` 的宿主 assistant，收集其后紧邻连续 `tool` 段已应答 id，为未应答 id 直接 `append_history_message` 补「未执行」占位（不 emit `tool_result`，避免孤儿 UI 卡片）。同时 `run_turn_impl` 在写宿主 assistant 进 `history_` 前先 `normalize_tool_calls` 并把同一份传给 `execute_tool_calls`，两处 `call_id` 取值统一走 `tool_call_id_at`。
+2. 三个修复关口：`set_history`（`sanitize_json_strings` 后）、`compact_context`（写回 `compacted` 前及发给摘要模型的 `earlier` 副本）、`rebuild_messages` lambda（组装完 `rebuilt` 后、算 `last_request_bytes_` 前）。
+3. `session_store.cpp` 彻底删除 `merge_diverged_histories`：`save_history_cas_merge` 用 `read_history_version_only` 在 `BEGIN IMMEDIATE` 内只 `SELECT history_version` 比对 `cur_version`（缓存 miss 预查也不读 blob）；版本一致直接写 `incoming`（不读旧 blob，做 `repair_tool_pairing` 兜底，DB-05 局部改善）；版本冲突才 `read_session_state_row` 读 disk 走 `resolve_diverged_history`，真分叉打一行 stderr 诊断日志（不落备份文件）。
+4. **全路径内存回灌收敛**：GUI `App::persist_agent_history` 原有回灌保留；RPC `main.cpp` 新增 `persist_rpc_agent_history` 收口原 4 处保存（覆盖 `turn_cancelled`、`turn_finished`、worker 收尾、手动 `compact`），只要保存成功且落盘历史与本地不同就 `agent->set_history(effective)`，防止下轮用旧内存覆盖已提交的 disk 时间线。
+5. TL-02 自建工具三层防线：
+   - `tool_store.cpp` `valid_tool_name` 扩充保留前缀与精确名黑名单；`validate_tool_parameters_schema` 递归元校验（depth ≤32、type 合法、properties object、`required` 必须存在于 `properties`、`items`/`additionalProperties`/`enum` 非空/`anyOf`/`oneOf`/`allOf` 非空，根 type 须为 object）；`validate_tool_arguments` 校验 object/`required`/声明字段 `type` 与 `enum`。
+   - `create`/`update`/`read_manifest` 入库与加载双拦；`Agent::tool_create`/`tool_update` 额外通过 `is_builtin_tool_name`（内置工具全名集）拦截内置重名，作为普通工具结果文本返回模型换名，不抛异常。
+   - `Agent::dynamic_tools()` 拆为 `builtin_dynamic_tools()` + 出口过滤后的自建工具：发往模型的工具表组装前对存量自建工具再查 schema 元校验与内置/已占用名重名，不合格跳过并限流打 stderr 诊断，绝不让坏 schema 把所有后续模型请求打成 400。
+   - `Agent::run_tool_script`（`tool_test` 与 `run_self_tool` 汇入口）在写 args_file 前调 `validate_tool_arguments`，失败返回具体中文原因给模型自我修正；`tool_test` 指定归档版本时改用归档 `manifest.json` 的 `parameters` 校验。
 
-注意：草稿未经编译器验证，cp 回去后先编译看类型推导（若 clang 报类型转换或 lambda 捕获问题按提示微调即可）。
-
-### 7.2 四项生产代码改动（精确位置基于基线 3356918）
-
-**改动 1：`agent.cpp` 的 `execute_tool_calls` 加 RAII 补齐守卫 + 包含头文件**
-- 文件顶部 include 区加 `#include "message_invariants.hpp"`。
-- `execute_tool_calls`（约 10195 行起）函数开头在 `bool skipped_length_tool = false;` 之后实例化一个 `ScopeGuard`（如 `const ScopeGuard tool_pairing_guard([this, &tool_calls]() { ... });`），析构 lambda 内执行：
-  1. 若 `!tool_calls.is_array() || tool_calls.empty()` 直接 return；
-  2. 按下标 `k` 用 `tool_call_id_at(tool_calls[k], k)` 收集 `expected` id 列表（建议把函数内现有的两处 `call.value("id", std::string{"call"})` / `item_call.value("id", std::string{"call"})` 也统一改为按各自下标 `i` 调 `tool_call_id_at(..., i)`，保证取值规则全局唯一）；
-  3. 从后往前在 `history_` 找到最后一条含 `tool_calls` 的 `role=="assistant"` 位置 `host_pos`（刚写入的宿主 assistant），收集 `history_` 在 `host_pos` 之后所有 `role=="tool"` 的 `tool_call_id` 到 `answered`；
-  4. 逐个消费 `expected`：在 `answered` 中找到一个就 erase 一个；找不到就 `append_history_message({{"role","tool"},{"tool_call_id",id},{"content","本次工具调用未执行：回合已取消、超出工具调用预算或执行中断。请勿假设该命令已运行，如需执行请重新确认。"}})`。
-  - 为什么用 RAII：`execute_tool_calls` 有 9 处提前 `return false`（取消 `stop_requested`、预算 `budget_exceeded`、length 重试超限）以及无效 tool_call 直接 `++i; continue;` 不写结果的漏洞（约 10330 行），还有 `run_tool` 若抛异常栈展开——RAII 一次全部兜住，正常执行完时所有 id 已配对不会多补。
-  - 守卫内只写模型历史，**不要 emit `tool_result` 事件**（避免给没 emit 过 `tool_call` 的项造出孤儿 UI 卡片）。
-
-**改动 2：在三个关口调用 `repair_tool_pairing`**
-1. `Agent::set_history`（约 4090 行）：`sanitize_json_strings(sanitized);` 之后加 `repair_tool_pairing(sanitized);`（老库被污染的 history 加载即自动痊愈）。
-2. `Agent::compact_context`（找到 `history_ = std::move(compacted);` 前）：加 `repair_tool_pairing(compacted);`。
-3. `Agent::run_turn_impl` 内的 `rebuild_messages` lambda（在 `last_request_bytes_ = fixed_bytes + context_bytes + ...` 之前）：加 `repair_tool_pairing(rebuilt);`。放在算 `last_request_bytes_` 之前可让字节估算与最终发送序列一致。
-
-**改动 3：`session_store.cpp` 废除指纹合并 + 无冲突不读旧 blob**
-1. 顶部加 `#include "message_invariants.hpp"` 和 `#include <fstream>`（若未含）。
-2. **整个删除匿名 namespace 里的旧函数 `merge_diverged_histories`**（约 6331~6412 行）。**必须删定义而不只是删调用**，否则匿名 namespace 未引用函数触发 clang `-Wunused-function` 警告。
-3. 改造 `save_history_cas_merge`（约 6468 行）：
-   - `BEGIN IMMEDIATE;` 成功后，**先用轻量查询只读整数版本**：执行 `SELECT history_version FROM session_state WHERE session_id = ?`（无行则 cur_version=0），不要一上来就调 `read_session_state_row`（它会解压+zstd+json::parse 整份旧 blob）。
-   - 若 `cur_version == expected`：`to_write = incoming;`，**完全不读旧 blob**，随后对 `to_write` 调一次 `repair_tool_pairing(to_write)` 兜底再 `write_session_state_row`（顺带完成 DB-05 局部优化，报告里 DB-05 标「部分完成」）。
-   - 若 `cur_version != expected`：此时才调 `read_session_state_row(db_, session_id, disk_hist, disk_ver)` 拿磁盘旧历史；若 `disk_hist` 非空，调 `auto res = resolve_diverged_history(disk_hist, incoming);`，令 `to_write = res.chosen;`；若 `res.had_true_fork` 且 `!res.discarded.empty()`，把 `res.discarded` 与 `res.discarded_label` 暂存下来，**在 `COMMIT` 成功之后**写备份文件（**绝不在持有 BEGIN IMMEDIATE 事务时写大量文件或调 `store.append`**）：
-     - 目录：`root_ / "history_conflicts"`（`root_` 是 `SessionStore` 的 `std::filesystem::path` 状态目录成员）；
-     - 文件名：清洗后的 session_id + 版本号 + 时间戳 + `.json`；
-     - 内容：含 `session_id`、`reason: "history_version_divergence"`、`discarded_origin`（`"disk"`/`"local"`）与 `discarded_messages`（原始被舍弃分支 JSON）的对象；
-     - 同时 `std::fprintf(stderr, ...)` 打一条诊断日志。
-   - 保持原有 `history_versions_[session_id]` 更新与 `if (update_current_memory && session_id == current_id_) history_ = to_write;` 行为不变。
-
-**改动 4：自建工具 Schema 元校验、入参校验与内置重名拦截（TL-02）**
-- 现状：`tool_store.cpp` 的 `valid_tool_name` 只禁了 `shell`/`shell_poll`/`shell_stop`/`shell_*`/`fs_*`/`tool_*`；`create`/`update` 只查 `parameters.is_object()`；`Agent::run_tool_script` 只查参数是合法 JSON object，不校验 schema。
-- 改法：
-  1. `valid_tool_name` 追加拒绝内置保留前缀 `process_`、`desktop_`、`session_`、`artifact_`、`web_`、`goal_`、`todo_`、`memory_`、`job_`、`backup_`、`journal_`、`document_`、`kimi_`、`operation_`、`recovery_`，及精确内置名 `schedule_timer`、`cancel_timer`、`list_timers`、`update_timer`、`create_goal`、`update_goal`、`get_goal`、`ask_user_question`。同步更新报错文案前缀说明（测试用名 `hello_tool` 不受影响）。
-  2. `tool_store.cpp` 匿名 namespace 写递归 schema 元校验 `validate_schema_node(node, depth, err)`（depth ≤ 32）：
-     - node 必须是 object；`type` 若存在须为合法类型字符串（`object/array/string/number/integer/boolean/null`）或这些字符串的非空数组；
-     - `properties` 若存在须为 object 且每个 value 递归通过；
-     - `required` 若存在须为字符串 array，每个名字必须出现在 `properties` 键中（**required 指向不存在属性是模型 400 的常见来源**）；
-     - `items` 递归校验；`additionalProperties` 须为 bool 或合法 schema object；`enum` 非空 array；`anyOf/oneOf/allOf` 非空数组且元素均通过。
-     - 顶层校验要求根是 object 且若声明 `type` 必须为 `"object"`。在 `ToolStore::create` 和 `ToolStore::update`（`parameters.has_value()` 时）替换原 `is_object()` 检查并返回具体中文错误。
-  3. 在 `tool_store.hpp` 的 `namespace jing` 中、`class ToolStore` 前声明 `std::string validate_tool_arguments(const nlohmann::json &parameters_schema, const nlohmann::json &arguments);`，在 `tool_store.cpp` 实现（返回空串=通过，非空=错误原因）：arguments 必须是 object；`required` 每项都存在；已声明字段若指定 `type` 做类型匹配（string/boolean/integer/number/object/array/null）。
-  4. `agent.cpp` 的 `Agent::run_tool_script`（`tool_test` 和 `run_self_tool` 都汇到这里）解析出 `parsed` 后、写 args_file 前调用它：非空 err 则 `return "自定义工具入参未通过 schema 校验（未执行脚本）：" + err;`，**作为正常工具结果文本返回给模型自我修正，不抛异常**。
-  5. `agent.cpp` 的 `Agent::tool_create` 和 `Agent::tool_update`（约 7257、7300 行）拿到目标 name 后，遍历 `tools_description()`（自由函数，`agent.cpp:2455`）与 `this->dynamic_tools()` 提取每项 `function.name`，若与 name 相等返回中文错误字符串（如「工具名称与内置工具冲突」）——正常 tool 结果返回给模型换名，不触发 400。
-
-### 7.3 R1 测试编写指南（加进 `examples/jing/agent_test.cpp`）
-
-头部 include 加 `"message_invariants.hpp"`、`"session_store.hpp"`、`"tool_store.hpp"`、`<random>`。用现成 `check(cond, "msg")` 和假模型辅助函数（`assistant_text_response`、`assistant_shell_response`、`assistant_tool_response`）。
-
-1. **超工具预算不产孤儿且下一轮恢复成功**：
-   - 参照现有 `budget_agent`（约 4535 行，`max_tool_calls_per_turn = 1`）：假模型第 1 步返回 `assistant_shell_response("call-b1", "printf b1")`；第 2 步返回带 2 个 tool_calls 的 assistant（在 assistant json 的 `tool_calls` 数组塞 2 项 id 为 `call-b2a`、`call-b2b`）。
-   - 第 1 次 `run_turn` 预期返回 false（预算触顶），断言 `agent.history()` 满足 `has_valid_tool_pairing(...) == true`（修复前必为 false），两个 call id 都有配对 tool；
-   - 切假模型返回普通文本 `assistant_text_response("恢复成功")`，断言第二次 `run_turn` 返回 **true** 且发出的 `request["messages"]` 满足配对合法。
-2. **畸形 tool_call 与 set_history 脏数据幂等修复**：构造含缺 `function` 的 tool_call、孤儿 `role="tool"`、重复 tool、多模态 content 数组、空 id 的历史喂 `set_history`，断言修复后 `has_valid_tool_pairing` 为 true，再跑一次 `repair_tool_pairing` 返回 fixed==0。
-3. **resolve_diverged_history 500 组随机 fuzz**：`std::mt19937 rng(20270101);` 生成带随机公共前缀 + 随机分叉尾部的 disk/local（混多模态 content 数组、compact 摘要、随机截断）；断言所有 `chosen` 都满足 `has_valid_tool_pairing`；非真分叉时 `discarded` 为空且消息不丢；真分叉时 `discarded` 完整等于被舍弃一方输入快照。
-4. **真实 SessionStore 双实例 CAS 冲突集成测试**：临时目录用 `jing::SessionStore::open(tmp)` 开两个实例 s1、s2（把 expected 移到局部变量），`s1.create_new()` 后 `s2.switch_to(sid)`；s1 保存 `histA` 推进版本；s2 保存分叉的 `histB`（更长且含 tool_calls+tool）触发冲突；开第三个实例 s3 读取持久化 `agent_history()`，断言 `has_valid_tool_pairing` 为 true，且 `tmp/history_conflicts/` 下生成了备份 json。先析构 store 再 `remove_all` 清理临时目录。
-5. **ToolStore schema 与入参校验单测**：合法 object schema（`properties.path.type=string`，`required=["path"]`）通过；分别断言拒绝：required 指向不存在属性、根 type 为 array、properties 值非 object、名称 `process_list`；被拒后 `find` 不存在无残留目录；`validate_tool_arguments` 对缺 required/错类型报非空串、合法入参返回空串。
-6. **Agent::tool_create 内置名拦截 + run_tool_script 入参拦截**：参照 `agent_test.cpp:1695` 的 `hello_tool` 测试夹具（设 `settings.tools_dir`），尝试 `tool_create` 名为 `process_list` 断言返回冲突文案且不创建；对合法自建工具传错类型参数调 `tool_test`，断言返回 schema 校验错误且脚本未执行。
-
-### 7.4 R1 真实 DeepSeek API 验证（建议跑，很快）
-
-用第 4.4 节 `--mode rpc` 方法（临时 `JING_STATE_DIR` + 复制 `deepseek-account.json`）：
-1. 正常跑一轮对话确认基线可用；
-2. 诱导多工具调用（如「依次运行 3 条 shell 命令 echo 1/2/3」），在工具执行中发送 `{"type":"abort"}` 取消（abort 类型名见 `examples/jing/rpc_messages.hpp` 的 `kCmdAbort`，用前 grep 确认）；或设环境变量限制工具预算（先 grep 确认 `JING_MAX_TOOL_CALLS` 在 `main.cpp` 是否有 env 解析，没有就用 abort 方式）强制触发预算截断；
-3. 随后同进程发简短追问，确认真实 API 正常回复（未持续 400），并从 SQLite `session_state.history` 或模型行为确认配对完整。
-
-R1 全过后：更新 `JING-BACKEND-AUDIT.md` 中 DB-01、NT-01、TL-02 的状态（DB-05 标部分改善），填第 6 节 R1 行的 commit 与验证摘要，连同代码一起 commit & push。
+### 7.3 R1 前人经验调研记录（2027-01-01，开工前检索）
+- **OpenAI Codex PR #7276**（<https://github.com/openai/codex/pull/7276>）：一句话结论「严格 Chat Completions 实现要求所有 assistant `tool_calls` 都有配对 `tool` 响应且 `tool` 响应必须**紧邻** assistant 中间不能插入其它消息，流式中断会留下不完整 tool_calls」→ 对应本项目 NT-01 取消/超预算/length 截断留孤儿 `tool_calls` 导致后续每轮 400。
+- **OpenAI Codex Issue #67880**（<https://github.com/openai/codex/issues/67880>）：一句话结论「history normalization 若在每个孤儿 call 后就地插入 synthetic output，会把原本连续的并行 tool-call 批次拆散成交错的 call/output，在严格适配器下反复报错」→ 对应本项目 `repair_tool_pairing` 必须「先收齐紧随的连续 tool 块，再按声明顺序整块对齐输出」，绝不就地穿插补齐。
+- **OpenAI Codex Issue #16255**（<https://github.com/openai/codex/issues/16255>）：一句话结论「流提前报错/关闭时 early return 绕过共享收尾路径，会把无输出的 tool_call 持久化进线程历史；修复方向是把 early return 汇到共享 cleanup/drain」→ 对应本项目用 RAII `ScopeGuard` 把 `execute_tool_calls` 全部提前 return false 与异常栈展开统一兜到析构收尾。
+- **`llm-history-repair` / `tool-call-repair`**（<https://pypi.org/project/llm-history-repair/0.1.0/>、<https://pypi.org/project/tool-call-repair/>）：一句话结论「崩溃/裁剪/恢复旧会话后孤儿 call 与孤儿 result 会让后续所有请求 HTTP 400；修复原则是对 unanswered call 补 aborted 占位、剔除错位孤儿 result，且窗口裁剪（trim）绝不能切在 call 与其 result 中间」→ 对应本项目三关口 `repair_tool_pairing` + 现有 `context_history` 起点跳过孤儿 `tool` 的对齐逻辑。
 
 ---
 
@@ -249,16 +201,17 @@ R1 全过后：更新 `JING-BACKEND-AUDIT.md` 中 DB-01、NT-01、TL-02 的状�
   - `Agent::history()` 改线程安全快照前，全局 grep `history()` 在 `examples/jing/` 的所有调用点，不要留一半直接访问无锁引用。
   - RPC `running.store(false)` 原本有两处（worker 线程体末尾和 `turn_finished` 事件回调）——删掉回调里的提前置位，保留 worker 完全收尾后的置位，并确认排队放行（`item.wake` 和 `hub->cv.notify_all`）发生在它之后。
   - RPC `compact` 改异步 worker 时，对成员 `worker`（`std::thread`）重新赋值前必须先检查 `worker.joinable()` 并 `join()`，否则触发 `std::terminate`。
+  - **R1 实测新发现的取消状态残留证据（源码已核实，R3 必须一并处理）**：`Agent::cancelled_` 只有 `cancel()` 置 `true`（`agent.hpp:573`），全类**无任何复位为 `false` 的点**；`stop_worker()`（`main.cpp:1166`）在 headless 守护进程客户端全部断开且 `running` 时会调 `agent->cancel()`，若随后新客户端接入复用同一 `Agent`，每轮都会因 `stop_requested()` 为 true 立即 `turn_cancelled` 永久锁死！同时 R1 真实 API 实测确认：收到第一个 `turn_cancelled` 事件后立刻发 `prompt` 会撞假空闲窗口（`abort_requested_` 在 `run_turn_with_media` 末尾才清、`running` 也未归 false）导致追问被秒取消或走 `enqueue_message` 追加进死回合——R3 用单一状态机统一收口并在新回合开始清理 `abort_requested_`/`cancelled_`。
 - **R4（网络流式与用量台账）**：
   - SSE 写回调里收到 `[DONE]` 短路时，libcurl 写回调返回小于输入长度的值会返回 `CURLE_WRITE_ERROR`——必须识别该特定情形当作正常 `[DONE]` 结束，不要误报断流；流内 error 解析完整后同样处理。
   - 非 2xx 不进 `on_delta`：在 `src/net/http.cpp` 加 `CURLOPT_HEADERFUNCTION` 或首块 body 到达时查 `CURLINFO_RESPONSE_CODE`（首块 body 到达时响应头已收完），非 2xx 直接走错误 body 收集不喂给 SSE 解析器。
   - 摘要 usage 计入回合统计时同步检查 UI 累加（`app_window_core.cpp`）与 `agent.cpp` usage JSON 汇总，保持未命中/缓存命中互斥自洽。
 - **R5/R9（存储异步与增量历史）**：
   - 防 AB-BA 死锁铁律：业务 worker 等写线程 barrier 提交时，写线程内部绝不反向调用业务层或抢 Agent 锁。
-  - FTS 改 external-content 时 trigram 删除语法先在小表验证增删改搜一致再迁大表；保留旧 `session_state` 只读回退，迁移走 `PRAGMA user_version` 事务并先备份。
+  - FTS 改 external-content 时 trigram 删除语法先在小表验证增删改搜一致；**按零兼容铁律直接递增 `PRAGMA user_version` 删旧库重建全新表，不保留旧 `session_state` 回退、不写迁移/备份逻辑**，并顺带清理 `ensure_schema`/`migrate_legacy` 历史 `ALTER` 补列代码。
 - **R6（工具前缀）**：工具表「回合开始冻结快照」后，回合中途新建工具是否本回合可见要定清楚，并同步修改工具描述里「下一次模型请求可见」的承诺文案。
 - **R7（unixd）**：UX-10 的 `ProtectSystem=strict` 让 `/home` 只读属于 **[推] 未实测**——改 unit 前先在本机用 `systemd-run --user` 套相同沙箱属性实测写 `/home` 与 cgroup 写入。测试 unixd 用临时 socket 路径手动启动测试实例，不要擅自动用户系统服务。
-- **R8/R10/R11（协议与 ABI）**：改 `include/` 前必读 `docs/ABI-POLICY.md`，版本握手双向强校验并保留旧版本兼容测试，commit 写清 ABI 策略。
+- **R8/R10/R11（协议与 ABI）**：按 2027-01-01 零兼容铁律**不保留 0.1 双栈/旧符号 shim**，版本握手双向强校验并写「版本不符明确报错拒绝」测试，破坏性 C ABI 升 `SOVERSION`，commit 写清 ABI 变更点。
 - **R12（日志与压测）**：ASan/TSan 用独立构建目录（不要覆盖 `build-jing-release`）。
 
 ---

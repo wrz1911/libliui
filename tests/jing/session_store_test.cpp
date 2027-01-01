@@ -2179,8 +2179,11 @@ int main() {
 
     std::filesystem::remove_all(root, error);
     {
-        // ARCH-6：两个独立 SessionStore 实例交替写同一 session_id 历史，CAS 保证任何一方条目不被静默覆盖；
-        // 严格 CAS 接口版本不符拒绝覆盖；PRAGMA user_version 保持原值不被提升。
+        // R1：废除跨时间线指纹拼接后的单时间线 CAS 契约——
+        // ① 真分叉（过期基准写入互不包含的历史）保留 disk 已提交时间线、绝不拼接，
+        //    并把最终落盘结果同步到本实例内存 history_（供上层回灌 Agent）；
+        // ② 纯追加（incoming 完整包含 disk 当前为前缀）即使基准版本过期也取更长者，不丢消息；
+        // ③ 严格 CAS 接口版本不符仍立即拒绝；PRAGMA user_version 保持原值不变。
         const auto cas_root = std::filesystem::temp_directory_path() /
             ("libliui-jing-history-cas-" + std::to_string(::getpid()));
         std::error_code ec;
@@ -2205,58 +2208,50 @@ int main() {
                     return nlohmann::json::array({{{"role", "user"}, {"content", s}}});
                 };
 
-                // A 先保存初始消息（版本 0 -> 1）
                 (void)storeA.set_agent_history(umsg("base-A"));
                 check(storeA.save_agent_history() &&
                           storeA.current_history_version(sid) == 1,
-                      "storeA first CAS history save advances version to 1");
+                      "storeA first save advances version to 1");
 
-                // B 内存版本基准仍是 0，写入自己的不同历史 -> 自动合并保留双方消息，版本升到 2
+                // B 基准版本仍为 0，写入与 disk 真分叉的 [first-B]：保留 disk 的 [base-A]，版本升到 2，绝不拼接。
                 (void)storeB.set_agent_history(umsg("first-B"));
                 check(storeB.save_agent_history() &&
                           storeB.current_history_version(sid) == 2 &&
-                          storeB.agent_history().dump().find("base-A") != std::string::npos &&
-                          storeB.agent_history().dump().find("first-B") != std::string::npos,
-                      "stale storeB save merges instead of overwriting storeA entry");
+                          storeB.agent_history() == umsg("base-A"),
+                      "stale storeB true-fork save keeps committed disk timeline without merge and syncs store memory");
 
                 // 严格 CAS 接口：expected_version 传过期值 1 必须拒绝且不改写磁盘
                 check(!storeB.save_agent_history_cas(sid, umsg("forbidden-overwrite"), 1, nullptr) &&
                           storeB.current_history_version(sid) == 2,
                       "strict save_agent_history_cas rejects stale expected_version");
 
-                // 8 轮交替基于过期内存写入不同唯一消息：所有 A 和 B 写入的消息都不得丢失
-                for (int r = 0; r < 8; ++r) {
-                    (void)storeA.set_agent_history(umsg("unique-A-" + std::to_string(r)));
-                    check(storeA.save_agent_history(), "alternating save A succeeds");
-                    (void)storeB.set_agent_history(umsg("unique-B-" + std::to_string(r)));
-                    check(storeB.save_agent_history(), "alternating save B succeeds");
-                }
+                // B 内存已收敛为 [base-A]，追加新消息属于同版本基准无冲突写入（版本 2 -> 3）。
+                nlohmann::json appended_by_b = storeB.agent_history();
+                appended_by_b.push_back({{"role", "user"}, {"content", "append-B"}});
+                (void)storeB.set_agent_history(appended_by_b);
+                check(storeB.save_agent_history() &&
+                          storeB.current_history_version(sid) == 3 &&
+                          storeB.agent_history() == appended_by_b,
+                      "converged storeB appends without conflict and advances to version 3");
 
-                // 第三方全新实例从磁盘重新加载，验证持久化真源完整
+                // A 的缓存基准还停在旧版本，但 A 提交的 incoming 完整包含当前 disk 并更长：
+                // 属于纯追加迟到写，必须选更长者保留双方已提交内容，不丢弃 disk 的 append-B。
+                nlohmann::json a_late_append = appended_by_b;
+                a_late_append.push_back({{"role", "user"}, {"content", "append-A-late"}});
+                (void)storeA.set_agent_history(a_late_append);
+                check(storeA.save_agent_history() &&
+                          storeA.current_history_version(sid) == 4 &&
+                          storeA.agent_history() == a_late_append,
+                      "late save whose incoming extends disk prefix keeps longer branch without losing messages");
+
+                // 第三方全新实例从磁盘重新加载，验证持久化真源与内存收敛一致。
                 auto c_open = jing::SessionStore::open(cas_root.string());
                 check(c_open.has_value(), "third store opens to verify disk truth");
                 if (c_open) {
                     jing::SessionStore storeC = std::move(*c_open);
                     (void)storeC.switch_to(sid);
-                    const nlohmann::json disk_hist = storeC.agent_history();
-                    bool all_present = disk_hist.is_array();
-                    auto contains_str = [&](const std::string &needle) {
-                        for (const auto &m : disk_hist) {
-                            if (m.value("content", "") == needle) return true;
-                        }
-                        return false;
-                    };
-                    if (!contains_str("base-A") || !contains_str("first-B")) {
-                        all_present = false;
-                    }
-                    for (int r = 0; r < 8; ++r) {
-                        if (!contains_str("unique-A-" + std::to_string(r)) ||
-                            !contains_str("unique-B-" + std::to_string(r))) {
-                            all_present = false;
-                        }
-                    }
-                    check(all_present,
-                          "all 18 unique messages from both diverged writers survive on disk without loss");
+                    check(storeC.agent_history() == a_late_append,
+                          "third store reloads exact single-timeline history committed on disk");
                 }
             }
         }

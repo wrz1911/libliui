@@ -1,4 +1,7 @@
 #include "agent.hpp"
+#include "message_invariants.hpp"
+#include "session_store.hpp"
+#include "tool_store.hpp"
 #include "model_runner.hpp"
 #include "model_catalog.hpp"
 #include "landlock_sandbox.hpp"
@@ -35,6 +38,7 @@ static std::string base64_encode_bytes_for_test(std::string_view data) {
 #include <mutex>
 #include <cstdlib>
 #include <poll.h>
+#include <random>
 #include <netinet/in.h>
 #include <string>
 #include <string_view>
@@ -8261,6 +8265,599 @@ int main() {
         check(res.ok && hook_called && stream_calls == 2 &&
                   res.message.value("content", "") == "自愈后成功",
               "recoverable hook repairs request and retries without consuming model_retry_limit quota");
+    }
+
+    // ==================== R1：历史与工具配对保命批测试 ====================
+    {
+        // 1a. 超工具预算提前终止不产孤儿，下一轮同 Agent 恢复成功且请求 messages 合法。
+        jing::AgentSettings r1_budget = settings;
+        r1_budget.max_tool_calls_per_turn = 1;
+        int r1_budget_step = 0;
+        nlohmann::json r1_last_request_messages = nlohmann::json::array();
+        auto r1_budget_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            r1_last_request_messages = request.value("messages", nlohmann::json::array());
+            ++r1_budget_step;
+            if (r1_budget_step == 1) {
+                return assistant_shell_response("call-b1", "printf b1");
+            }
+            if (r1_budget_step == 2) {
+                nlohmann::json two = assistant_tool_response(
+                    "call-b2a", "shell", nlohmann::json{{"command", "printf a"}});
+                nlohmann::json second =
+                    two["choices"][0]["message"]["tool_calls"][0];
+                second["id"] = "call-b2b";
+                two["choices"][0]["message"]["tool_calls"].push_back(second);
+                return two;
+            }
+            return assistant_text_response("恢复成功");
+        };
+        jing::Agent r1_budget_agent(
+            r1_budget, r1_budget_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(!r1_budget_agent.run_turn("触发工具预算截断"),
+              "R1 budget exceed returns false on step 2");
+        std::string pair_reason;
+        check(jing::has_valid_tool_pairing(r1_budget_agent.history(), &pair_reason),
+              "R1 budget exceed history has valid pairing");
+        bool saw_b2a = false, saw_b2b = false;
+        for (const auto &m : r1_budget_agent.history()) {
+            if (m.value("role", "") == "tool") {
+                if (m.value("tool_call_id", "") == "call-b2a") saw_b2a = true;
+                if (m.value("tool_call_id", "") == "call-b2b") saw_b2b = true;
+            }
+        }
+        check(saw_b2a && saw_b2b,
+              "R1 budget exceed fills both unexecuted tool_call ids");
+        check(r1_budget_agent.run_turn("继续追问"),
+              "R1 turn after budget exceed recovers and returns true");
+        check(jing::has_valid_tool_pairing(r1_last_request_messages) &&
+                  jing::has_valid_tool_pairing(r1_budget_agent.history()),
+              "R1 recovered turn request and final history stay paired");
+        bool saw_recovered_text = false;
+        for (const auto &m : r1_budget_agent.history()) {
+            if (m.value("role", "") == "assistant" &&
+                m.value("content", std::string{}).find("恢复成功") != std::string::npos) {
+                saw_recovered_text = true;
+            }
+        }
+        check(saw_recovered_text,
+              "R1 recovered assistant reply persisted in history");
+
+        // 1b. RAII 守卫对「最后一个宿主 assistant 部分 tool 已回写后即退出」的异常路径同样补齐：
+        // 直接模拟工具循环内部部分写回 history_ 后抛出异常（在函数外无法直接调私有守卫，
+        // 这里通过 length 截断超次数重试返回 false 的真实控制流覆盖）：
+        jing::AgentSettings r1_len_settings = settings;
+        r1_len_settings.tools_dir.clear();
+        int len_step = 0;
+        jing::Agent r1_len_agent(
+            r1_len_settings,
+            [&](const nlohmann::json &)
+                -> std::expected<nlohmann::json, std::string> {
+                ++len_step;
+                nlohmann::json resp = assistant_tool_response(
+                    "len-call-" + std::to_string(len_step), "shell",
+                    nlohmann::json{{"command", "printf x"}});
+                resp["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] =
+                    "{\"command\": \"printf";
+                resp["choices"][0]["finish_reason"] = "length";
+                return resp;
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(!r1_len_agent.run_turn("触发 length 截断重试上限"),
+              "R1 length truncation retry cap returns false");
+        check(jing::has_valid_tool_pairing(r1_len_agent.history()),
+              "R1 length truncation retry cap leaves zero orphan tool_calls");
+    }
+
+    {
+        // 2. 畸形 tool_call / 孤儿 / 重复 / 乱序 / 多模态 / 空对象：set_history 修复且严格幂等。
+        jing::AgentSettings s2 = settings;
+        s2.tools_dir.clear();
+        jing::Agent a2(
+            s2, [](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                return assistant_text_response("ok");
+            }, [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        const nlohmann::json mm_content = nlohmann::json::array({
+            {{"type", "text"}, {"text", "看图"}},
+            {{"type", "image_url"}, {"image_url", {{"url", "https://example.invalid/x.png"}}}}
+        });
+        nlohmann::json dirty = nlohmann::json::array({
+            {{"role", "user"}, {"content", mm_content}},
+            {{"role", "assistant"}, {"content", ""},
+             {"tool_calls", nlohmann::json::array({
+                 {{"id", "dup"}, {"type", "weird"}, {"function", {{"name", "f1"}, {"arguments", {{"a", 1}}}}}},
+                 {{"id", "dup"}, {"function", {{"name", ""}}}},
+                 {{"id", ""}},
+                 "not-an-object"
+             })}},
+            {{"role", "tool"}, {"tool_call_id", "dup"}, {"content", "r1"}},
+            {{"role", "tool"}, {"tool_call_id", "dup"}, {"content", "r-dup"}},
+            {{"role", "tool"}, {"tool_call_id", "never-called"}, {"content", "orphan"}},
+            {{"role", "user"}, {"content", "插进 tool 块中间打断配对"}},
+            {{"role", "tool"}, {"tool_call_id", "late"}, {"content", "late-orphan"}},
+            {{"role", "assistant"}, {"content", "正常文本回复"}},
+            nlohmann::json::object(),
+            {{"content", "缺 role 的消息"}}
+        });
+        check(a2.set_history(dirty), "R1 dirty set_history accepted");
+        nlohmann::json after_first = a2.history();
+        check(jing::has_valid_tool_pairing(after_first),
+              "R1 dirty set_history repaired to valid pairing");
+        check(after_first.front().value("content", nlohmann::json{}) == mm_content,
+              "R1 multimodal content array preserved verbatim");
+        nlohmann::json second_copy = after_first;
+        const std::size_t fixed_again = jing::repair_tool_pairing(second_copy);
+        check(fixed_again == 0 && second_copy == after_first,
+              "R1 repair_tool_pairing is idempotent with zero changes on repaired history");
+
+        // 合法历史（含乱序但合法的 tool 配对之外的标准顺序）repair 零改动保护前缀缓存：
+        nlohmann::json clean = nlohmann::json::array({
+            {{"role", "system"}, {"content", "sys"}},
+            {{"role", "latest_reminder"}, {"content", "2027-01-01,星期五,,景,提醒"}},
+            {{"role", "user"}, {"content", "hi"}},
+            {{"role", "assistant"}, {"content", ""}, {"tool_calls", nlohmann::json::array({
+                {{"id", "t1"}, {"type", "function"}, {"function", {{"name", "shell"}, {"arguments", "{}"}}}},
+                {{"id", "t2"}, {"type", "function"}, {"function", {{"name", "shell"}, {"arguments", "{}"}}}}
+            })}},
+            {{"role", "tool"}, {"tool_call_id", "t1"}, {"content", "1"}},
+            {{"role", "tool"}, {"tool_call_id", "t2"}, {"content", "2"}},
+            {{"role", "assistant"}, {"content", "done"}}
+        });
+        nlohmann::json clean_copy = clean;
+        check(jing::repair_tool_pairing(clean_copy) == 0 && clean_copy == clean,
+              "R1 clean history (incl latest_reminder) untouched byte-for-byte");
+        // 跨轮不同 assistant 复用相同 tool_call_id（模型常见行为）：只要各自紧邻配对就完全合法，
+        // repair 绝不能跨块改名 call id 或误删真实 tool 输出（Codex #7276 契约）。
+        nlohmann::json reused_across_turns = nlohmann::json::array({
+            {{"role", "user"}, {"content", "第1轮"}},
+            {{"role", "assistant"}, {"content", ""}, {"tool_calls", nlohmann::json::array({
+                {{"id", "same-id"}, {"type", "function"}, {"function", {{"name", "fs_watch_poll"}, {"arguments", "{}"}}}}
+            })}},
+            {{"role", "tool"}, {"tool_call_id", "same-id"}, {"content", "第1轮真实结果A"}},
+            {{"role", "user"}, {"content", "第2轮"}},
+            {{"role", "assistant"}, {"content", ""}, {"tool_calls", nlohmann::json::array({
+                {{"id", "same-id"}, {"type", "function"}, {"function", {{"name", "fs_watch_poll"}, {"arguments", "{}"}}}}
+            })}},
+            {{"role", "tool"}, {"tool_call_id", "same-id"}, {"content", "第2轮真实结果B"}}
+        });
+        nlohmann::json reused_copy = reused_across_turns;
+        check(jing::repair_tool_pairing(reused_copy) == 0 &&
+                  reused_copy == reused_across_turns &&
+                  jing::has_valid_tool_pairing(reused_copy) &&
+                  reused_copy.at(2).value("content", "") == "第1轮真实结果A" &&
+                  reused_copy.at(5).value("content", "") == "第2轮真实结果B",
+              "R1 reused tool_call_id across different turns is kept verbatim with real tool outputs");
+        // 部分 tool 结果缺失时按声明顺序整块补齐，不打散相邻 tool 块：
+        nlohmann::json partial = clean;
+        partial.erase(partial.begin() + 4); // 删掉 t1 的 tool 结果，留下 t2
+        check(jing::repair_tool_pairing(partial) >= 1 &&
+                  jing::has_valid_tool_pairing(partial) &&
+                  partial.size() == clean.size() &&
+                  partial.at(4).value("tool_call_id", "") == "t1" &&
+                  partial.at(5).value("tool_call_id", "") == "t2" &&
+                  partial.at(5).value("content", "") == "2",
+              "R1 missing t1 refilled in declared order while real t2 output preserved");
+    }
+
+    {
+        // 3. resolve_diverged_history 500 组随机 fuzz + compact 缩短不复活专项。
+        std::mt19937 rng(20270101);
+        auto rand_int = [&](int lo, int hi) {
+            return std::uniform_int_distribution<int>(lo, hi)(rng);
+        };
+        const auto make_pool_msg = [&](int kind, int seq) -> nlohmann::json {
+            switch (kind % 8) {
+                case 0:
+                    return {{"role", "user"}, {"content", "用户消息-" + std::to_string(seq)}};
+                case 1:
+                    return {{"role", "assistant"}, {"content", "助手回复-" + std::to_string(seq)}};
+                case 2:
+                    return {{"role", "user"}, {"content", nlohmann::json::array({
+                        {{"type", "text"}, {"text", "图" + std::to_string(seq)}},
+                        {{"type", "image_url"}, {"image_url", {{"url", "u" + std::to_string(seq)}}}}
+                    })}};
+                case 3:
+                    return {{"role", "assistant"}, {"content", ""}, {"tool_calls", nlohmann::json::array({
+                        {{"id", "fc-" + std::to_string(seq)}, {"type", "function"},
+                         {"function", {{"name", "shell"}, {"arguments", "{\"command\":\"echo x\"}"}}}}
+                    })}};
+                case 4:
+                    return {{"role", "tool"}, {"tool_call_id", "fc-" + std::to_string(seq - 1) + "-x"},
+                            {"content", "结果"}};
+                case 5:
+                    return {{"role", "tool"}, {"tool_call_id", "fc-" + std::to_string(seq)},
+                            {"content", "孤儿或配对结果"}};
+                case 6:
+                    return {{"role", "latest_reminder"}, {"content", "2027-01-01,星期五,,景,测试"}};
+                default:
+                    return {{"role", "user"}, {"content", "压缩摘要片段"}};
+            }
+        };
+        int fuzz_ok = 0;
+        for (int iter = 0; iter < 500; ++iter) {
+            nlohmann::json disk = nlohmann::json::array();
+            nlohmann::json local = nlohmann::json::array();
+            const int prefix_len = rand_int(0, 10);
+            for (int i = 0; i < prefix_len; ++i) {
+                const nlohmann::json m = make_pool_msg(rand_int(0, 7), iter * 100 + i);
+                disk.push_back(m);
+                local.push_back(m);
+            }
+            // 随机对 disk 做截断/compact 缩短模拟（制造前缀不一致）；
+            if (rand_int(0, 3) == 0 && !disk.empty()) {
+                if (rand_int(0, 1) == 0) {
+                    disk.erase(disk.begin(), disk.begin() + rand_int(1, static_cast<int>(disk.size())));
+                } else {
+                    disk = nlohmann::json::array({{{"role", "user"}, {"content", "compact-摘要"}}});
+                }
+            }
+            const int disk_extra = rand_int(0, 8);
+            for (int i = 0; i < disk_extra; ++i) {
+                disk.push_back(make_pool_msg(rand_int(0, 7), 500000 + iter * 100 + i));
+            }
+            const int local_extra = rand_int(0, 8);
+            for (int i = 0; i < local_extra; ++i) {
+                local.push_back(make_pool_msg(rand_int(0, 7), 900000 + iter * 100 + i));
+            }
+            // 40% 概率构造严格纯追加（local = disk + 追加尾，两边未再截断）以覆盖前缀分支。
+            nlohmann::json disk_in = disk;
+            nlohmann::json local_in = local;
+            if (iter % 5 == 0) {
+                disk_in = nlohmann::json::array();
+                local_in = nlohmann::json::array();
+                for (int i = 0; i < prefix_len; ++i) {
+                    const nlohmann::json m = make_pool_msg(i % 4, iter * 1000 + i);
+                    disk_in.push_back(m);
+                    local_in.push_back(m);
+                }
+                for (int i = 0; i < rand_int(0, 6); ++i) {
+                    local_in.push_back({{"role", "user"}, {"content", "追加-" + std::to_string(i)}});
+                }
+            }
+
+            const auto res = jing::resolve_diverged_history(disk_in, local_in);
+            nlohmann::json expected;
+            bool expect_fork = false;
+            if (disk_in.is_array() && !disk_in.empty() && local_in.is_array() && !local_in.empty()) {
+                std::size_t common = 0;
+                const std::size_t ms = std::min(disk_in.size(), local_in.size());
+                while (common < ms && disk_in[common] == local_in[common]) ++common;
+                if (common == disk_in.size()) {
+                    expected = local_in; // local 更长，纯追加
+                } else {
+                    expected = disk_in;  // 其余（含 local 为 disk 旧前缀、真分叉）均取 disk
+                    expect_fork = (common != local_in.size());
+                }
+            } else if (!disk_in.is_array() || disk_in.empty()) {
+                expected = local_in;
+            } else {
+                expected = disk_in;
+            }
+            nlohmann::json exp_copy = expected;
+            jing::repair_tool_pairing(exp_copy);
+            if (!jing::has_valid_tool_pairing(res.chosen)) {
+                std::fprintf(stderr, "fuzz iter %d pairing failed: %s\n", iter, res.chosen.dump().substr(0, 500).c_str());
+            }
+            check(jing::has_valid_tool_pairing(res.chosen),
+                  "R1 fuzz chosen history always satisfies tool pairing");
+            check(res.had_true_fork == expect_fork,
+                  "R1 fuzz had_true_fork flag matches expectation");
+            check(res.chosen == exp_copy,
+                  "R1 fuzz chosen equals single-timeline resolution (no cross-merge)");
+            nlohmann::json idem = res.chosen;
+            check(jing::repair_tool_pairing(idem) == 0 && idem == res.chosen,
+                  "R1 fuzz chosen history is fixed point of repair");
+            ++fuzz_ok;
+        }
+        check(fuzz_ok == 500, "R1 500 random divergence/compaction/truncation fuzz cases all pass");
+
+        // 专项：disk 刚 compact（15 条短历史）vs local 未压缩旧长历史（100 条），真分叉必须保留 disk 不复活旧历史。
+        nlohmann::json disk_compact = nlohmann::json::array();
+        for (int i = 0; i < 15; ++i) disk_compact.push_back({{"role", "user"}, {"content", "压缩后摘要段" + std::to_string(i)}});
+        nlohmann::json local_old = nlohmann::json::array();
+        for (int i = 0; i < 100; ++i) local_old.push_back({{"role", "user"}, {"content", "压缩前旧消息" + std::to_string(i)}});
+        const auto c_res = jing::resolve_diverged_history(disk_compact, local_old);
+        check(c_res.had_true_fork && c_res.chosen == disk_compact,
+              "R1 divergence resolution never revives compacted/truncated history by length");
+    }
+
+    {
+        // 4. 真实 SessionStore 双实例 CAS 冲突集成测试（真分叉保留 disk，零拼接，不落备份垃圾目录）。
+        const auto dir = std::filesystem::temp_directory_path() /
+            ("libliui-jing-r1-cas-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        {
+            auto s1_open = jing::SessionStore::open(dir.string());
+            auto s2_open = jing::SessionStore::open(dir.string());
+            check(s1_open.has_value() && s2_open.has_value(),
+                  "R1 two SessionStore open same temp dir");
+            if (s1_open && s2_open) {
+                jing::SessionStore s1 = std::move(*s1_open);
+                jing::SessionStore s2 = std::move(*s2_open);
+                (void)s1.create_new();
+                const std::string sid = s1.current_id();
+                check(!sid.empty() && s2.switch_to(sid), "R1 s2 switches to s1 session");
+                nlohmann::json hist_full = nlohmann::json::array();
+                for (int i = 0; i < 6; ++i) {
+                    hist_full.push_back({{"role", "user"}, {"content", "压缩前消息-" + std::to_string(i)}});
+                }
+                (void)s1.set_agent_history(hist_full);
+                check(s1.save_agent_history() && s1.current_history_version(sid) == 1,
+                      "R1 s1 commits baseline full history version 1");
+                // s2 加载同一份历史（基准版本 1）。
+                check(s2.switch_to(sid), "R1 s2 reloads at version 1");
+                // s1 执行 compact/截断：历史缩短为 2 条摘要消息并提交为版本 2。
+                const nlohmann::json hist_compacted = nlohmann::json::array({
+                    {{"role", "user"}, {"content", "压缩摘要：前 6 条要点"}},
+                    {{"role", "assistant"}, {"content", "收到压缩摘要"}}
+                });
+                (void)s1.set_agent_history(hist_compacted);
+                check(s1.save_agent_history() && s1.current_history_version(sid) == 2,
+                      "R1 s1 commits compacted shorter history at version 2");
+                // s2 仍持压缩前旧长历史并在本地又追加一轮（7+2=9 条 > disk 2 条，且非前缀关系），携带未配对 tool_calls：
+                nlohmann::json hist_stale_longer = s2.agent_history();
+                hist_stale_longer.push_back({{"role", "user"}, {"content", "s2 基于过期历史的追加"}});
+                hist_stale_longer.push_back({{"role", "assistant"}, {"content", "", "tool_calls", nlohmann::json::array({
+                    {{"id", "fork-tc"}, {"type", "function"}, {"function", {{"name", "shell"}, {"arguments", "{}"}}}}
+                })}});
+                (void)s2.set_agent_history(hist_stale_longer);
+                check(s2.save_agent_history() && s2.current_history_version(sid) == 3,
+                      "R1 s2 diverged stale save commits version 3");
+                check(s2.agent_history() == hist_compacted &&
+                      jing::has_valid_tool_pairing(s2.agent_history()),
+                      "R1 s2 store memory converged to committed compacted timeline (no revival)");
+                auto s3_open = jing::SessionStore::open(dir.string());
+                check(s3_open.has_value(), "R1 third store opens");
+                if (s3_open) {
+                    jing::SessionStore s3 = std::move(*s3_open);
+                    (void)s3.switch_to(sid);
+                    check(s3.agent_history() == hist_compacted &&
+                          jing::has_valid_tool_pairing(s3.agent_history()) &&
+                          s3.current_history_version(sid) == 3,
+                          "R1 disk truth after CAS conflict keeps compact without reviving deleted history");
+                }
+                check(!std::filesystem::exists(dir / "history_conflicts"),
+                      "R1 conflict handling writes no backup directory litter");
+            }
+        }
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    {
+        // 5. ToolStore schema 元校验与入参校验单测。
+        const auto ts_root = std::filesystem::temp_directory_path() /
+            ("libliui-jing-r1-tools-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(ts_root, ec);
+        {
+            auto ts_open = jing::ToolStore::open(ts_root.string());
+            check(ts_open.has_value(), "R1 ToolStore opens temp dir");
+            if (ts_open) {
+                jing::ToolStore ts = std::move(*ts_open);
+                nlohmann::json good_schema = {
+                    {"type", "object"},
+                    {"properties", {{"path", {{"type", "string"}}},
+                                    {"count", {{"type", "integer"}}},
+                                    {"mode", {{"type", "string"}, {"enum", nlohmann::json::array({"a", "b"})}}}}},
+                    {"required", nlohmann::json::array({"path"})}
+                };
+                auto ok_create = ts.create("hello_tool_r1", "合法测试工具", good_schema, "printf ok");
+                check(ok_create.has_value(), "R1 valid schema tool created");
+
+                std::vector<std::pair<std::string, nlohmann::json>> bad_cases = {
+                    {"bad_req_missing", {{"type", "object"}, {"properties", nlohmann::json::object()},
+                                        {"required", nlohmann::json::array({"ghost"})}}},
+                    {"bad_root_array", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+                    {"bad_props_val", {{"type", "object"}, {"properties", {{"x", "string"}}}}},
+                    {"bad_enum_empty", {{"type", "object"}, {"properties", {{"x", {{"enum", nlohmann::json::array()}}}}}}},
+                    {"bad_anyof_empty", {{"type", "object"}, {"anyOf", nlohmann::json::array()}}},
+                    {"process_list", good_schema},
+                    {"schedule_timer", good_schema},
+                    {"web_custom_x", good_schema},
+                    {"session_hack", good_schema}
+                };
+                // 追加一个 35 层深嵌套 schema（超过 depth <= 32 上限）。
+                nlohmann::json deep = {{"type", "string"}};
+                for (int d = 0; d < 35; ++d) {
+                    deep = nlohmann::json{{"type", "object"}, {"properties", {{"k", deep}}}};
+                }
+                bad_cases.emplace_back("bad_too_deep", deep);
+
+                for (const auto &[name, schema] : bad_cases) {
+                    auto r = ts.create(name, "坏工具", schema, "printf nope");
+                    check(!r.has_value(), "R1 invalid tool schema/name rejected by ToolStore");
+                    check(!ts.find(name).has_value() && !std::filesystem::exists(ts_root / name),
+                          "R1 rejected tool leaves no manifest entry and no directory residue");
+                }
+                // 确认根目录下没有任何 .tool-* 隐藏 staging 目录残留。
+                bool has_hidden_staging = false;
+                for (const auto &entry : std::filesystem::directory_iterator(ts_root)) {
+                    if (entry.path().filename().string().starts_with(".tool-")) {
+                        has_hidden_staging = true;
+                    }
+                }
+                check(!has_hidden_staging, "R1 rejected tools clean staging directories");
+
+                check(jing::validate_tool_arguments(good_schema, {{"path", "a.txt"}}).empty() &&
+                      jing::validate_tool_arguments(good_schema, {{"path", "a.txt"}, {"count", 3}, {"mode", "a"}}).empty(),
+                      "R1 validate_tool_arguments accepts valid arguments");
+                check(!jing::validate_tool_arguments(good_schema, nlohmann::json::object()).empty() &&
+                      !jing::validate_tool_arguments(good_schema, {{"path", 123}}).empty() &&
+                      !jing::validate_tool_arguments(good_schema, {{"path", "a"}, {"count", true}}).empty() &&
+                      !jing::validate_tool_arguments(good_schema, {{"path", "a"}, {"mode", "z"}}).empty() &&
+                      !jing::validate_tool_arguments(good_schema, "not-object").empty(),
+                      "R1 validate_tool_arguments rejects missing required, wrong types, bad enum, non-object");
+            }
+        }
+        std::filesystem::remove_all(ts_root, ec);
+    }
+
+    {
+        // 6. Agent::tool_create 全内置名拦截、tool_test 入参拦截脚本不执行、存量坏工具不进模型请求。
+        //    通过假模型驱动真实 run_tool 分发路径调用私有 tool_create / tool_test，与线上模型调用链一致。
+        const auto tools_root = std::filesystem::temp_directory_path() /
+            ("libliui-jing-r1-agent-tools-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(tools_root, ec);
+        {
+            jing::AgentSettings ts = settings;
+            ts.tools_dir = tools_root.string();
+            ts.permission_mode = jing::PermissionMode::workspace_write;
+            ts.landlock_sandbox_enabled = false;
+            const auto write_fake_tool = [&](const std::string &name, const nlohmann::json &params) {
+                const auto d = tools_root / name;
+                std::filesystem::create_directories(d, ec);
+                nlohmann::json m = {{"name", name}, {"description", "存量测试"}, {"parameters", params}, {"version", 1}};
+                { std::ofstream f(d / "manifest.json"); f << m.dump(); }
+                { std::ofstream f(d / "run.sh"); f << "#!/bin/bash\nexit 0\n"; }
+                std::filesystem::permissions(d / "run.sh",
+                    std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ec);
+            };
+            write_fake_tool("manual_good_r1", nlohmann::json{{"type", "object"}, {"properties", nlohmann::json::object()}});
+            write_fake_tool("manual_bad_schema_r1", nlohmann::json{
+                {"type", "object"}, {"properties", nlohmann::json::object()}, {"required", nlohmann::json::array({"missing_prop"})}});
+            write_fake_tool("process_fake_r1", nlohmann::json{{"type", "object"}, {"properties", nlohmann::json::object()}});
+
+            std::string drive_tool_name;
+            nlohmann::json drive_args;
+            std::string drive_call_id;
+            bool capture_first_request = false;
+            nlohmann::json first_request = nlohmann::json::object();
+
+            jing::Agent tool_agent(
+                ts,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    if (capture_first_request) {
+                        first_request = req;
+                    }
+                    if (!drive_tool_name.empty()) {
+                        bool answered = false;
+                        for (const auto &m : req.value("messages", nlohmann::json::array())) {
+                            if (m.value("role", "") == "tool" &&
+                                m.value("tool_call_id", "") == drive_call_id) {
+                                answered = true;
+                                break;
+                            }
+                        }
+                        if (!answered) {
+                            return assistant_tool_response(drive_call_id, drive_tool_name, drive_args);
+                        }
+                    }
+                    return assistant_text_response("驱动完成");
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+
+            const auto invoke_and_get_tool_text = [&](const std::string &tool_name,
+                                                     const nlohmann::json &args) -> std::string {
+                drive_tool_name = tool_name;
+                drive_args = args;
+                static int call_seq = 0;
+                drive_call_id = "r1-drive-" + std::to_string(++call_seq);
+                const bool turn_ok = tool_agent.run_turn("请调用指定测试工具");
+                drive_tool_name.clear();
+                std::string found_text;
+                bool found = false;
+                for (const auto &m : tool_agent.history()) {
+                    if (m.value("role", "") == "tool" &&
+                        m.value("tool_call_id", "") == drive_call_id) {
+                        found = true;
+                        found_text = m.value("content", std::string{});
+                    }
+                }
+                if (!turn_ok || !found) {
+                    return std::string("__DRIVE_FAILED__ turn_ok=") +
+                           (turn_ok ? "1" : "0") + " found=" + (found ? "1" : "0");
+                }
+                return found_text;
+            };
+
+            capture_first_request = true;
+            check(tool_agent.run_turn("查看当前工具表"), "R1 tool table inspection turn succeeds");
+            capture_first_request = false;
+            const nlohmann::json captured_tools = first_request.value("tools", nlohmann::json::array());
+
+            bool has_good = false, has_bad_schema = false, has_proc_fake = false;
+            std::vector<std::string> builtin_names_in_request;
+            for (const auto &t : captured_tools) {
+                const std::string n = t.value("function", nlohmann::json::object()).value("name", std::string{});
+                if (n == "manual_good_r1") has_good = true;
+                if (n == "manual_bad_schema_r1") has_bad_schema = true;
+                if (n == "process_fake_r1") has_proc_fake = true;
+            }
+            check(has_good && !has_bad_schema && !has_proc_fake,
+                  "R1 model tools list excludes bad-schema and reserved-name on-disk tools but keeps valid one");
+
+            bool all_builtin_blocked = !captured_tools.empty();
+            for (const auto &t : captured_tools) {
+                const std::string bname = t.value("function", nlohmann::json::object()).value("name", std::string{});
+                if (bname == "manual_good_r1" || bname == "hello_tool") continue;
+                builtin_names_in_request.push_back(bname);
+                const nlohmann::json args = {
+                    {"name", bname}, {"description", "重名测试"},
+                    {"parameters", {{"type", "object"}, {"properties", nlohmann::json::object()}}},
+                    {"script", "printf hi"}
+                };
+                const std::string res = invoke_and_get_tool_text("tool_create", args);
+                if (res.find("工具名称与内置工具冲突") == std::string::npos ||
+                    std::filesystem::exists(tools_root / bname)) {
+                    all_builtin_blocked = false;
+                    std::fprintf(stderr, "R1 builtin name not blocked: %s -> %s\n", bname.c_str(), res.c_str());
+                }
+            }
+            check(!builtin_names_in_request.empty() && all_builtin_blocked,
+                  "R1 tool_create rejects all builtin names present in model request without creating dirs");
+
+            for (const char *extra_builtin : {"schedule_timer", "process_list", "web_fetch", "document_parse", "ask_user_question"}) {
+                const nlohmann::json args = {
+                    {"name", extra_builtin}, {"description", "重名测试"},
+                    {"parameters", {{"type", "object"}, {"properties", nlohmann::json::object()}}},
+                    {"script", "printf hi"}
+                };
+                const std::string res = invoke_and_get_tool_text("tool_create", args);
+                check(res.find("内置工具") != std::string::npos &&
+                          !std::filesystem::exists(tools_root / extra_builtin),
+                      "R1 tool_create blocks conditional/prefixed builtin names");
+            }
+
+            const std::string marker_path = (tools_root / "executed.marker").string();
+            nlohmann::json mk = {
+                {"name", "hello_tool"},
+                {"description", "测试入参 schema 拦截"},
+                {"parameters", {{"type", "object"},
+                                {"properties", {{"path", {{"type", "string"}}}}},
+                                {"required", nlohmann::json::array({"path"})}}},
+                {"script", "printf ran > " + marker_path}
+            };
+            const std::string created_ok = invoke_and_get_tool_text("tool_create", mk);
+            check(created_ok.find("\"name\":\"hello_tool\"") != std::string::npos &&
+                  std::filesystem::exists(tools_root / "hello_tool"),
+                  "R1 legal hello_tool created normally");
+
+            const std::string bad_test = invoke_and_get_tool_text(
+                "tool_test", {{"name", "hello_tool"}, {"arguments", {{"path", 123}}}});
+            check(bad_test.find("自定义工具入参未通过 schema 校验") != std::string::npos &&
+                  !std::filesystem::exists(marker_path),
+                  "R1 tool_test rejects wrong-type args and script never executes");
+
+            const std::string bad_test_missing = invoke_and_get_tool_text(
+                "tool_test", {{"name", "hello_tool"}, {"arguments", nlohmann::json::object()}});
+            check(bad_test_missing.find("自定义工具入参未通过 schema 校验") != std::string::npos &&
+                  !std::filesystem::exists(marker_path),
+                  "R1 tool_test rejects missing required arg and script never executes");
+
+            const std::string good_test = invoke_and_get_tool_text(
+                "tool_test", {{"name", "hello_tool"}, {"arguments", {{"path", "a.txt"}}}});
+            check(good_test.find("schema 校验") == std::string::npos &&
+                  std::filesystem::exists(marker_path),
+                  "R1 tool_test executes script when arguments match schema");
+        }
+        std::filesystem::remove_all(tools_root, ec);
     }
 
     return failures == 0 ? 0 : 1;
