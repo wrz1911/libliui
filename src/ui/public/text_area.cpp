@@ -43,7 +43,8 @@ float rounded_radius(const libliui_ui_theme *theme, float height) {
                                 &radius) != LIBLIUI_RESULT_OK) {
         return 0.0f;
     }
-    return std::min(height * 0.5f, radius * 2.0f);
+    // 与 8px 微圆角设计语言统一。
+    return std::min(height * 0.5f, std::max(0.0f, radius));
 }
 
 std::string_view displayed(const libliui_ui_text_area_desc *desc) noexcept {
@@ -139,13 +140,7 @@ libliui_ui_text_area_draw(const libliui_ui_canvas *canvas,
             return result;
         }
     }
-    if (focused && !disabled) {
-        result = libliui_ui_canvas_stroke(
-            canvas, rect, radius, 1.0f, LIBLIUI_UI_THEME_COLOR_ACCENT);
-        if (result != LIBLIUI_RESULT_OK) {
-            return result;
-        }
-    }
+    // 聚焦环统一由函数末尾的 libliui_ui_canvas_draw_focus_ring 绘制，避免内外双环叠画。
     libliui_text_style style{};
     result = libliui_ui_canvas_text_style(
         canvas->theme, LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT,

@@ -62,7 +62,8 @@ float rounded_radius(const libliui_ui_theme *theme, float height) {
                                 &radius) != LIBLIUI_RESULT_OK) {
         return 0.0f;
     }
-    return std::min(height * 0.5f, radius * 2.0f);
+    // 外轨道 8px 微圆角（原为 radius*2 药丸轨道）。
+    return std::min(height * 0.5f, std::max(0.0f, radius));
 }
 
 } // namespace
@@ -178,8 +179,12 @@ libliui_ui_segmented_draw(const libliui_ui_canvas *canvas,
                 const libliui_rect thumb{selected_x + 3.0f, rect.y + 3.0f,
                                          selected_width - 6.0f,
                                          thumb_height};
+                // 同心圆角规则（hds#1470 / DSH radius standard）：内滑块圆角 = 外轨道圆角 - inset(3px)，
+                // 原内滑块也取 rounded_radius（thumb_height）导致外 16px 内 13px 两颗胶囊叠放。
+                const float thumb_radius = std::max(
+                    0.0f, std::min(thumb_height * 0.5f, background_radius - 3.0f));
                 result = libliui_ui_canvas_fill(
-                    canvas, thumb, rounded_radius(canvas->theme, thumb_height),
+                    canvas, thumb, thumb_radius,
                     LIBLIUI_UI_THEME_COLOR_ELEVATED);
                 if (result != LIBLIUI_RESULT_OK) {
                     return result;

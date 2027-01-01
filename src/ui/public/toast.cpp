@@ -35,7 +35,8 @@ float rounded_radius(const libliui_ui_theme *theme, float height) {
                                 &radius) != LIBLIUI_RESULT_OK) {
         return 0.0f;
     }
-    return std::min(height * 0.5f, radius * 2.0f);
+    // 与 8px 微圆角设计语言统一：非胶囊控件不使用 radius*2 半圆药丸。
+    return std::min(height * 0.5f, std::max(0.0f, radius));
 }
 
 } // namespace
