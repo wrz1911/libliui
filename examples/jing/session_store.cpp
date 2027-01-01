@@ -1,4 +1,6 @@
 #include "session_store.hpp"
+#include <unordered_map>
+#include <unordered_set>
 #include "message_invariants.hpp"
 
 #include <algorithm>
@@ -6,6 +8,10 @@
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <future>
+#include <thread>
 #include <cstdint>
 #include <cstdlib>
 #include <cstdio>
@@ -43,7 +49,8 @@ constexpr std::uint64_t default_database_limit_bytes =
     1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t default_artifact_limit_bytes =
     512ull * 1024ull * 1024ull;
-constexpr int session_schema_version = 2;
+constexpr int session_schema_version = 3;
+constexpr int archive_schema_version = 3;
 constexpr std::size_t max_job_result_bytes = 8u * 1024u * 1024u;
 constexpr const char *sqlite_cache_pragma =
     "PRAGMA cache_size=-65536;";
@@ -397,13 +404,71 @@ bool exec_sql(sqlite3 *db, const char *sql, std::string *error = nullptr) {
     return true;
 }
 
+struct StmtCache {
+    std::unordered_map<std::string, std::vector<sqlite3_stmt *>> free_by_sql;
+    std::size_t total_free = 0;
+};
+
+constexpr char kStmtCacheClientDataKey[] = "jing_stmt_cache_v1";
+constexpr std::size_t kMaxCachedStatements = 512;
+
+void clear_stmt_cache(sqlite3 *db, StmtCache *cache) {
+    if (cache == nullptr) {
+        return;
+    }
+    for (auto &entry : cache->free_by_sql) {
+        for (sqlite3_stmt *stmt : entry.second) {
+            if (stmt != nullptr) {
+                sqlite3_finalize(stmt);
+            }
+        }
+    }
+    cache->free_by_sql.clear();
+    cache->total_free = 0;
+    if (db != nullptr) {
+        sqlite3_set_clientdata(db, kStmtCacheClientDataKey, nullptr, nullptr);
+    }
+}
+
+void close_session_db(sqlite3 *&db) {
+    if (db == nullptr) {
+        return;
+    }
+    auto *cache = static_cast<StmtCache *>(
+        sqlite3_get_clientdata(db, kStmtCacheClientDataKey));
+    clear_stmt_cache(db, cache);
+    sqlite3_close(db);
+    db = nullptr;
+}
+
+void attach_stmt_cache(sqlite3 *db, const std::shared_ptr<void> &holder) {
+    if (db != nullptr && holder) {
+        sqlite3_set_clientdata(db, kStmtCacheClientDataKey, holder.get(),
+                              nullptr);
+    }
+}
+
 class Statement {
 public:
     Statement(sqlite3 *db, const char *sql)
-        : db_(db) {
-        if (db_ != nullptr &&
-            sqlite3_prepare_v2(db_, sql, -1, &statement_, nullptr) !=
-                SQLITE_OK) {
+        : db_(db), sql_(sql != nullptr ? sql : "") {
+        if (db_ == nullptr || sql == nullptr) {
+            return;
+        }
+        cache_ = static_cast<StmtCache *>(
+            sqlite3_get_clientdata(db_, kStmtCacheClientDataKey));
+        if (cache_ != nullptr) {
+            auto it = cache_->free_by_sql.find(sql_);
+            if (it != cache_->free_by_sql.end() && !it->second.empty()) {
+                statement_ = it->second.back();
+                it->second.pop_back();
+                cache_->total_free--;
+                (void)sqlite3_reset(statement_);
+                return;
+            }
+        }
+        if (sqlite3_prepare_v2(db_, sql, -1, &statement_, nullptr) !=
+            SQLITE_OK) {
             statement_ = nullptr;
         }
     }
@@ -411,7 +476,19 @@ public:
     Statement &operator=(const Statement &) = delete;
     ~Statement() {
         if (statement_ != nullptr) {
-            sqlite3_finalize(statement_);
+            if (cache_ != nullptr && cache_->total_free < kMaxCachedStatements &&
+                sqlite3_stmt_busy(statement_) == 0) {
+                (void)sqlite3_reset(statement_);
+                (void)sqlite3_clear_bindings(statement_);
+                cache_->free_by_sql[sql_].push_back(statement_);
+                cache_->total_free++;
+            } else {
+                // sqlite3_reset also releases any partially stepped cursor
+                // before finalize so no read lock leaks into a COMMIT.
+                (void)sqlite3_reset(statement_);
+                sqlite3_finalize(statement_);
+            }
+            statement_ = nullptr;
         }
     }
 
@@ -447,6 +524,8 @@ public:
 private:
     sqlite3 *db_ = nullptr;
     sqlite3_stmt *statement_ = nullptr;
+    StmtCache *cache_ = nullptr;
+    std::string sql_;
 };
 
 std::string column_text(sqlite3_stmt *statement, int column) {
@@ -489,16 +568,36 @@ constexpr std::size_t history_uncompressed_limit =
 // quadratically. fork_from_entry() on a pruned message fails cleanly.
 constexpr std::size_t max_user_checkpoints = 64;
 
+bool read_history_version_only(sqlite3 *db, const std::string &session_id,
+                               std::int64_t &out_version);
+bool read_session_state_row(sqlite3 *db, const std::string &session_id,
+                            nlohmann::json &out_history,
+                            std::int64_t &out_version);
+bool write_session_state_row(sqlite3 *db, const std::string &session_id,
+                             const nlohmann::json &history,
+                             std::int64_t new_version,
+                             const std::string *pre_dumped = nullptr);
+
 std::string compress_history(std::string_view json) {
     if (json.empty() || json.size() > history_uncompressed_limit) {
         return {};
     }
+    // DB-05：thread_local 复用 ZSTD_CCtx，避免每次大历史压缩重复分配上下文与工作区。
+    static thread_local ZSTD_CCtx *cctx = []() {
+        return ZSTD_createCCtx();
+    }();
+    if (cctx == nullptr) {
+        return {};
+    }
+    ZSTD_CCtx_reset(cctx, ZSTD_reset_session_only);
+    // R5 吞吐优先：历史快照 level 1 相比 level 3 压缩更快且体积差异极小
+    ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, 1);
     const std::size_t bound = ZSTD_compressBound(json.size());
     std::string out(history_magic_zstd.size() + bound, '\0');
     out.replace(0, history_magic_zstd.size(), history_magic_zstd);
-    const std::size_t written = ZSTD_compress(
-        out.data() + history_magic_zstd.size(), bound, json.data(),
-        json.size(), 3);
+    const std::size_t written = ZSTD_compress2(
+        cctx, out.data() + history_magic_zstd.size(), bound, json.data(),
+        json.size());
     if (ZSTD_isError(written)) {
         return {};
     }
@@ -550,9 +649,16 @@ std::optional<std::string> decompress_history(std::string_view stored) {
             size > history_uncompressed_limit) {
             return std::nullopt;
         }
+        static thread_local ZSTD_DCtx *dctx = []() {
+            return ZSTD_createDCtx();
+        }();
+        if (dctx == nullptr) {
+            return std::nullopt;
+        }
+        ZSTD_DCtx_reset(dctx, ZSTD_reset_session_only);
         std::string out(static_cast<std::size_t>(size), '\0');
-        const std::size_t got = ZSTD_decompress(
-            out.data(), out.size(), source, source_size);
+        const std::size_t got = ZSTD_decompressDCtx(
+            dctx, out.data(), out.size(), source, source_size);
         if (ZSTD_isError(got)) {
             return std::nullopt;
         }
@@ -569,18 +675,6 @@ std::optional<std::string> decompress_history(std::string_view stored) {
     return std::string(stored);
 }
 
-std::string escape_like(std::string_view input) {
-    std::string escaped;
-    escaped.reserve(input.size());
-    for (const char character : input) {
-        if (character == '\\' || character == '%' ||
-            character == '_') {
-            escaped.push_back('\\');
-        }
-        escaped.push_back(character);
-    }
-    return escaped;
-}
 
 std::string escape_fts(std::string_view input) {
     std::string escaped;
@@ -793,6 +887,8 @@ SessionStore::open(std::string_view root) {
                                  : "sqlite open failed";
         return std::unexpected("不能打开会话数据库: " + message);
     }
+    store.stmt_cache_ = std::make_shared<StmtCache>();
+    attach_stmt_cache(store.db_, store.stmt_cache_);
     sqlite3_busy_timeout(store.db_, 5000);
     std::string sql_error;
     int schema_version = 0;
@@ -847,8 +943,7 @@ SessionStore::open(std::string_view root) {
         // Experimental storage: stale schemas are discarded rather than
         // migrated. A failed quick_check quarantines the file for inspection
         // before rebuilding an empty database.
-        sqlite3_close(store.db_);
-        store.db_ = nullptr;
+        close_session_db(store.db_);
         if (corrupt_database) {
             const std::string quarantine =
                 database_path + ".corrupt-" +
@@ -872,6 +967,16 @@ SessionStore::open(std::string_view root) {
                     remove_error.message());
             }
         }
+        // 主库丢弃重建时同步清理归档库文件，避免主库 archived_sessions 清空后
+        // 旧归档库残留行/旧主键成为孤儿并导致后续归档撞 UNIQUE 永久失败。
+        {
+            const std::string archive_db =
+                (store.root_ / "archive" / "jing-archive.sqlite3").string();
+            for (const char *suffix : {"", "-wal", "-shm", "-journal"}) {
+                std::error_code archive_rm_error;
+                std::filesystem::remove(archive_db + suffix, archive_rm_error);
+            }
+        }
         if (!corrupt_database) {
             std::error_code remove_error;
             std::filesystem::remove(database_path, remove_error);
@@ -892,19 +997,23 @@ SessionStore::open(std::string_view root) {
             return std::unexpected(
                 "不能重新创建会话数据库: " + message);
         }
+        attach_stmt_cache(store.db_, store.stmt_cache_);
         sqlite3_busy_timeout(store.db_, 5000);
         if (!exec_sql(store.db_, "PRAGMA journal_mode=WAL;", &sql_error) ||
-            !exec_sql(store.db_, "PRAGMA synchronous=FULL;", &sql_error) ||
+            !exec_sql(store.db_, "PRAGMA synchronous=NORMAL;", &sql_error) ||
             !exec_sql(store.db_, "PRAGMA foreign_keys=ON;", &sql_error)) {
             return std::unexpected("会话数据库重置失败: " + sql_error);
         }
     }
-    if (!exec_sql(store.db_, "PRAGMA journal_mode=WAL;", &sql_error) ||
-        !exec_sql(store.db_, "PRAGMA synchronous=FULL;", &sql_error) ||
+    if (!exec_sql(store.db_, "PRAGMA auto_vacuum = INCREMENTAL;", &sql_error) ||
+        !exec_sql(store.db_, "PRAGMA journal_mode=WAL;", &sql_error) ||
+        !exec_sql(store.db_, "PRAGMA synchronous=NORMAL;", &sql_error) ||
         !exec_sql(store.db_, "PRAGMA foreign_keys=ON;", &sql_error) ||
+        !exec_sql(store.db_, "PRAGMA wal_autocheckpoint = 1000;", &sql_error) ||
         !exec_sql(store.db_, sqlite_cache_pragma, &sql_error) ||
         !exec_sql(store.db_, sqlite_mmap_pragma, &sql_error) ||
         !store.ensure_schema() || !store.ensure_archive() ||
+        !store.reconcile_archive_state() ||
         !store.maybe_optimize_search_index() ||
         !exec_sql(store.db_,
                   (std::string("PRAGMA user_version = ") +
@@ -922,12 +1031,14 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
     : root_(std::move(other.root_)),
       mutex_(std::move(other.mutex_)),
       db_(std::exchange(other.db_, nullptr)),
+      stmt_cache_(std::move(other.stmt_cache_)),
       summaries_(std::move(other.summaries_)),
       entries_(std::move(other.entries_)),
       summaries_snapshot_(
           std::move(other.summaries_snapshot_)),
       entries_snapshot_(std::move(other.entries_snapshot_)),
       history_(std::move(other.history_)),
+      history_versions_(std::move(other.history_versions_)),
       current_id_(std::move(other.current_id_)),
       current_title_(std::move(other.current_title_)),
       current_parent_id_(std::move(other.current_parent_id_)),
@@ -946,12 +1057,11 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
 
 SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
     if (this != &other) {
-        if (db_ != nullptr) {
-            sqlite3_close(db_);
-        }
+        close_session_db(db_);
         root_ = std::move(other.root_);
         mutex_ = std::move(other.mutex_);
         db_ = std::exchange(other.db_, nullptr);
+        stmt_cache_ = std::move(other.stmt_cache_);
         summaries_ = std::move(other.summaries_);
         entries_ = std::move(other.entries_);
         summaries_snapshot_ =
@@ -980,11 +1090,138 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
 }
 
 SessionStore::~SessionStore() {
-    if (db_ != nullptr) {
-        sqlite3_close(db_);
-        db_ = nullptr;
+    close_session_db(db_);
+}
+
+namespace {
+
+struct StorageWorkItem {
+    std::string key;
+    std::function<void()> fn;
+};
+
+} // namespace
+
+struct StorageActor::Impl {
+    std::mutex m;
+    std::condition_variable cv;
+    std::thread worker;
+    bool started = false;
+    bool stopping = false;
+    std::deque<StorageWorkItem> queue;
+    std::unordered_set<std::string> pending_keys;
+
+    void loop() {
+        for (;;) {
+            std::vector<StorageWorkItem> batch;
+            {
+                std::unique_lock<std::mutex> lock(m);
+                cv.wait(lock, [&] { return stopping || !queue.empty(); });
+                if (queue.empty() && stopping) {
+                    return;
+                }
+                // 每次批量领取至多 16 个任务在锁外执行
+                const std::size_t n =
+                    std::min<std::size_t>(queue.size(), 16);
+                batch.reserve(n);
+                for (std::size_t i = 0; i < n; ++i) {
+                    batch.push_back(std::move(queue.front()));
+                    queue.pop_front();
+                }
+                for (const auto &item : batch) {
+                    pending_keys.erase(item.key);
+                }
+            }
+            for (auto &item : batch) {
+                try {
+                    if (item.fn) {
+                        item.fn();
+                    }
+                } catch (...) {
+                    // 后台维护任务异常不外抛，保护存储后台线程存活
+                }
+            }
+        }
+    }
+};
+
+StorageActor::StorageActor() : impl_(std::make_unique<Impl>()) {}
+
+StorageActor::~StorageActor() {
+    stop();
+}
+
+void StorageActor::start() {
+    std::lock_guard<std::mutex> lock(impl_->m);
+    if (impl_->started) {
+        return;
+    }
+    impl_->stopping = false;
+    impl_->started = true;
+    impl_->worker = std::thread([impl = impl_.get()] { impl->loop(); });
+}
+
+void StorageActor::stop() {
+    if (!impl_) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(impl_->m);
+        impl_->stopping = true;
+        impl_->cv.notify_all();
+    }
+    if (impl_->worker.joinable()) {
+        impl_->worker.join();
+    }
+    std::lock_guard<std::mutex> lock(impl_->m);
+    impl_->started = false;
+    impl_->queue.clear();
+    impl_->pending_keys.clear();
+}
+
+bool StorageActor::running() const noexcept {
+    std::lock_guard<std::mutex> lock(impl_->m);
+    return impl_->started && !impl_->stopping;
+}
+
+bool StorageActor::post(std::string dedupe_key,
+                        std::function<void()> fn) {
+    if (!fn) {
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(impl_->m);
+        if (!impl_->started || impl_->stopping) {
+            return false;
+        }
+        if (!dedupe_key.empty() &&
+            impl_->pending_keys.count(dedupe_key) > 0) {
+            return false;
+        }
+        if (!dedupe_key.empty()) {
+            impl_->pending_keys.insert(dedupe_key);
+        }
+        impl_->queue.push_back(StorageWorkItem{std::move(dedupe_key), std::move(fn)});
+    }
+    impl_->cv.notify_one();
+    return true;
+}
+
+void StorageActor::run_barrier(std::function<void()> fn) {
+    auto promise = std::make_shared<std::promise<void>>();
+    auto fut = promise->get_future();
+    const bool posted = post("", [fn = std::move(fn), promise]() mutable {
+        try {
+            if (fn) fn();
+        } catch (...) {
+        }
+        promise->set_value();
+    });
+    if (posted) {
+        fut.wait();
     }
 }
+
 
 bool SessionStore::ensure_schema() {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
@@ -1008,12 +1245,17 @@ bool SessionStore::ensure_schema() {
             kind TEXT NOT NULL,
             title TEXT NOT NULL,
             text TEXT NOT NULL,
+            preview TEXT NOT NULL DEFAULT '',
             artifact_id TEXT,
             UNIQUE(session_id, seq)
         );
         CREATE INDEX IF NOT EXISTS events_session_seq
             ON events(session_id, seq);
-        CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
+        CREATE INDEX IF NOT EXISTS events_ts ON events(ts DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS events_artifact_id
+            ON events(artifact_id)
+            WHERE artifact_id IS NOT NULL AND artifact_id != '';
+        CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
         CREATE TABLE IF NOT EXISTS session_state(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             history TEXT NOT NULL,
@@ -1149,8 +1391,28 @@ bool SessionStore::ensure_schema() {
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
+            content='events',
+            content_rowid='id',
             tokenize='trigram'
         );
+        CREATE TRIGGER IF NOT EXISTS events_fts_insert
+        AFTER INSERT ON events BEGIN
+            INSERT INTO events_fts(rowid, title, text)
+            VALUES (new.id, new.title, new.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS events_fts_delete
+        AFTER DELETE ON events BEGIN
+            INSERT INTO events_fts(events_fts, rowid, title, text)
+            VALUES('delete', old.id, old.title, old.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS events_fts_update
+        AFTER UPDATE OF title, text ON events
+        WHEN old.title IS NOT new.title OR old.text IS NOT new.text BEGIN
+            INSERT INTO events_fts(events_fts, rowid, title, text)
+            VALUES('delete', old.id, old.title, old.text);
+            INSERT INTO events_fts(rowid, title, text)
+            VALUES (new.id, new.title, new.text);
+        END;
         CREATE VIRTUAL TABLE IF NOT EXISTS operations_fts USING fts5(
             tool,
             command,
@@ -1158,6 +1420,8 @@ bool SessionStore::ensure_schema() {
             workspace_root,
             cwd,
             call_id,
+            content='operations',
+            content_rowid='id',
             tokenize='trigram'
         );
         CREATE TRIGGER IF NOT EXISTS operations_fts_insert
@@ -1171,11 +1435,30 @@ bool SessionStore::ensure_schema() {
         END;
         CREATE TRIGGER IF NOT EXISTS operations_fts_delete
         AFTER DELETE ON operations BEGIN
-            DELETE FROM operations_fts WHERE rowid = old.id;
+            INSERT INTO operations_fts(
+                operations_fts, rowid, tool, command, args,
+                workspace_root, cwd, call_id
+            ) VALUES (
+                'delete', old.id, old.tool, old.command, old.args,
+                old.workspace_root, old.cwd, old.call_id
+            );
         END;
         CREATE TRIGGER IF NOT EXISTS operations_fts_update
-        AFTER UPDATE ON operations BEGIN
-            DELETE FROM operations_fts WHERE rowid = old.id;
+        AFTER UPDATE OF tool, command, args, workspace_root, cwd, call_id
+        ON operations
+        WHEN old.tool IS NOT new.tool
+           OR old.command IS NOT new.command
+           OR old.args IS NOT new.args
+           OR old.workspace_root IS NOT new.workspace_root
+           OR old.cwd IS NOT new.cwd
+           OR old.call_id IS NOT new.call_id BEGIN
+            INSERT INTO operations_fts(
+                operations_fts, rowid, tool, command, args,
+                workspace_root, cwd, call_id
+            ) VALUES (
+                'delete', old.id, old.tool, old.command, old.args,
+                old.workspace_root, old.cwd, old.call_id
+            );
             INSERT INTO operations_fts(
                 rowid, tool, command, args, workspace_root, cwd, call_id
             ) VALUES (
@@ -1227,11 +1510,8 @@ bool SessionStore::ensure_schema() {
     if (operations != indexed &&
         !exec_sql(
             db_,
-            "DELETE FROM operations_fts; "
-            "INSERT INTO operations_fts(rowid, tool, command, args, "
-            "workspace_root, cwd, call_id) "
-            "SELECT id, tool, command, args, workspace_root, cwd, "
-            "call_id FROM operations;",
+            "INSERT INTO operations_fts(operations_fts) "
+            "VALUES('rebuild');",
             &error)) {
         return false;
     }
@@ -1251,16 +1531,43 @@ bool SessionStore::ensure_archive() {
     const std::filesystem::path archive_directory =
         root_ / "archive";
     std::filesystem::create_directories(archive_directory, error);
-    if (error) {
-        return false;
-    }
-    std::filesystem::create_directories(
-        archive_directory / "blobs", error);
-    if (error) {
-        return false;
-    }
-    const std::filesystem::path archive_path =
+    std::filesystem::create_directories(archive_directory / "blobs",
+                                        error);
+    const std::filesystem::path archive_file =
         archive_directory / "jing-archive.sqlite3";
+    const std::string archive_path = archive_file.string();
+
+    auto remove_archive_files = [&]() {
+        for (const char *suffix : {"", "-wal", "-shm", "-journal"}) {
+            std::error_code rm_error;
+            std::filesystem::remove(archive_path + suffix, rm_error);
+        }
+    };
+
+    // 归档库独立 user_version 版本管理：版本不符直接删归档库文件重建（零迁移铁律）。
+    // 主库删库重建不会自动带动归档库，因此这里独立把关，彻底杜绝旧归档库缺列/残留行。
+    if (std::filesystem::exists(archive_file)) {
+        sqlite3 *probe = nullptr;
+        int uv = -1;
+        if (sqlite3_open_v2(archive_path.c_str(), &probe,
+                            SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+                            nullptr) == SQLITE_OK) {
+            sqlite3_stmt *st = nullptr;
+            if (sqlite3_prepare_v2(probe, "PRAGMA user_version;", -1, &st,
+                                   nullptr) == SQLITE_OK &&
+                sqlite3_step(st) == SQLITE_ROW) {
+                uv = sqlite3_column_int(st, 0);
+            }
+            sqlite3_finalize(st);
+        }
+        if (probe != nullptr) {
+            sqlite3_close(probe);
+        }
+        if (uv != archive_schema_version) {
+            remove_archive_files();
+        }
+    }
+
     sqlite3 *raw = nullptr;
     const int opened = sqlite3_open_v2(
         archive_path.c_str(), &raw,
@@ -1274,6 +1581,8 @@ bool SessionStore::ensure_archive() {
         return false;
     }
     sqlite3_busy_timeout(raw, 5000);
+    (void)exec_sql(raw, "PRAGMA journal_mode=WAL;", nullptr);
+    (void)exec_sql(raw, "PRAGMA synchronous=NORMAL;", nullptr);
     const char *schema = R"SQL(
         CREATE TABLE IF NOT EXISTS archived_events(
             id INTEGER PRIMARY KEY,
@@ -1284,18 +1593,42 @@ bool SessionStore::ensure_archive() {
             kind TEXT NOT NULL,
             title TEXT NOT NULL,
             text TEXT NOT NULL,
+            preview TEXT NOT NULL DEFAULT '',
             artifact_id TEXT,
             UNIQUE(session_id, seq)
         );
         CREATE INDEX IF NOT EXISTS archived_events_session_seq
             ON archived_events(session_id, seq);
         CREATE INDEX IF NOT EXISTS archived_events_ts
-            ON archived_events(ts);
+            ON archived_events(ts DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS archived_events_artifact_id
+            ON archived_events(artifact_id)
+            WHERE artifact_id IS NOT NULL AND artifact_id != '';
         CREATE VIRTUAL TABLE IF NOT EXISTS archived_events_fts USING fts5(
             title,
             text,
+            content='archived_events',
+            content_rowid='id',
             tokenize='trigram'
         );
+        CREATE TRIGGER IF NOT EXISTS archived_events_fts_insert
+        AFTER INSERT ON archived_events BEGIN
+            INSERT INTO archived_events_fts(rowid, title, text)
+            VALUES (new.id, new.title, new.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS archived_events_fts_delete
+        AFTER DELETE ON archived_events BEGIN
+            INSERT INTO archived_events_fts(archived_events_fts, rowid, title, text)
+            VALUES('delete', old.id, old.title, old.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS archived_events_fts_update
+        AFTER UPDATE OF title, text ON archived_events
+        WHEN old.title IS NOT new.title OR old.text IS NOT new.text BEGIN
+            INSERT INTO archived_events_fts(archived_events_fts, rowid, title, text)
+            VALUES('delete', old.id, old.title, old.text);
+            INSERT INTO archived_events_fts(rowid, title, text)
+            VALUES (new.id, new.title, new.text);
+        END;
         CREATE TABLE IF NOT EXISTS archived_operations(
             id INTEGER PRIMARY KEY,
             session_id TEXT NOT NULL,
@@ -1325,11 +1658,56 @@ bool SessionStore::ensure_archive() {
             workspace_root,
             cwd,
             call_id,
+            content='archived_operations',
+            content_rowid='id',
             tokenize='trigram'
         );
+        CREATE TRIGGER IF NOT EXISTS archived_operations_fts_insert
+        AFTER INSERT ON archived_operations BEGIN
+            INSERT INTO archived_operations_fts(
+                rowid, tool, command, args, workspace_root, cwd, call_id
+            ) VALUES (
+                new.id, new.tool, new.command, new.args,
+                new.workspace_root, new.cwd, new.call_id
+            );
+        END;
+        CREATE TRIGGER IF NOT EXISTS archived_operations_fts_delete
+        AFTER DELETE ON archived_operations BEGIN
+            INSERT INTO archived_operations_fts(
+                archived_operations_fts, rowid, tool, command, args,
+                workspace_root, cwd, call_id
+            ) VALUES (
+                'delete', old.id, old.tool, old.command, old.args,
+                old.workspace_root, old.cwd, old.call_id
+            );
+        END;
+        CREATE TRIGGER IF NOT EXISTS archived_operations_fts_update
+        AFTER UPDATE OF tool, command, args, workspace_root, cwd, call_id
+        ON archived_operations
+        WHEN old.tool IS NOT new.tool
+           OR old.command IS NOT new.command
+           OR old.args IS NOT new.args
+           OR old.workspace_root IS NOT new.workspace_root
+           OR old.cwd IS NOT new.cwd
+           OR old.call_id IS NOT new.call_id BEGIN
+            INSERT INTO archived_operations_fts(
+                archived_operations_fts, rowid, tool, command, args,
+                workspace_root, cwd, call_id
+            ) VALUES (
+                'delete', old.id, old.tool, old.command, old.args,
+                old.workspace_root, old.cwd, old.call_id
+            );
+            INSERT INTO archived_operations_fts(
+                rowid, tool, command, args, workspace_root, cwd, call_id
+            ) VALUES (
+                new.id, new.tool, new.command, new.args,
+                new.workspace_root, new.cwd, new.call_id
+            );
+        END;
         CREATE TABLE IF NOT EXISTS archived_session_state(
             session_id TEXT PRIMARY KEY,
-            history TEXT NOT NULL
+            history TEXT NOT NULL,
+            history_version INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS archived_user_checkpoints(
             session_id TEXT NOT NULL,
@@ -1340,45 +1718,18 @@ bool SessionStore::ensure_archive() {
         );
         )SQL";
     std::string sql_error;
-    if (!exec_sql(raw, schema, &sql_error)) {
+    const std::string set_uv =
+        "PRAGMA user_version = " +
+        std::to_string(archive_schema_version) + ";";
+    if (!exec_sql(raw, schema, &sql_error) ||
+        !exec_sql(raw, set_uv.c_str(), &sql_error)) {
         sqlite3_close(raw);
         return false;
     }
-    // Upgrade archive databases created before execution-host attribution:
-    // CREATE TABLE IF NOT EXISTS does not add missing columns.
-    {
-        bool has_kind = false;
-        sqlite3_stmt *columns = nullptr;
-        if (sqlite3_prepare_v2(raw, "PRAGMA table_info(archived_operations)",
-                               -1, &columns, nullptr) == SQLITE_OK) {
-            while (sqlite3_step(columns) == SQLITE_ROW) {
-                const unsigned char *name =
-                    sqlite3_column_text(columns, 1);
-                if (name != nullptr &&
-                    std::strcmp(reinterpret_cast<const char *>(name),
-                                "exec_host_kind") == 0) {
-                    has_kind = true;
-                }
-            }
-            sqlite3_finalize(columns);
-        }
-        if (!has_kind) {
-            (void)exec_sql(raw,
-                           "ALTER TABLE archived_operations ADD COLUMN "
-                           "exec_host_kind TEXT NOT NULL DEFAULT 'unknown';"
-                           "ALTER TABLE archived_operations ADD COLUMN "
-                           "exec_host_id TEXT NOT NULL DEFAULT '';"
-                           "ALTER TABLE archived_operations ADD COLUMN "
-                           "exec_hostname TEXT NOT NULL DEFAULT '';"
-                           "ALTER TABLE archived_operations ADD COLUMN "
-                           "exec_boot_id TEXT NOT NULL DEFAULT '';",
-                           &sql_error);
-        }
-    }
     sqlite3_close(raw);
+
     std::string escaped;
-    const std::string archive_text = archive_path.string();
-    for (const char character : archive_text) {
+    for (const char character : archive_path) {
         if (character == '\'') {
             escaped += "''";
         } else {
@@ -1387,7 +1738,8 @@ bool SessionStore::ensure_archive() {
     }
     const std::string attach =
         "ATTACH DATABASE '" + escaped + "' AS archive;";
-    return exec_sql(db_, attach.c_str(), &sql_error);
+    return exec_sql(db_, attach.c_str(), &sql_error) &&
+           exec_sql(db_, "PRAGMA archive.journal_mode = WAL;", &sql_error);
 }
 
 bool SessionStore::reload_sessions() {
@@ -1396,9 +1748,11 @@ bool SessionStore::reload_sessions() {
     summaries_snapshot_.reset();
     Statement statement(
         db_,
-        "SELECT id, title, created_at, updated_at, entry_count, parent_id, "
-        "archived "
-        "FROM sessions ORDER BY updated_at DESC, id DESC");
+        "SELECT s.id, s.title, s.created_at, s.updated_at, s.entry_count, "
+        "s.parent_id, "
+        "MAX(s.archived, EXISTS(SELECT 1 FROM main.archived_sessions a "
+        "WHERE a.session_id = s.id)) "
+        "FROM main.sessions s ORDER BY s.updated_at DESC, s.id DESC");
     if (!statement) {
         return false;
     }
@@ -1418,7 +1772,30 @@ bool SessionStore::reload_sessions() {
             summaries_.push_back(std::move(summary));
         }
     }
+    summaries_data_version_ = read_data_version_unlocked();
     return true;
+}
+
+std::int64_t SessionStore::read_data_version_unlocked() const {
+    if (db_ == nullptr) {
+        return 0;
+    }
+    Statement st(db_, "PRAGMA data_version;");
+    if (st && st.step_row()) {
+        return sqlite3_column_int64(st.get(), 0);
+    }
+    return 0;
+}
+
+void SessionStore::refresh_summaries_if_external_changed() const {
+    if (db_ == nullptr || summaries_data_version_ < 0) {
+        return;
+    }
+    const std::int64_t dv = read_data_version_unlocked();
+    if (dv != summaries_data_version_) {
+        auto *self = const_cast<SessionStore *>(this);
+        (void)self->reload_sessions();
+    }
 }
 
 void SessionStore::update_current_summary() {
@@ -1657,11 +2034,10 @@ bool SessionStore::save_user_checkpoint(
         statement.bind_int64(2, static_cast<std::int64_t>(entry_seq));
         const std::string json = history.dump();
         const std::string compressed = compress_history(json);
-        if (!compressed.empty()) {
-            statement.bind_blob(3, compressed);
-        } else {
-            statement.bind_text(3, json);
+        if (compressed.empty()) {
+            return false;
         }
+        statement.bind_blob(3, compressed);
         statement.bind_int64(4, now_ms());
         if (!statement.step_done()) {
             return false;
@@ -1678,6 +2054,42 @@ bool SessionStore::save_user_checkpoint(
                 3, static_cast<std::int64_t>(max_user_checkpoints));
             (void)prune.step_done();
         }
+        // DB-05：单会话 checkpoint 总压缩字节预算上限（64MiB，至少保留最新 8 个恢复点）。
+        constexpr std::int64_t kCheckpointByteBudget = 64LL * 1024 * 1024;
+        std::vector<std::int64_t> over_budget_seqs;
+        std::int64_t total_bytes = 0;
+        {
+            Statement list_cp(
+                db_,
+                "SELECT entry_seq, length(history) FROM user_checkpoints "
+                "WHERE session_id = ? ORDER BY entry_seq DESC");
+            if (list_cp) {
+                list_cp.bind_text(1, current_id_);
+                int kept = 0;
+                while (list_cp.step_row()) {
+                    const std::int64_t seq =
+                        sqlite3_column_int64(list_cp.get(), 0);
+                    const std::int64_t sz =
+                        sqlite3_column_int64(list_cp.get(), 1);
+                    total_bytes += sz;
+                    if (kept >= 8 && total_bytes > kCheckpointByteBudget) {
+                        over_budget_seqs.push_back(seq);
+                    }
+                    ++kept;
+                }
+            }
+        }
+        for (const std::int64_t seq : over_budget_seqs) {
+            Statement del_cp(
+                db_,
+                "DELETE FROM user_checkpoints WHERE session_id = ? AND "
+                "entry_seq = ?");
+            if (del_cp) {
+                del_cp.bind_text(1, current_id_);
+                del_cp.bind_int64(2, seq);
+                (void)del_cp.step_done();
+            }
+        }
         return true;
     } catch (...) {
         return false;
@@ -1686,6 +2098,7 @@ bool SessionStore::save_user_checkpoint(
 
 std::optional<nlohmann::json>
 SessionStore::user_checkpoint(std::uint64_t entry_seq) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty()) {
         return std::nullopt;
     }
@@ -1962,18 +2375,6 @@ bool SessionStore::truncate_from_entry(std::uint64_t entry_seq,
         return false;
     }
     bool ok = true;
-    {
-        Statement fts(
-            db_,
-            "DELETE FROM events_fts WHERE rowid IN ("
-            "SELECT id FROM events WHERE session_id = ? AND seq >= ?)");
-        ok = static_cast<bool>(fts);
-        if (ok) {
-            fts.bind_text(1, current_id_);
-            fts.bind_int64(2, static_cast<std::int64_t>(entry_seq));
-            ok = fts.step_done();
-        }
-    }
     if (ok) {
         Statement del(
             db_,
@@ -2060,6 +2461,7 @@ bool SessionStore::truncate_from_entry(std::uint64_t entry_seq,
 
 std::vector<std::string>
 SessionStore::session_tree_ids(std::string_view id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<std::string> result;
     if (db_ == nullptr || id.empty()) {
         return result;
@@ -2127,12 +2529,8 @@ bool SessionStore::delete_session_tree(std::string_view id,
     };
     bool ok = true;
     for (const std::string &session_id : tree) {
-        // FTS shadow tables are not driven by foreign keys/triggers.
-        ok = run_delete(
-                 "DELETE FROM events_fts WHERE rowid IN ("
-                 "SELECT id FROM events WHERE session_id = ?)",
-                 session_id) &&
-             run_delete("DELETE FROM events WHERE session_id = ?",
+        // DB-09：events_fts 为 external-content 表，由主库触发器自动同步清理。
+        ok = run_delete("DELETE FROM events WHERE session_id = ?",
                         session_id) &&
              run_delete("DELETE FROM operations WHERE session_id = ?",
                         session_id) &&
@@ -2144,9 +2542,10 @@ bool SessionStore::delete_session_tree(std::string_view id,
              run_delete(
                  "DELETE FROM session_settings WHERE session_id = ?",
                  session_id) &&
-             run_delete(
-                 "DELETE FROM session_todos WHERE session_id = ?",
-                 session_id) &&
+                          run_delete("DELETE FROM session_todos WHERE session_id = ?",
+                        session_id) &&
+             run_delete("DELETE FROM archived_sessions WHERE session_id = ?",
+                        session_id) &&
              run_delete("DELETE FROM sessions WHERE id = ?", session_id);
         if (!ok) {
             break;
@@ -2159,6 +2558,35 @@ bool SessionStore::delete_session_tree(std::string_view id,
     if (!exec_sql(db_, "COMMIT;")) {
         exec_sql(db_, "ROLLBACK;");
         return false;
+    }
+    // 同步清理归档库副本（归档 FTS 由归档库触发器自动删除），杜绝已删会话仍被 search 命中。
+    // 归档清理单独在归档库事务内执行，主库树已删后同步做完再返回。
+    if (exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        bool archive_clean_ok = true;
+        for (const std::string &session_id : tree) {
+            const bool step_ok =
+                run_delete("DELETE FROM archive.archived_events WHERE session_id = ?",
+                           session_id) &&
+                run_delete("DELETE FROM archive.archived_operations WHERE session_id = ?",
+                           session_id) &&
+                run_delete("DELETE FROM archive.archived_session_state WHERE session_id = ?",
+                           session_id) &&
+                run_delete("DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?",
+                           session_id);
+            if (!step_ok) {
+                archive_clean_ok = false;
+                break;
+            }
+        }
+        if (archive_clean_ok) {
+            (void)exec_sql(db_, "COMMIT;");
+        } else {
+            (void)exec_sql(db_, "ROLLBACK;");
+            return false;
+        }
+    }
+    for (const std::string &sid : tree) {
+        history_versions_.erase(sid);
     }
     (void)reload_sessions();
     if (deleted_sessions != nullptr) {
@@ -2208,8 +2636,8 @@ bool SessionStore::maybe_optimize_search_index() {
                    "VALUES('optimize');",
                    &sql_error);
     (void)set_app_setting("fts_optimize_events", std::to_string(count));
-    (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);", &sql_error);
-    (void)exec_sql(db_, "VACUUM;", &sql_error);
+    (void)exec_sql(db_, "PRAGMA wal_checkpoint(PASSIVE);", &sql_error);
+    (void)exec_sql(db_, "PRAGMA incremental_vacuum(64);", &sql_error);
     return true;
 }
 
@@ -2279,6 +2707,15 @@ bool SessionStore::set_archived(std::string_view id, bool archived) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
+    }
+    if (!archived) {
+        Statement has_cold(db_, "SELECT 1 FROM main.archived_sessions WHERE session_id = ?");
+        if (has_cold) {
+            has_cold.bind_text(1, id);
+            if (has_cold.step_row()) {
+                return thaw_archived_session(id);
+            }
+        }
     }
     Statement update(db_, "UPDATE sessions SET archived = ? WHERE id = ?");
     if (!update) {
@@ -2484,6 +2921,7 @@ bool SessionStore::finish_operation(std::string_view call_id,
 
 std::optional<Operation>
 SessionStore::operation(std::string_view call_id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
         return std::nullopt;
     }
@@ -2503,7 +2941,7 @@ SessionStore::operation(std::string_view call_id) const {
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
         "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
-        "exec_hostname, exec_boot_id FROM archived_operations "
+        "exec_hostname, exec_boot_id FROM archive.archived_operations "
         "WHERE session_id = ? AND call_id = ?"
         ") LIMIT 1");
     if (!statement) {
@@ -2544,6 +2982,7 @@ SessionStore::operation(std::string_view call_id) const {
 
 std::optional<Operation>
 SessionStore::operation_by_id(std::uint64_t id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id == 0) {
         return std::nullopt;
     }
@@ -2561,7 +3000,7 @@ SessionStore::operation_by_id(std::uint64_t id) const {
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
         "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
-        "exec_hostname, exec_boot_id FROM archived_operations "
+        "exec_hostname, exec_boot_id FROM archive.archived_operations "
         "WHERE id = ?"
         ") LIMIT 1");
     if (!statement) {
@@ -2601,6 +3040,7 @@ SessionStore::operation_by_id(std::uint64_t id) const {
 std::optional<Operation>
 SessionStore::latest_operation(std::string_view session_id,
                                std::uint64_t max_event_seq) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || session_id.empty()) {
         return std::nullopt;
     }
@@ -2619,7 +3059,7 @@ SessionStore::latest_operation(std::string_view session_id,
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
         "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
-        "exec_hostname, exec_boot_id FROM archived_operations "
+        "exec_hostname, exec_boot_id FROM archive.archived_operations "
         "WHERE session_id = ? AND (? = 0 OR event_seq <= ?)"
         ") "
         "ORDER BY event_seq DESC, id DESC LIMIT 1");
@@ -2666,6 +3106,7 @@ SessionStore::operations_in_current_turn(
     std::string_view session_id,
     std::uint64_t turn_anchor_seq,
     std::uint64_t turn_start_seq) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<Operation> results;
     if (db_ == nullptr || session_id.empty() ||
         turn_anchor_seq == 0) {
@@ -2740,11 +3181,11 @@ SessionStore::operations_in_current_turn(
 }
 
 std::vector<Operation>
-SessionStore::search_operations(std::string_view query,
-                                std::string_view workspace,
-                                std::int64_t since_ms,
-                                std::int64_t until_ms,
-                                std::size_t limit) const {
+SessionStore::search_operations(
+    std::string_view query, std::string_view workspace,
+    std::int64_t since_ms, std::int64_t until_ms,
+    std::size_t limit) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<Operation> results;
     if (db_ == nullptr || limit == 0) {
         return results;
@@ -2770,44 +3211,51 @@ SessionStore::search_operations(std::string_view query,
         }
         fts_query.push_back('"');
     }
+    limit = std::min<std::size_t>(limit, 200);
+    // 每个分支返回 (sql, kind_of_bind)：kind_of_bind 表示 0=无 query 条件，1=fts，2=instr
     const auto branch = [&](const std::string &table,
-                            const std::string &fts) {
-        std::string part =
-            "SELECT " + table + ".id, " + table + ".session_id, " +
-            table + ".call_id, " + table + ".tool, " + table +
-            ".command, " + table + ".args, " + table +
-            ".workspace_root, " + table + ".cwd, " + table +
-            ".started_at, " + table + ".finished_at, " + table +
-            ".event_seq, " + table + ".result_seq, " + table +
-            ".boot_id, " + table + ".pid, " + table +
-            ".exec_host_kind, " + table + ".exec_host_id, " + table +
-            ".exec_hostname, " + table + ".exec_boot_id FROM " + table;
+                            const std::string &fts_table,
+                            const std::string &fts_bare,
+                            const std::string &alias) {
+        const std::string cols =
+            alias + ".id, " + alias + ".session_id, " +
+            alias + ".call_id, " + alias + ".tool, " + alias +
+            ".command, " + alias + ".args, " + alias +
+            ".workspace_root, " + alias + ".cwd, " + alias +
+            ".started_at, " + alias + ".finished_at, " + alias +
+            ".event_seq, " + alias + ".result_seq, " + alias +
+            ".boot_id, " + alias + ".pid, " + alias +
+            ".exec_host_kind, " + alias + ".exec_host_id, " + alias +
+            ".exec_hostname, " + alias + ".exec_boot_id";
+        std::string part;
         if (use_fts) {
-            part += " JOIN " + fts + " ON " + fts +
-                    ".rowid = " + table + ".id";
+            // 子查询隔离带 schema 前缀的 FTS 表，MATCH/bm25 裸表名由 FTS5 原生语法解析
+            part = "SELECT " + cols + " FROM (" +
+                   "SELECT rowid FROM " + fts_table + " WHERE " + fts_bare +
+                   " MATCH ?) fts_sub JOIN " + table + " AS " + alias +
+                   " ON " + alias + ".id = fts_sub.rowid";
+        } else {
+            part = "SELECT " + cols + " FROM " + table + " AS " + alias;
         }
         std::vector<std::string> conditions;
         if (!workspace.empty()) {
-            conditions.push_back(table + ".workspace_root = ?");
+            conditions.push_back(alias + ".workspace_root = ?");
         }
         if (since_ms > 0) {
-            conditions.push_back(table + ".started_at >= ?");
+            conditions.push_back(alias + ".started_at >= ?");
         }
         if (until_ms > 0) {
-            conditions.push_back(table + ".started_at <= ?");
+            conditions.push_back(alias + ".started_at <= ?");
         }
-        if (!query.empty()) {
-            if (use_fts) {
-                conditions.push_back(fts + " MATCH ?");
-            } else {
-                conditions.push_back(
-                    "(instr(lower(" + table + ".tool), lower(?)) > 0 OR "
-                    "instr(lower(" + table + ".command), lower(?)) > 0 OR "
-                    "instr(lower(" + table + ".args), lower(?)) > 0 OR "
-                    "instr(lower(" + table + ".workspace_root), lower(?)) > 0 OR "
-                    "instr(lower(" + table + ".cwd), lower(?)) > 0 OR "
-                    "instr(lower(" + table + ".call_id), lower(?)) > 0)");
-            }
+        if (!query.empty() && !use_fts) {
+            // DB-09：去掉 6 列 lower() 包裹（对中文恒等且破坏快速比较），走 instr 精确子串
+            conditions.push_back(
+                "(instr(" + alias + ".tool, ?) > 0 OR "
+                "instr(" + alias + ".command, ?) > 0 OR "
+                "instr(" + alias + ".args, ?) > 0 OR "
+                "instr(" + alias + ".workspace_root, ?) > 0 OR "
+                "instr(" + alias + ".cwd, ?) > 0 OR "
+                "instr(" + alias + ".call_id, ?) > 0)");
         }
         if (!conditions.empty()) {
             part += " WHERE ";
@@ -2819,22 +3267,32 @@ SessionStore::search_operations(std::string_view query,
                 part += conditions[index];
             }
         }
+        part += " ORDER BY " + alias + ".started_at DESC, " + alias +
+                ".id DESC LIMIT ?";
         return part;
     };
-    std::string sql =
-        "SELECT id, session_id, call_id, tool, command, args, "
+    const std::string outer_cols =
+        "id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
         "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
-        "exec_hostname, exec_boot_id FROM (" +
-        branch("operations", "operations_fts") + " UNION ALL " +
-        branch("archived_operations", "archived_operations_fts") +
-        ") ORDER BY started_at DESC, id DESC LIMIT ?";
+        "exec_hostname, exec_boot_id";
+    const std::string sql =
+        "SELECT " + outer_cols + " FROM (SELECT * FROM (" +
+        branch("main.operations", "main.operations_fts", "operations_fts", "o1") +
+        ") UNION ALL SELECT * FROM (" +
+        branch("archive.archived_operations", "archive.archived_operations_fts",
+               "archived_operations_fts", "o2") +
+        ")) ORDER BY started_at DESC, id DESC LIMIT ?";
     Statement statement(db_, sql.c_str());
     if (!statement) {
         return results;
     }
     int bind_index = 1;
     const auto bind_branch = [&]() {
+        // 与 branch 中 ? 出现顺序一致：FTS 子查询 MATCH 在最前，随后 workspace/since/until/instr，最后分支 LIMIT
+        if (use_fts) {
+            statement.bind_text(bind_index++, fts_query);
+        }
         if (!workspace.empty()) {
             statement.bind_text(bind_index++, workspace);
         }
@@ -2844,20 +3302,17 @@ SessionStore::search_operations(std::string_view query,
         if (until_ms > 0) {
             statement.bind_int64(bind_index++, until_ms);
         }
-        if (!query.empty() && use_fts) {
-            statement.bind_text(bind_index++, fts_query);
-        } else if (!query.empty()) {
+        if (!query.empty() && !use_fts) {
             for (int repeat = 0; repeat < 6; ++repeat) {
                 statement.bind_text(bind_index++, query);
             }
         }
+        statement.bind_int64(bind_index++, static_cast<std::int64_t>(limit));
     };
     bind_branch();
     bind_branch();
-    statement.bind_int64(
-        bind_index,
-        static_cast<std::int64_t>(
-            std::min<std::size_t>(limit, 200)));
+    statement.bind_int64(bind_index,
+                         static_cast<std::int64_t>(limit));
     while (statement.step_row()) {
         Operation operation;
         operation.id = static_cast<std::uint64_t>(
@@ -2910,6 +3365,7 @@ SessionStore::add_backup_record(std::string_view kind,
                                 std::string_view session_id,
                                 std::uint64_t turn_anchor_seq,
                                 std::string_view origin) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || kind.empty() || target.empty() ||
         ref.empty()) {
         return std::nullopt;
@@ -2967,6 +3423,7 @@ bool SessionStore::link_backup(std::string_view session_id,
 std::vector<BackupLink>
 SessionStore::backup_links(std::string_view session_id,
                            std::string_view call_id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<BackupLink> links;
     if (db_ == nullptr || call_id.empty()) {
         return links;
@@ -3191,6 +3648,7 @@ bool SessionStore::finish_job(
 
 std::optional<JobInfo>
 SessionStore::job(std::string_view id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return std::nullopt;
     }
@@ -3453,6 +3911,7 @@ bool SessionStore::prune_finished_jobs(std::size_t keep) {
 
 std::optional<BackupInfo>
 SessionStore::latest_backup(std::string_view kind) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || kind.empty()) {
         return std::nullopt;
     }
@@ -3517,6 +3976,7 @@ BackupInfo backup_from_row(sqlite3_stmt *statement) {
 
 std::optional<BackupInfo>
 SessionStore::latest_live_backup(std::string_view kind) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || kind.empty()) {
         return std::nullopt;
     }
@@ -3540,6 +4000,7 @@ SessionStore::latest_live_backup(std::string_view kind) const {
 std::vector<BackupInfo>
 SessionStore::backups_for_target(std::string_view target,
                                  std::string_view kind) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<BackupInfo> results;
     if (db_ == nullptr || target.empty()) {
         return results;
@@ -3586,6 +4047,7 @@ bool SessionStore::repoint_backups(std::string_view kind,
 
 std::optional<BackupInfo>
 SessionStore::backup(std::uint64_t id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id == 0) {
         return std::nullopt;
     }
@@ -3624,6 +4086,7 @@ SessionStore::backup(std::uint64_t id) const {
 
 std::vector<BackupInfo>
 SessionStore::recent_backups(std::size_t limit) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<BackupInfo> results;
     if (db_ == nullptr || limit == 0) {
         return results;
@@ -3673,6 +4136,7 @@ SessionStore::search_backups(std::string_view query,
                              std::size_t limit,
                              bool &has_more, std::int64_t since_ms,
                              std::int64_t until_ms) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     has_more = false;
     std::vector<BackupInfo> results;
     if (db_ == nullptr) {
@@ -3781,8 +4245,9 @@ bool SessionStore::load_current(std::string_view id,
     std::vector<Entry> entries;
     Statement events(
         db_,
-        "SELECT seq, ts, channel, kind, title, text, artifact_id "
-        "FROM events "
+        "SELECT seq, ts, channel, kind, title, "
+        "COALESCE(NULLIF(preview, ''), text) AS text, artifact_id "
+        "FROM main.events "
         "WHERE session_id = ? ORDER BY seq DESC LIMIT ?");
     if (!events) {
         return false;
@@ -3899,182 +4364,132 @@ bool SessionStore::switch_to(std::string_view id,
 }
 
 bool SessionStore::archive_one_session(std::string_view session_id) {
-    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr || session_id.empty() ||
-        session_id == current_id_) {
-        return false;
-    }
     {
-        Statement check(
-            db_,
-            "SELECT 1 FROM archived_sessions WHERE session_id = ?");
-        if (!check) {
+        std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+        if (db_ == nullptr || session_id.empty() ||
+            session_id == current_id_) {
             return false;
         }
-        check.bind_text(1, session_id);
-        if (check.step_row()) {
-            return true;
+        {
+            Statement check(
+                db_, "SELECT 1 FROM main.archived_sessions WHERE session_id = ?");
+            if (!check) return false;
+            check.bind_text(1, session_id);
+            if (check.step_row()) return true;
         }
-    }
-    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
-        return false;
-    }
-    bool ok = [&]() -> bool {
-        Statement events(
-            db_,
-            "INSERT INTO archived_events("
-            "id, session_id, seq, ts, channel, kind, title, text, "
-            "artifact_id) SELECT id, session_id, seq, ts, channel, "
-            "kind, title, text, artifact_id FROM events "
-            "WHERE session_id = ?");
-        if (!events) {
+
+        // DB-06 两阶段可恢复：阶段 1 只写归档库并校验，COMMIT 只提交归档库单库（原子）；
+        // 全部 INSERT OR IGNORE 幂等防中断重跑撞 UNIQUE。持锁仅限 SQL，不含文件 IO。
+        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
             return false;
         }
-        events.bind_text(1, session_id);
-        if (!events.step_done()) {
+        auto exec_bind1 = [&](const char *sql) -> bool {
+            Statement st(db_, sql);
+            if (!st) return false;
+            st.bind_text(1, session_id);
+            return st.step_done();
+        };
+        bool phase1_ok = true;
+        phase1_ok = exec_bind1(
+                        "INSERT OR IGNORE INTO archive.archived_events("
+                        "id, session_id, seq, ts, channel, kind, title, text, "
+                        "preview, artifact_id) SELECT id, session_id, seq, ts, "
+                        "channel, kind, title, text, preview, artifact_id "
+                        "FROM main.events WHERE session_id = ?") &&
+                    exec_bind1(
+                        "INSERT OR IGNORE INTO archive.archived_operations("
+                        "id, session_id, call_id, tool, command, args, "
+                        "workspace_root, cwd, started_at, finished_at, event_seq, "
+                        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+                        "exec_hostname, exec_boot_id) "
+                        "SELECT id, session_id, call_id, tool, command, args, "
+                        "workspace_root, cwd, started_at, finished_at, event_seq, "
+                        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+                        "exec_hostname, exec_boot_id FROM main.operations "
+                        "WHERE session_id = ?") &&
+                    exec_bind1(
+                        "INSERT OR REPLACE INTO archive.archived_session_state("
+                        "session_id, history, history_version) "
+                        "SELECT session_id, history, history_version "
+                        "FROM main.session_state WHERE session_id = ?") &&
+                    exec_bind1(
+                        "INSERT OR IGNORE INTO archive.archived_user_checkpoints("
+                        "session_id, entry_seq, history, created_at) "
+                        "SELECT session_id, entry_seq, history, created_at "
+                        "FROM main.user_checkpoints WHERE session_id = ?");
+        if (phase1_ok) {
+            auto count_where = [&](const char *sql) -> std::int64_t {
+                Statement st(db_, sql);
+                if (!st) return -1;
+                st.bind_text(1, session_id);
+                if (!st.step_row()) return -1;
+                return sqlite3_column_int64(st.get(), 0);
+            };
+            const std::int64_t hot_ev = count_where(
+                "SELECT COUNT(*) FROM main.events WHERE session_id = ?");
+            const std::int64_t cold_ev = count_where(
+                "SELECT COUNT(*) FROM archive.archived_events WHERE session_id = ?");
+            const std::int64_t hot_op = count_where(
+                "SELECT COUNT(*) FROM main.operations WHERE session_id = ?");
+            const std::int64_t cold_op = count_where(
+                "SELECT COUNT(*) FROM archive.archived_operations WHERE session_id = ?");
+            if (hot_ev < 0 || cold_ev < hot_ev || hot_op < 0 || cold_op < hot_op) {
+                phase1_ok = false;
+            }
+        }
+        if (!phase1_ok || !exec_sql(db_, "COMMIT;")) {
+            (void)exec_sql(db_, "ROLLBACK;");
             return false;
         }
-        Statement archived_fts(
-            db_,
-            "INSERT INTO archived_events_fts(rowid, title, text) "
-            "SELECT f.rowid, f.title, f.text FROM events_fts f "
-            "JOIN events e ON e.id = f.rowid "
-            "WHERE e.session_id = ?");
-        if (!archived_fts) {
+
+        // 阶段 2：主库单事务插映射 + 置 archived=1 + 删主库源（external-content 触发器自动清 FTS）
+        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
             return false;
         }
-        archived_fts.bind_text(1, session_id);
-        if (!archived_fts.step_done()) {
+        bool phase2_ok = false;
+        {
+            Statement mapping(
+                db_,
+                "INSERT OR REPLACE INTO main.archived_sessions(session_id, archived_at) "
+                "VALUES(?, ?)");
+            if (mapping) {
+                mapping.bind_text(1, session_id);
+                mapping.bind_int64(2, now_ms());
+                phase2_ok = mapping.step_done();
+            }
+        }
+        bool clean_ok = phase2_ok;
+        if (clean_ok) {
+            Statement flag(
+                db_, "UPDATE main.sessions SET archived = 1 WHERE id = ?");
+            if (flag) {
+                flag.bind_text(1, session_id);
+                clean_ok = flag.step_done();
+            } else {
+                clean_ok = false;
+            }
+        }
+        if (clean_ok) {
+            clean_ok =
+                exec_bind1("DELETE FROM main.events WHERE session_id = ?") &&
+                exec_bind1("DELETE FROM main.operations WHERE session_id = ?") &&
+                exec_bind1("DELETE FROM main.session_state WHERE session_id = ?") &&
+                exec_bind1("DELETE FROM main.user_checkpoints WHERE session_id = ?");
+        }
+        if (!clean_ok || !exec_sql(db_, "COMMIT;")) {
+            (void)exec_sql(db_, "ROLLBACK;");
             return false;
         }
-        Statement remove_fts(
-            db_, "DELETE FROM events_fts WHERE rowid IN "
-                 "(SELECT id FROM events WHERE session_id = ?)");
-        if (!remove_fts) {
-            return false;
-        }
-        remove_fts.bind_text(1, session_id);
-        if (!remove_fts.step_done()) {
-            return false;
-        }
-        Statement remove_events(
-            db_, "DELETE FROM events WHERE session_id = ?");
-        if (!remove_events) {
-            return false;
-        }
-        remove_events.bind_text(1, session_id);
-        if (!remove_events.step_done()) {
-            return false;
-        }
-        Statement operations(
-            db_,
-            "INSERT INTO archived_operations("
-            "id, session_id, call_id, tool, command, args, "
-            "workspace_root, cwd, started_at, finished_at, event_seq, "
-            "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
-            "exec_hostname, exec_boot_id) "
-            "SELECT id, session_id, call_id, tool, command, args, "
-            "workspace_root, cwd, started_at, finished_at, event_seq, "
-            "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
-        "exec_hostname, exec_boot_id FROM operations "
-            "WHERE session_id = ?");
-        if (!operations) {
-            return false;
-        }
-        operations.bind_text(1, session_id);
-        if (!operations.step_done()) {
-            return false;
-        }
-        Statement operations_fts(
-            db_,
-            "INSERT INTO archived_operations_fts("
-            "rowid, tool, command, args, workspace_root, cwd, "
-            "call_id) SELECT id, tool, command, args, workspace_root, "
-            "cwd, call_id FROM operations WHERE session_id = ?");
-        if (!operations_fts) {
-            return false;
-        }
-        operations_fts.bind_text(1, session_id);
-        if (!operations_fts.step_done()) {
-            return false;
-        }
-        Statement remove_operations(
-            db_, "DELETE FROM operations WHERE session_id = ?");
-        if (!remove_operations) {
-            return false;
-        }
-        remove_operations.bind_text(1, session_id);
-        if (!remove_operations.step_done()) {
-            return false;
-        }
-        Statement state(
-            db_,
-            "INSERT OR REPLACE INTO archived_session_state("
-            "session_id, history) SELECT session_id, history "
-            "FROM session_state WHERE session_id = ?");
-        if (!state) {
-            return false;
-        }
-        state.bind_text(1, session_id);
-        if (!state.step_done()) {
-            return false;
-        }
-        Statement checkpoints(
-            db_,
-            "INSERT OR REPLACE INTO archived_user_checkpoints("
-            "session_id, entry_seq, history, created_at) "
-            "SELECT session_id, entry_seq, history, created_at "
-            "FROM user_checkpoints WHERE session_id = ?");
-        if (!checkpoints) {
-            return false;
-        }
-        checkpoints.bind_text(1, session_id);
-        if (!checkpoints.step_done()) {
-            return false;
-        }
-        Statement remove_state(
-            db_, "DELETE FROM session_state WHERE session_id = ?");
-        if (!remove_state) {
-            return false;
-        }
-        remove_state.bind_text(1, session_id);
-        if (!remove_state.step_done()) {
-            return false;
-        }
-        Statement remove_checkpoints(
-            db_, "DELETE FROM user_checkpoints WHERE session_id = ?");
-        if (!remove_checkpoints) {
-            return false;
-        }
-        remove_checkpoints.bind_text(1, session_id);
-        if (!remove_checkpoints.step_done()) {
-            return false;
-        }
-        Statement mapping(
-            db_,
-            "INSERT INTO archived_sessions(session_id, archived_at) "
-            "VALUES(?, ?)");
-        if (!mapping) {
-            return false;
-        }
-        mapping.bind_text(1, session_id);
-        mapping.bind_int64(2, now_ms());
-        return mapping.step_done();
-    }();
-    if (!ok) {
-        (void)exec_sql(db_, "ROLLBACK;");
-        return false;
-    }
-    if (!exec_sql(db_, "COMMIT;")) {
-        (void)exec_sql(db_, "ROLLBACK;");
-        return false;
-    }
-    // Move blobs that are no longer referenced by any hot event.
+        (void)reload_sessions();
+    } // 释放 store_lock：以下 blob 文件 IO 完全不持库锁，不阻塞 UI 读写
+
+    // Move blobs that are no longer referenced by any hot event (no store lock held).
     std::vector<std::string> artifacts;
     {
+        std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
         Statement statement(
             db_,
-            "SELECT DISTINCT artifact_id FROM archived_events "
+            "SELECT DISTINCT artifact_id FROM archive.archived_events "
             "WHERE session_id = ? AND artifact_id IS NOT NULL "
             "AND artifact_id != ''");
         if (statement) {
@@ -4084,26 +4499,25 @@ bool SessionStore::archive_one_session(std::string_view session_id) {
             }
         }
     }
-    std::error_code error;
     for (const auto &artifact : artifacts) {
-        Statement hot_refs(
-            db_, "SELECT 1 FROM events WHERE artifact_id = ? LIMIT 1");
-        if (!hot_refs) {
-            continue;
+        {
+            std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+            Statement hot_refs(
+                db_, "SELECT 1 FROM main.events WHERE artifact_id = ? LIMIT 1");
+            if (!hot_refs) continue;
+            hot_refs.bind_text(1, artifact);
+            if (hot_refs.step_row()) continue;
         }
-        hot_refs.bind_text(1, artifact);
-        if (hot_refs.step_row()) {
-            continue;
-        }
+        std::error_code error;
         const auto hot = root_ / "blobs" / artifact;
         const auto cold = root_ / "archive" / "blobs" / artifact;
-        error.clear();
         if (!std::filesystem::exists(hot, error) || error) {
             continue;
         }
-        const bool cold_exists =
-            std::filesystem::exists(cold, error);
-        if (cold_exists && !error) {
+        error.clear();
+        const bool cold_exists = std::filesystem::exists(cold, error);
+        error.clear();
+        if (cold_exists) {
             std::filesystem::remove(hot, error);
         } else {
             std::filesystem::rename(hot, cold, error);
@@ -4129,60 +4543,27 @@ bool SessionStore::thaw_archived_session(std::string_view session_id) {
             return true;
         }
     }
+    auto exec_bind1 = [&](const char *sql) -> bool {
+        Statement st(db_, sql);
+        if (!st) return false;
+        st.bind_text(1, session_id);
+        return st.step_done();
+    };
+
+    // 反向两阶段：先把数据完整写回主库并提交（幂等 INSERT OR IGNORE 防主键冲突死锁），
+    // 再删归档库副本。中途掉电时主库已有完整数据可直接打开，绝不出现两头都没有的丢会话。
     if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
         return false;
     }
-    bool ok = [&]() -> bool {
-        Statement events(
-            db_,
-            "INSERT INTO events("
+    bool phase1_ok =
+        exec_bind1(
+            "INSERT OR IGNORE INTO main.events("
             "id, session_id, seq, ts, channel, kind, title, text, "
-            "artifact_id) SELECT id, session_id, seq, ts, channel, "
-            "kind, title, text, artifact_id FROM archived_events "
-            "WHERE session_id = ?");
-        if (!events) {
-            return false;
-        }
-        events.bind_text(1, session_id);
-        if (!events.step_done()) {
-            return false;
-        }
-        Statement archived_fts(
-            db_,
-            "INSERT INTO events_fts(rowid, title, text) "
-            "SELECT f.rowid, f.title, f.text FROM archived_events_fts f "
-            "JOIN archived_events e ON e.id = f.rowid "
-            "WHERE e.session_id = ?");
-        if (!archived_fts) {
-            return false;
-        }
-        archived_fts.bind_text(1, session_id);
-        if (!archived_fts.step_done()) {
-            return false;
-        }
-        Statement remove_events_fts(
-            db_,
-            "DELETE FROM archived_events_fts WHERE rowid IN "
-            "(SELECT id FROM archived_events WHERE session_id = ?)");
-        if (!remove_events_fts) {
-            return false;
-        }
-        remove_events_fts.bind_text(1, session_id);
-        if (!remove_events_fts.step_done()) {
-            return false;
-        }
-        Statement remove_events(
-            db_, "DELETE FROM archived_events WHERE session_id = ?");
-        if (!remove_events) {
-            return false;
-        }
-        remove_events.bind_text(1, session_id);
-        if (!remove_events.step_done()) {
-            return false;
-        }
-        Statement operations(
-            db_,
-            "INSERT INTO operations("
+            "preview, artifact_id) SELECT id, session_id, seq, ts, channel, "
+            "kind, title, text, preview, artifact_id FROM archive.archived_events "
+            "WHERE session_id = ?") &&
+        exec_bind1(
+            "INSERT OR IGNORE INTO main.operations("
             "id, session_id, call_id, tool, command, args, "
             "workspace_root, cwd, started_at, finished_at, event_seq, "
             "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
@@ -4190,103 +4571,121 @@ bool SessionStore::thaw_archived_session(std::string_view session_id) {
             "SELECT id, session_id, call_id, tool, command, args, "
             "workspace_root, cwd, started_at, finished_at, event_seq, "
             "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
-        "exec_hostname, exec_boot_id FROM archived_operations "
-            "WHERE session_id = ?");
-        if (!operations) {
-            return false;
-        }
-        operations.bind_text(1, session_id);
-        if (!operations.step_done()) {
-            return false;
-        }
-        Statement remove_operations_fts(
-            db_,
-            "DELETE FROM archived_operations_fts WHERE rowid IN "
-            "(SELECT id FROM archived_operations WHERE session_id = ?)");
-        if (!remove_operations_fts) {
-            return false;
-        }
-        remove_operations_fts.bind_text(1, session_id);
-        if (!remove_operations_fts.step_done()) {
-            return false;
-        }
-        Statement remove_operations(
-            db_, "DELETE FROM archived_operations WHERE session_id = ?");
-        if (!remove_operations) {
-            return false;
-        }
-        remove_operations.bind_text(1, session_id);
-        if (!remove_operations.step_done()) {
-            return false;
-        }
-        Statement restore_state(
-            db_,
-            "INSERT OR REPLACE INTO session_state("
+            "exec_hostname, exec_boot_id FROM archive.archived_operations "
+            "WHERE session_id = ?") &&
+        exec_bind1(
+            "INSERT OR IGNORE INTO main.session_state("
             "session_id, history, history_version) "
-            "SELECT session_id, history, 1 FROM archived_session_state "
-            "WHERE session_id = ?");
-        if (!restore_state) {
-            return false;
-        }
-        restore_state.bind_text(1, session_id);
-        if (!restore_state.step_done()) {
-            return false;
-        }
-        Statement restore_checkpoints(
-            db_,
-            "INSERT OR REPLACE INTO user_checkpoints("
+            "SELECT session_id, history, history_version "
+            "FROM archive.archived_session_state WHERE session_id = ?") &&
+        exec_bind1(
+            "INSERT OR IGNORE INTO main.user_checkpoints("
             "session_id, entry_seq, history, created_at) "
             "SELECT session_id, entry_seq, history, created_at "
-            "FROM archived_user_checkpoints WHERE session_id = ?");
-        if (!restore_checkpoints) {
-            return false;
-        }
-        restore_checkpoints.bind_text(1, session_id);
-        if (!restore_checkpoints.step_done()) {
-            return false;
-        }
-        Statement remove_archived_state(
-            db_,
-            "DELETE FROM archived_session_state WHERE session_id = ?");
-        if (!remove_archived_state) {
-            return false;
-        }
-        remove_archived_state.bind_text(1, session_id);
-        if (!remove_archived_state.step_done()) {
-            return false;
-        }
-        Statement remove_archived_checkpoints(
-            db_,
-            "DELETE FROM archived_user_checkpoints WHERE session_id = ?");
-        if (!remove_archived_checkpoints) {
-            return false;
-        }
-        remove_archived_checkpoints.bind_text(1, session_id);
-        if (!remove_archived_checkpoints.step_done()) {
-            return false;
-        }
-        Statement mapping(
-            db_, "DELETE FROM archived_sessions WHERE session_id = ?");
-        if (!mapping) {
-            return false;
-        }
-        mapping.bind_text(1, session_id);
-        return mapping.step_done();
-    }();
-    if (!ok) {
+            "FROM archive.archived_user_checkpoints WHERE session_id = ?") &&
+        exec_bind1(
+            "DELETE FROM main.archived_sessions WHERE session_id = ?") &&
+        exec_bind1("UPDATE main.sessions SET archived = 0 WHERE id = ?");
+    if (!phase1_ok || !exec_sql(db_, "COMMIT;")) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
-    if (!exec_sql(db_, "COMMIT;")) {
-        (void)exec_sql(db_, "ROLLBACK;");
+
+    // 阶段 2：删归档库副本（归档库触发器自动清理归档 FTS）
+    if (exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        const bool phase2_ok =
+            exec_bind1(
+                "DELETE FROM archive.archived_events WHERE session_id = ?") &&
+            exec_bind1(
+                "DELETE FROM archive.archived_operations WHERE session_id = ?") &&
+            exec_bind1(
+                "DELETE FROM archive.archived_session_state WHERE session_id = ?") &&
+            exec_bind1(
+                "DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?");
+        if (phase2_ok) {
+            (void)exec_sql(db_, "COMMIT;");
+        } else {
+            (void)exec_sql(db_, "ROLLBACK;");
+        }
+    }
+
+    std::int64_t ver = 0;
+    if (read_history_version_only(db_, std::string(session_id), ver)) {
+        history_versions_[std::string(session_id)] = ver;
+    }
+    if (session_id == current_id_) {
+        current_archived_ = false;
+        nlohmann::json h;
+        std::int64_t v = 0;
+        if (read_session_state_row(db_, std::string(session_id), h, v)) {
+            history_ = std::move(h);
+        }
+    }
+    (void)reload_sessions();
+    return true;
+}
+
+
+
+bool SessionStore::reconcile_archive_state() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr) {
+        return true;
+    }
+    // 无损对账 1：若归档侧存在与主库热 events 同 (session_id, seq) 的副本
+    //（上次两阶段归档在阶段 1 提交后、阶段 2 前中断留下），删掉归档侧重复副本，
+    // 防止 search 的 events UNION ALL archived_events 把同一条事件搜出两次。
+    if (!exec_sql(
+            db_,
+            "DELETE FROM archive.archived_events WHERE EXISTS ("
+            "SELECT 1 FROM main.events me WHERE me.session_id = "
+            "archive.archived_events.session_id AND me.seq = "
+            "archive.archived_events.seq);",
+            nullptr)) {
         return false;
+    }
+    // 若会话因上述清理在归档库已无事件但仍挂 archived_sessions 映射且主库无数据则不管；
+    // 若主库已有该会话热数据（阶段 1 后中断），清除残留 archived_sessions 映射保证状态标记一致。
+    if (!exec_sql(
+            db_,
+            "DELETE FROM main.archived_sessions WHERE session_id IN ("
+            "SELECT a.session_id FROM main.archived_sessions a "
+            "WHERE EXISTS (SELECT 1 FROM main.events me WHERE me.session_id = a.session_id));",
+            nullptr)) {
+        return false;
+    }
+    // 无损对账 2：主库 sessions 壳已不存在的孤儿 archived_sessions 映射，清理其映射与归档残留。
+    {
+        std::vector<std::string> orphans;
+        Statement st(
+            db_,
+            "SELECT a.session_id FROM main.archived_sessions a "
+            "WHERE NOT EXISTS (SELECT 1 FROM main.sessions s WHERE s.id = a.session_id)");
+        if (st) {
+            while (st.step_row()) {
+                orphans.push_back(column_text(st.get(), 0));
+            }
+        }
+        for (const std::string &sid : orphans) {
+            auto del_one = [&](const char *sql) {
+                Statement d(db_, sql);
+                if (!d) return false;
+                d.bind_text(1, sid);
+                return d.step_done();
+            };
+            (void)del_one("DELETE FROM archive.archived_events WHERE session_id = ?");
+            (void)del_one("DELETE FROM archive.archived_operations WHERE session_id = ?");
+            (void)del_one("DELETE FROM archive.archived_session_state WHERE session_id = ?");
+            (void)del_one("DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?");
+            (void)del_one("DELETE FROM main.archived_sessions WHERE session_id = ?");
+        }
     }
     return true;
 }
 
 std::size_t SessionStore::archive_idle_sessions(
     std::time_t now, bool capacity_pressure) {
-    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    std::unique_lock<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || archive_in_progress_) {
         return 0;
     }
@@ -4345,6 +4744,9 @@ std::size_t SessionStore::archive_idle_sessions(
         }
     }
     archive_in_progress_ = true;
+    // 收集完候选后释放全局锁：每个会话在 archive_one_session 内各自短锁两阶段提交，
+    // blob 文件 IO 也在锁外，避免后台归档长时间持锁卡住 UI/查询线程。
+    store_lock.unlock();
     std::size_t archived = 0;
     for (const auto &session_id : candidates) {
         if (capacity_pressure &&
@@ -4355,17 +4757,20 @@ std::size_t SessionStore::archive_idle_sessions(
             ++archived;
         }
     }
+    store_lock.lock();
     archive_in_progress_ = false;
+    store_lock.unlock();
     (void)maybe_optimize_search_index();
     if (archived > 0) {
         // The WAL checkpoint is cheap; VACUUM rewrites the whole file, so
         // only run it when archiving actually left a meaningful fraction of
         // free pages (a large archived session leaves most pages free).
+        std::lock_guard<std::recursive_mutex> lk(*mutex_);
         std::string sql_error;
-        (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);",
+        (void)exec_sql(db_, "PRAGMA wal_checkpoint(PASSIVE);",
                        &sql_error);
         if (vacuum_would_reclaim()) {
-            (void)exec_sql(db_, "VACUUM;", &sql_error);
+            (void)exec_sql(db_, "PRAGMA incremental_vacuum(64);", &sql_error);
         }
     }
     long long retention_days = 365;
@@ -4424,14 +4829,11 @@ SessionStore::prune_archived_sessions(std::int64_t max_age_days) {
             return statement.step_done();
         };
         bool ok =
-            run("DELETE FROM archived_events_fts WHERE rowid IN "
-                "(SELECT id FROM archived_events WHERE session_id = ?)") &&
-            run("DELETE FROM archived_operations_fts WHERE rowid IN "
-                "(SELECT id FROM archived_operations WHERE session_id = ?)") &&
-            run("DELETE FROM archived_events WHERE session_id = ?") &&
-            run("DELETE FROM archived_operations WHERE session_id = ?") &&
-            run("DELETE FROM archived_session_state WHERE session_id = ?") &&
-            run("DELETE FROM archived_user_checkpoints WHERE session_id = ?") &&
+
+            run("DELETE FROM archive.archived_events WHERE session_id = ?") &&
+            run("DELETE FROM archive.archived_operations WHERE session_id = ?") &&
+            run("DELETE FROM archive.archived_session_state WHERE session_id = ?") &&
+            run("DELETE FROM archive.archived_user_checkpoints WHERE session_id = ?") &&
             run("DELETE FROM archived_sessions WHERE session_id = ?") &&
             run("DELETE FROM sessions WHERE id = ?");
         if (!ok || !exec_sql(db_, "COMMIT;")) {
@@ -4443,7 +4845,7 @@ SessionStore::prune_archived_sessions(std::int64_t max_age_days) {
     if (pruned > 0) {
         (void)reload_sessions();
         std::string sql_error;
-        (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);",
+        (void)exec_sql(db_, "PRAGMA wal_checkpoint(PASSIVE);",
                        &sql_error);
     }
     return pruned;
@@ -4693,6 +5095,7 @@ bool SessionStore::set_goal(std::string_view goal) {
 std::optional<std::uint64_t>
 SessionStore::add_memory_note(std::string_view text,
                               std::string_view session_id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || text.empty()) {
         return std::nullopt;
     }
@@ -4733,6 +5136,7 @@ bool SessionStore::delete_memory_note(std::uint64_t id) {
 
 std::vector<MemoryNote>
 SessionStore::list_memory_notes(std::size_t limit) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<MemoryNote> notes;
     if (db_ == nullptr) {
         return notes;
@@ -5103,7 +5507,7 @@ StorageStats SessionStore::storage_stats() const {
     }
     {
         Statement statement(
-            db_, "SELECT count(*) FROM archived_events");
+            db_, "SELECT count(*) FROM archive.archived_events");
         if (statement && statement.step_row()) {
             stats.archived_events =
                 static_cast<std::uint64_t>(
@@ -5112,7 +5516,7 @@ StorageStats SessionStore::storage_stats() const {
     }
     {
         Statement statement(
-            db_, "SELECT count(*) FROM archived_operations");
+            db_, "SELECT count(*) FROM archive.archived_operations");
         if (statement && statement.step_row()) {
             stats.archived_operations =
                 static_cast<std::uint64_t>(
@@ -5125,6 +5529,7 @@ StorageStats SessionStore::storage_stats() const {
 std::expected<ArtifactInfo, std::string>
 SessionStore::put_artifact(std::string_view data,
                            std::string_view media_type) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return std::unexpected("会话数据库未打开");
     }
@@ -5475,7 +5880,7 @@ bool SessionStore::delete_artifact(std::string_view id) {
             db_,
             "SELECT 1 FROM events WHERE artifact_id = ? "
             "UNION ALL "
-            "SELECT 1 FROM archived_events WHERE artifact_id = ? "
+            "SELECT 1 FROM archive.archived_events WHERE artifact_id = ? "
             "LIMIT 1");
         if (!references) {
             return false;
@@ -5589,8 +5994,9 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
         }
     }
     const std::int64_t updated = now_ms();
+    const bool own_tx = (write_batch_depth_ == 0);
     const bool ok = [&]() -> bool {
-        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        if (own_tx && !exec_sql(db_, "BEGIN IMMEDIATE;")) {
             return false;
         }
         {
@@ -5614,7 +6020,7 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
         Statement insert(
             db_,
             "INSERT INTO events(session_id, seq, ts, channel, kind, title, "
-            "text, artifact_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
+            "text, artifact_id, preview) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
         if (!insert) {
             return false;
         }
@@ -5624,22 +6030,10 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
         insert.bind_text(4, channel_name(entry.channel));
         insert.bind_text(5, kind_name(entry.kind));
         insert.bind_text(6, entry.title);
-        insert.bind_text(7, entry.text);
+        insert.bind_text(7, search_text);
         insert.bind_text(8, entry.artifact_id);
+        insert.bind_text(9, entry.text);
         if (!insert.step_done()) {
-            return false;
-        }
-        const std::int64_t row_id = sqlite3_last_insert_rowid(db_);
-        Statement fts(
-            db_,
-            "INSERT INTO events_fts(rowid, title, text) VALUES(?, ?, ?)");
-        if (!fts) {
-            return false;
-        }
-        fts.bind_int64(1, row_id);
-        fts.bind_text(2, entry.title);
-        fts.bind_text(3, search_text);
-        if (!fts.step_done()) {
             return false;
         }
         Statement update(
@@ -5655,11 +6049,11 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
         return update.step_done();
     }();
     if (!ok) {
-        exec_sql(db_, "ROLLBACK;");
+        if (own_tx) exec_sql(db_, "ROLLBACK;");
         return 0;
     }
-    if (!exec_sql(db_, "COMMIT;")) {
-        exec_sql(db_, "ROLLBACK;");
+    if (own_tx && !exec_sql(db_, "COMMIT;")) {
+        if (own_tx) exec_sql(db_, "ROLLBACK;");
         return 0;
     }
     next_entry_id_ = entry.id + 1;
@@ -5672,24 +6066,17 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
     return new_seq;
 }
 
-bool SessionStore::append_to(std::string_view session_id,
-                              Entry::Channel channel, Entry::Kind kind,
-                              std::string title, std::string text,
-                              std::int64_t timestamp) {
-    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+// 调用方须已持 store_lock 且已开启写事务；本函数不自行 BEGIN/COMMIT。
+bool SessionStore::insert_event_in_tx(
+    std::string_view session_id, Entry::Channel channel, Entry::Kind kind,
+    std::string title, std::string text, std::int64_t timestamp,
+    std::string *out_target_title) {
     if (session_id.empty()) {
         return false;
     }
-    if (session_id == current_id_) {
-        return append(channel, kind, std::move(title), std::move(text),
-                      timestamp) != 0;
-    }
-    // The target session must exist in the sessions table.
     std::string target_title;
-    std::int64_t target_created = 0;
     {
-        Statement select(
-            db_, "SELECT title FROM sessions WHERE id = ?");
+        Statement select(db_, "SELECT title FROM sessions WHERE id = ?");
         if (!select) {
             return false;
         }
@@ -5699,7 +6086,6 @@ bool SessionStore::append_to(std::string_view session_id,
         }
         target_title = column_text(select.get(), 0);
     }
-    (void)target_created;
     const std::int64_t ts = timestamp > 0 ? timestamp : now_ms();
     std::string stored_text = std::move(text);
     if (kind == Entry::Kind::tool) {
@@ -5724,81 +6110,86 @@ bool SessionStore::append_to(std::string_view session_id,
             search_text = stored_text;
         }
     }
-    bool ok = false;
-    ok = [&]() -> bool {
-        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
-            return false;
-        }
-        // Allocate the seq inside the write transaction (same reason as in
-        // append(): writers in other processes may have inserted rows since
-        // this process last looked).
-        std::int64_t next_seq = 1;
-        {
-            Statement seq_statement(
-                db_,
-                "SELECT COALESCE(MAX(seq), 0) + 1 FROM events "
-                "WHERE session_id = ?");
-            if (!seq_statement) {
-                return false;
-            }
-            seq_statement.bind_text(1, session_id);
-            if (!seq_statement.step_row()) {
-                return false;
-            }
-            next_seq =
-                sqlite3_column_int64(seq_statement.get(), 0);
-            if (next_seq <= 0) {
-                return false;
-            }
-        }
-        Statement insert(
+    std::int64_t next_seq = 1;
+    {
+        Statement seq_statement(
             db_,
-            "INSERT INTO events(session_id, seq, ts, channel, kind, title, "
-            "text, artifact_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
-        if (!insert) {
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM events "
+            "WHERE session_id = ?");
+        if (!seq_statement) {
             return false;
         }
-        insert.bind_text(1, session_id);
-        insert.bind_int64(2, next_seq);
-        insert.bind_int64(3, ts);
-        insert.bind_text(4, channel_name(channel));
-        insert.bind_text(5, kind_name(kind));
-        insert.bind_text(6, title);
-        insert.bind_text(7, stored_text);
-        insert.bind_text(8, artifact_id_text);
-        if (!insert.step_done()) {
+        seq_statement.bind_text(1, session_id);
+        if (!seq_statement.step_row()) {
             return false;
         }
-        const std::int64_t row_id = sqlite3_last_insert_rowid(db_);
-        Statement fts(
-            db_,
-            "INSERT INTO events_fts(rowid, title, text) VALUES(?, ?, ?)");
-        if (!fts) {
+        next_seq = sqlite3_column_int64(seq_statement.get(), 0);
+        if (next_seq <= 0) {
             return false;
         }
-        fts.bind_int64(1, row_id);
-        fts.bind_text(2, title);
-        fts.bind_text(3, search_text);
-        if (!fts.step_done()) {
-            return false;
-        }
-        Statement update(
-            db_,
-            "UPDATE sessions SET title = ?, updated_at = ?, "
-            "entry_count = entry_count + 1 WHERE id = ?");
-        if (!update) {
-            return false;
-        }
-        update.bind_text(1, target_title);
-        update.bind_int64(2, ts);
-        update.bind_text(3, session_id);
-        return update.step_done();
-    }();
-    if (!ok) {
-        exec_sql(db_, "ROLLBACK;");
+    }
+    Statement insert(
+        db_,
+        "INSERT INTO main.events(session_id, seq, ts, channel, kind, title, "
+        "text, artifact_id, preview) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    if (!insert) {
         return false;
     }
-    if (!exec_sql(db_, "COMMIT;")) {
+    insert.bind_text(1, session_id);
+    insert.bind_int64(2, next_seq);
+    insert.bind_int64(3, ts);
+    insert.bind_text(4, channel_name(channel));
+    insert.bind_text(5, kind_name(kind));
+    insert.bind_text(6, title);
+    insert.bind_text(7, search_text);
+    insert.bind_text(8, artifact_id_text);
+    insert.bind_text(9, stored_text);
+    if (!insert.step_done()) {
+        return false;
+    }
+    Statement update(
+        db_,
+        "UPDATE main.sessions SET title = ?, updated_at = ?, "
+        "entry_count = entry_count + 1 WHERE id = ?");
+    if (!update) {
+        return false;
+    }
+    update.bind_text(1, target_title);
+    update.bind_int64(2, ts);
+    update.bind_text(3, session_id);
+    if (!update.step_done()) {
+        return false;
+    }
+    if (out_target_title != nullptr) {
+        *out_target_title = std::move(target_title);
+    }
+    return true;
+}
+
+bool SessionStore::append_to(std::string_view session_id,
+                              Entry::Channel channel, Entry::Kind kind,
+                              std::string title, std::string text,
+                              std::int64_t timestamp) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (session_id.empty()) {
+        return false;
+    }
+    if (session_id == current_id_) {
+        return append(channel, kind, std::move(title), std::move(text),
+                      timestamp) != 0;
+    }
+    const std::int64_t ts = timestamp > 0 ? timestamp : now_ms();
+    const bool own_tx = (write_batch_depth_ == 0);
+    if (own_tx && !exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    std::string target_title;
+    if (!insert_event_in_tx(session_id, channel, kind, std::move(title),
+                            std::move(text), ts, &target_title)) {
+        if (own_tx) exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (own_tx && !exec_sql(db_, "COMMIT;")) {
         exec_sql(db_, "ROLLBACK;");
         return false;
     }
@@ -5827,11 +6218,180 @@ bool SessionStore::append_to(std::string_view session_id,
     return true;
 }
 
+bool SessionStore::merge_events_atomic(
+    std::string_view target_id, const std::vector<Entry> &entries,
+    std::string_view source_id, std::size_t *merged_out) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (merged_out != nullptr) {
+        *merged_out = 0;
+    }
+    if (db_ == nullptr || target_id.empty() || entries.empty()) {
+        return entries.empty() && db_ != nullptr;
+    }
+    const std::string tid(target_id);
+    const std::string idem_key =
+        "session_merge_done:" + tid + ":" + std::string(source_id) + ":" +
+        std::to_string(entries.front().id) + ":" +
+        std::to_string(entries.back().id) + ":" +
+        std::to_string(entries.size());
+
+    // 拼接给模型阅读的合并上下文（不写 events 表以免污染 UI 最后一条事件，
+    // 也不直接塞 tool 角色避免孤儿 tool_call_id 触发 400）。
+    std::string context_text =
+        "[会话合并参考：以下来自会话 " + std::string(source_id) +
+        " 的合并历史记录，供上下文参考，请结合后续用户指令自然使用]\n";
+    for (const Entry &e : entries) {
+        std::string line = "- [" + std::to_string(e.id) + " " +
+                           channel_name(e.channel) + "/" +
+                           kind_name(e.kind) + "] ";
+        if (!e.title.empty() && e.title != "你" && e.title != "景") {
+            line += e.title + ": ";
+        }
+        line += e.text;
+        if (line.size() > 8192) {
+            line.resize(8192);
+        }
+        if (context_text.size() + line.size() > 96u * 1024u) {
+            context_text += "- …（其余合并内容详见界面事件流）\n";
+            break;
+        }
+        context_text += line + "\n";
+    }
+
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    bool ok = true;
+    nlohmann::json next_hist;
+    std::int64_t next_ver = 1;
+    {
+        // 幂等键已存在说明同范围此前已完整提交，重试直接返回不重复插入
+        Statement dup(db_, "SELECT 1 FROM main.app_settings WHERE key = ?");
+        if (!dup) {
+            ok = false;
+        } else {
+            dup.bind_text(1, idem_key);
+            if (dup.step_row()) {
+                if (!exec_sql(db_, "COMMIT;")) {
+                    exec_sql(db_, "ROLLBACK;");
+                    return false;
+                }
+                if (merged_out != nullptr) {
+                    *merged_out = entries.size();
+                }
+                return true;
+            }
+        }
+    }
+
+    if (ok) {
+        for (const Entry &e : entries) {
+            if (!insert_event_in_tx(tid, e.channel, e.kind, e.title, e.text,
+                                    e.timestamp, nullptr)) {
+                ok = false;
+                break;
+            }
+        }
+    }
+    if (ok) {
+        // 同步模型 session_state.history（同事务、版本 +1），让模型也看得到合并内容
+        nlohmann::json cur_hist = nlohmann::json::array();
+        std::int64_t cur_ver = 0;
+        if (!read_session_state_row(db_, tid, cur_hist, cur_ver)) {
+            ok = false;
+        } else {
+            next_hist = std::move(cur_hist);
+            next_hist.push_back(nlohmann::json{
+                {"role", "user"},
+                {"content", context_text},
+                {"merged_context", true}
+            });
+            repair_tool_pairing(next_hist);
+            next_ver = cur_ver + 1;
+            if (!write_session_state_row(db_, tid, next_hist, next_ver)) {
+                ok = false;
+            }
+        }
+    }
+    if (ok) {
+        Statement mark(
+            db_,
+            "INSERT INTO main.app_settings(key, value, updated_at) "
+            "VALUES(?, '1', ?) ON CONFLICT(key) DO UPDATE SET "
+            "value = '1', updated_at = excluded.updated_at");
+        if (!mark) {
+            ok = false;
+        } else {
+            mark.bind_text(1, idem_key);
+            mark.bind_int64(2, now_ms());
+            ok = mark.step_done();
+        }
+    }
+    if (!ok || !exec_sql(db_, "COMMIT;")) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    history_versions_[tid] = next_ver;
+    if (tid == current_id_) {
+        history_ = std::move(next_hist);
+        entries_snapshot_.reset();
+        (void)load_current(tid, 0);
+    }
+    (void)reload_sessions();
+    if (merged_out != nullptr) {
+        *merged_out = entries.size();
+    }
+    return true;
+}
+
+bool SessionStore::run_write_batch(const std::function<bool()> &fn) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || !fn) {
+        return false;
+    }
+    const bool outer = (write_batch_depth_ == 0);
+    if (outer) {
+        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+            return false;
+        }
+        write_batch_failed_ = false;
+    }
+    ++write_batch_depth_;
+    bool ok = false;
+    try {
+        ok = fn();
+    } catch (...) {
+        ok = false;
+    }
+    --write_batch_depth_;
+    if (!ok) {
+        write_batch_failed_ = true;
+    }
+    if (!outer) {
+        return ok && !write_batch_failed_;
+    }
+    if (!write_batch_failed_) {
+        if (exec_sql(db_, "COMMIT;")) {
+            return true;
+        }
+    }
+    (void)exec_sql(db_, "ROLLBACK;");
+    // 回滚后重新加载内存缓存，杜绝内层 append 已改内存 entries_ 但事务回滚的脏缓存
+    (void)reload_sessions();
+    if (!current_id_.empty()) {
+        (void)load_current(current_id_, 0);
+    }
+    return false;
+}
+
+
+
 namespace {
 
 bool write_session_state_row(sqlite3 *db, const std::string &session_id,
                              const nlohmann::json &history,
-                             std::int64_t new_version) {
+                             std::int64_t new_version,
+                             const std::string *pre_dumped) {
     Statement statement(
         db,
         "INSERT INTO session_state(session_id, history, history_version) "
@@ -5842,13 +6402,13 @@ bool write_session_state_row(sqlite3 *db, const std::string &session_id,
         return false;
     }
     statement.bind_text(1, session_id);
-    const std::string json = history.dump();
+    const std::string owned_json = pre_dumped != nullptr ? std::string{} : history.dump();
+    const std::string &json = pre_dumped != nullptr ? *pre_dumped : owned_json;
     const std::string compressed = compress_history(json);
-    if (!compressed.empty()) {
-        statement.bind_blob(2, compressed);
-    } else {
-        statement.bind_text(2, json);
+    if (compressed.empty()) {
+        return false;
     }
+    statement.bind_blob(2, compressed);
     statement.bind_int64(3, new_version);
     return statement.step_done();
 }
@@ -5903,11 +6463,10 @@ bool SessionStore::save_history_cas_merge(const std::string &session_id,
                                           const nlohmann::json &incoming,
                                           bool update_current_memory) {
     // 调用方须已持有 *mutex_（recursive_mutex）。版本比对与写入在同一 BEGIN IMMEDIATE 写事务内原子完成。
-    // 废除指纹合并：版本一致直接写 incoming（不读旧 blob）；版本冲突绝不拼接两条时间线，
-    // 纯追加取更长者、真分叉保留 disk 已提交时间线（实验期被舍弃分叉不写备份文件，仅打诊断日志）。
     if (session_id.empty() || !incoming.is_array()) {
         return false;
     }
+    last_history_save_forked_ = false;
     std::int64_t expected = 0;
     if (const auto it = history_versions_.find(session_id);
         it != history_versions_.end()) {
@@ -5915,6 +6474,20 @@ bool SessionStore::save_history_cas_merge(const std::string &session_id,
     } else if (!read_history_version_only(db_, session_id, expected)) {
         return false;
     }
+
+    // FNV-1a 64 轻量内容指纹（对同一份已序列化字符串计算，避免重复 dump）
+    auto fingerprint_text = [](const std::string &s) -> std::uint64_t {
+        std::uint64_t h = 14695981039346656037ULL;
+        for (const unsigned char c : s) {
+            h ^= static_cast<std::uint64_t>(c);
+            h *= 1099511628211ULL;
+        }
+        return h;
+    };
+
+    nlohmann::json to_write;
+    std::uint64_t content_fp = 0;
+    bool skip_blob_write = false;
 
     if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
         return false;
@@ -5925,10 +6498,21 @@ bool SessionStore::save_history_cas_merge(const std::string &session_id,
         return false;
     }
 
-    nlohmann::json to_write;
     if (cur_version == expected) {
         to_write = incoming;
+        const bool pairing_was_ok = has_valid_tool_pairing(to_write);
         repair_tool_pairing(to_write);
+        if (!pairing_was_ok) {
+            // repair 改写了内容（配对补齐/重排），需要回灌 Agent
+            last_history_save_forked_ = true;
+        }
+        content_fp = 0;  // 下方统一序列化后计算
+        if (const auto fp_it = last_saved_hist_fp_.find(session_id);
+            fp_it != last_saved_hist_fp_.end() &&
+            fp_it->second == content_fp && pairing_was_ok) {
+            // 内容与上次成功落盘完全一致且磁盘版本未变：跳过重压缩与全量写 blob
+            skip_blob_write = true;
+        }
     } else {
         nlohmann::json disk_hist = nlohmann::json::array();
         std::int64_t disk_ver = cur_version;
@@ -5952,19 +6536,38 @@ bool SessionStore::save_history_cas_merge(const std::string &session_id,
                 disk_hist.size(), incoming.size());
         }
         repair_tool_pairing(to_write);
+        // 真分叉保留 disk 或纯追加合并后落盘与 incoming 不同则回灌；为免全量比较，
+        // 只要发生过版本冲突合并且 resolution.chosen 来自 disk（分叉）就标记回灌：
+        last_history_save_forked_ = (to_write != incoming);
     }
 
-    const std::int64_t next_version = cur_version + 1;
-    if (!write_session_state_row(db_, session_id, to_write, next_version)) {
-        (void)exec_sql(db_, "ROLLBACK;");
-        return false;
+    // 全程只做一次 JSON 序列化：同时供指纹比对与压缩落盘复用
+    const std::string json_str = to_write.dump();
+    content_fp = fingerprint_text(json_str);
+    if (!skip_blob_write && cur_version == expected) {
+        if (const auto fp_it = last_saved_hist_fp_.find(session_id);
+            fp_it != last_saved_hist_fp_.end() &&
+            fp_it->second == content_fp) {
+            skip_blob_write = true;
+        }
+    }
+
+    std::int64_t final_version = cur_version;
+    if (!skip_blob_write) {
+        final_version = cur_version + 1;
+        if (!write_session_state_row(db_, session_id, to_write, final_version,
+                                     &json_str)) {
+            (void)exec_sql(db_, "ROLLBACK;");
+            return false;
+        }
     }
     if (!exec_sql(db_, "COMMIT;")) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
 
-    history_versions_[session_id] = next_version;
+    history_versions_[session_id] = final_version;
+    last_saved_hist_fp_[session_id] = content_fp;
     if (update_current_memory && session_id == current_id_) {
         history_ = to_write;
     }
@@ -5989,9 +6592,8 @@ bool SessionStore::save_agent_history_cas(
     if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
         return false;
     }
-    nlohmann::json cur_hist;
     std::int64_t cur_version = 0;
-    if (!read_session_state_row(db_, sid, cur_hist, cur_version)) {
+    if (!read_history_version_only(db_, sid, cur_version)) {
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
@@ -6043,6 +6645,115 @@ bool SessionStore::set_agent_history(nlohmann::json history) {
     return true;
 }
 
+bool SessionStore::save_history_snapshot_for(
+    std::string_view session_id, const nlohmann::json &snapshot_history,
+    bool *out_needs_resync) {
+    if (out_needs_resync != nullptr) {
+        *out_needs_resync = false;
+    }
+    if (session_id.empty() || !snapshot_history.is_array()) {
+        return false;
+    }
+    const std::string sid(session_id);
+
+    // ---- 第一段：完全不持 store_lock 做重 CPU 工作（序列化、配对修复、ZSTD 压缩）----
+    // 这样后台 worker 压缩几十毫秒期间绝不占全局 store_lock，UI 主线程查询/追加不被锁卡住。
+    nlohmann::json repaired_hist;
+    const nlohmann::json *effective = &snapshot_history;
+    bool was_repaired = false;
+    if (!has_valid_tool_pairing(snapshot_history)) {
+        repaired_hist = snapshot_history;
+        repair_tool_pairing(repaired_hist);
+        effective = &repaired_hist;
+        was_repaired = true;
+    }
+    const std::string json_str = effective->dump();
+    std::string compressed = compress_history(json_str);
+    if (compressed.empty()) {
+        return false;
+    }
+    std::uint64_t fp = 14695981039346656037ULL;
+    for (const unsigned char c : json_str) {
+        fp ^= static_cast<std::uint64_t>(c);
+        fp *= 1099511628211ULL;
+    }
+
+    // ---- 第二段：短持 store_lock，仅做整数版本比对与已压缩 blob 写入（毫秒级）----
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr) {
+        return false;
+    }
+    std::int64_t expected = 0;
+    if (const auto it = history_versions_.find(sid);
+        it != history_versions_.end()) {
+        expected = it->second;
+    } else if (!read_history_version_only(db_, sid, expected)) {
+        return false;
+    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    std::int64_t cur_version = 0;
+    if (!read_history_version_only(db_, sid, cur_version)) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (cur_version != expected) {
+        // 罕见跨进程版本冲突：先释放本短事务，交给完整合并逻辑处理（同递归锁安全）
+        (void)exec_sql(db_, "ROLLBACK;");
+        last_history_save_forked_ = false;
+        const bool ok = save_history_cas_merge(sid, *effective,
+                                               /*update_current_memory=*/false);
+        if (out_needs_resync != nullptr) {
+            *out_needs_resync = ok && last_history_save_forked_;
+        }
+        return ok;
+    }
+    if (const auto it = last_saved_hist_fp_.find(sid);
+        it != last_saved_hist_fp_.end() && it->second == fp) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        if (out_needs_resync != nullptr) {
+            *out_needs_resync = was_repaired;
+        }
+        return true;
+    }
+    const std::int64_t next_version = cur_version + 1;
+    Statement upsert(
+        db_,
+        "INSERT INTO main.session_state(session_id, history, history_version) "
+        "VALUES(?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET "
+        "history = excluded.history, "
+        "history_version = excluded.history_version");
+    if (!upsert) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    upsert.bind_text(1, sid);
+    upsert.bind_blob(2, compressed);
+    upsert.bind_int64(3, next_version);
+    if (!upsert.step_done() || !exec_sql(db_, "COMMIT;")) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    history_versions_[sid] = next_version;
+    last_saved_hist_fp_[sid] = fp;
+    if (out_needs_resync != nullptr) {
+        *out_needs_resync = was_repaired;
+    }
+    return true;
+}
+
+nlohmann::json SessionStore::stored_history_for(std::string_view session_id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    nlohmann::json out = nlohmann::json::array();
+    if (db_ == nullptr || session_id.empty()) {
+        return out;
+    }
+    std::int64_t ver = 0;
+    (void)read_session_state_row(db_, std::string(session_id), out, ver);
+    return out;
+}
+
 bool SessionStore::save_agent_history() {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (current_id_.empty()) {
@@ -6056,34 +6767,46 @@ bool SessionStore::checkpoint() {
     if (db_ == nullptr) {
         return false;
     }
+    // PASSIVE 不阻塞并发读写连接（TRUNCATE 会等所有读者退出导致卡锁）
     return sqlite3_wal_checkpoint_v2(db_, nullptr,
-                                     SQLITE_CHECKPOINT_TRUNCATE, nullptr,
+                                     SQLITE_CHECKPOINT_PASSIVE, nullptr,
                                      nullptr) == SQLITE_OK;
 }
 
 std::expected<void, std::string>
 SessionStore::snapshot(const std::filesystem::path &destination) {
-    if (!checkpoint()) {
-        return std::unexpected("SQLite WAL checkpoint 失败");
+    {
+        std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+        if (!checkpoint()) {
+            return std::unexpected("SQLite WAL checkpoint 失败");
+        }
     }
+    // create_storage_snapshot（含 syncfs 与 btrfs 子进程）在锁外后台执行，不持库锁
     return create_storage_snapshot(root_, destination);
 }
 
 std::expected<std::optional<std::filesystem::path>, std::string>
 SessionStore::automatic_snapshot(std::size_t keep) {
-    if (snapshot_supported_cache_ && !*snapshot_supported_cache_) {
-        return std::optional<std::filesystem::path>{};
+    {
+        std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+        if (snapshot_supported_cache_ && !*snapshot_supported_cache_) {
+            return std::optional<std::filesystem::path>{};
+        }
+        if (!checkpoint()) {
+            return std::unexpected("SQLite WAL checkpoint 失败");
+        }
     }
+    // 能力探测、syncfs、btrfs 子进程快照与旧快照清理全部在 store_lock 之外执行
     auto capabilities = detect_storage_capabilities(root_);
     if (!capabilities) {
         return std::unexpected(capabilities.error());
     }
-    snapshot_supported_cache_ = capabilities->snapshot_supported;
+    {
+        std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+        snapshot_supported_cache_ = capabilities->snapshot_supported;
+    }
     if (!capabilities->snapshot_supported) {
         return std::optional<std::filesystem::path>{};
-    }
-    if (!checkpoint()) {
-        return std::unexpected("SQLite WAL checkpoint 失败");
     }
     const std::filesystem::path snapshots_dir =
         root_.parent_path() /
@@ -6133,6 +6856,7 @@ SessionStore::search(std::string_view query,
                      std::int64_t until_ms,
                      std::string_view channel,
                      std::string_view kind) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<SessionSearchHit> hits;
     if (db_ == nullptr) {
         return hits;
@@ -6149,21 +6873,6 @@ SessionStore::search(std::string_view query,
     }
     const bool has_channel = !channel.empty();
     const bool has_kind = !kind.empty();
-    const std::string filter_sql =
-        (has_channel || has_kind)
-            ? std::string(" WHERE ") +
-                  (has_channel ? "channel = ?" : "") +
-                  (has_channel && has_kind ? " AND " : "") +
-                  (has_kind ? "kind = ?" : "")
-            : std::string{};
-    const auto bind_filters = [&](Statement &statement, int &index) {
-        if (has_channel) {
-            statement.bind_text(index++, channel);
-        }
-        if (has_kind) {
-            statement.bind_text(index++, kind);
-        }
-    };
     limit = std::clamp<std::size_t>(limit == 0 ? 20 : limit, 1, 100);
     const auto collect = [&](Statement &statement) {
         while (statement.step_row()) {
@@ -6181,172 +6890,161 @@ SessionStore::search(std::string_view query,
         }
     };
     const bool scoped = session_id && !session_id->empty();
-    const std::string time_clause =
-        std::string(has_since ? " AND e.ts >= ?" : "") +
-        (has_until ? " AND e.ts <= ?" : "");
-    const auto bind_time = [&](Statement &statement, int &index) {
+    const auto bind_common_branch = [&](Statement &st, int &bind) {
+        // 绑定顺序与 inner_conds 严格一致：scoped session_id, since, until, channel, kind, LIMIT
+        if (scoped) {
+            st.bind_text(bind++, *session_id);
+        }
         if (has_since) {
-            statement.bind_int64(index++, since_ms);
+            st.bind_int64(bind++, since_ms);
         }
         if (has_until) {
-            statement.bind_int64(index++, until_ms);
+            st.bind_int64(bind++, until_ms);
         }
+        if (has_channel) {
+            st.bind_text(bind++, channel);
+        }
+        if (has_kind) {
+            st.bind_text(bind++, kind);
+        }
+        st.bind_int64(bind++, static_cast<std::int64_t>(limit));
     };
+    const auto common_conds = [&](const std::string &p) {
+        std::string out;
+        if (scoped) {
+            out += " AND " + p + ".session_id = ?";
+        }
+        if (has_since) {
+            out += " AND " + p + ".ts >= ?";
+        }
+        if (has_until) {
+            out += " AND " + p + ".ts <= ?";
+        }
+        if (has_channel) {
+            out += " AND " + p + ".channel = ?";
+        }
+        if (has_kind) {
+            out += " AND " + p + ".kind = ?";
+        }
+        return out;
+    };
+
+    // 纯时间窗浏览：下推各分支过滤与 LIMIT 后再合并排序，不物化全窗口。
     if (text.empty()) {
-        // A bare time window lists the events that happened in it. Take the
-        // latest `limit` entries (so "the last 10 minutes" returns the tail
-        // of the window) and hand them back oldest first as a timeline.
         const std::int64_t low = has_since ? since_ms : 0;
         const std::int64_t high =
             has_until ? until_ms : std::numeric_limits<std::int64_t>::max();
-        std::string sql =
+        // 注意：纯时间窗分支单独绑定 low/high（替代通用 bind_common 的 since/until），
+        // 为避免重复参数绑定歧义，这里直接用显式完整绑定。
+        std::string extra;
+        if (scoped) extra += " AND session_id = ?";
+        if (has_channel) extra += " AND channel = ?";
+        if (has_kind) extra += " AND kind = ?";
+        const std::string sql =
             "SELECT session_id, seq, ts, channel, kind, title, snippet, "
             "0.0 FROM ("
+            "SELECT * FROM (SELECT session_id, seq, ts, channel, kind, title, "
+            "substr(COALESCE(NULLIF(preview, ''), text), 1, 240) AS snippet "
+            "FROM main.events WHERE ts >= ? AND ts <= ?" + extra +
+            " ORDER BY ts DESC, id DESC LIMIT ?) UNION ALL SELECT * FROM ("
             "SELECT session_id, seq, ts, channel, kind, title, "
-            "substr(text, 1, 240) AS snippet FROM events "
-            "WHERE ts >= ? AND ts <= ?";
-        if (scoped) {
-            sql += " AND session_id = ?";
-        }
-        sql += " UNION ALL SELECT session_id, seq, ts, channel, kind, "
-               "title, substr(text, 1, 240) FROM archived_events "
-               "WHERE ts >= ? AND ts <= ?";
-        if (scoped) {
-            sql += " AND session_id = ?";
-        }
-        sql += ")" + filter_sql +
-               " ORDER BY ts DESC, seq DESC LIMIT ?";
+            "substr(COALESCE(NULLIF(preview, ''), text), 1, 240) "
+            "FROM archive.archived_events WHERE ts >= ? AND ts <= ?" + extra +
+            " ORDER BY ts DESC, id DESC LIMIT ?)"
+            ") ORDER BY ts DESC, seq DESC LIMIT ?";
         Statement statement(db_, sql.c_str());
         if (statement) {
-            statement.bind_int64(1, low);
-            statement.bind_int64(2, high);
-            int bind = 3;
-            if (scoped) {
-                statement.bind_text(bind++, *session_id);
+            int bind = 1;
+            for (int branch = 0; branch < 2; ++branch) {
+                statement.bind_int64(bind++, low);
+                statement.bind_int64(bind++, high);
+                if (scoped) statement.bind_text(bind++, *session_id);
+                if (has_channel) statement.bind_text(bind++, channel);
+                if (has_kind) statement.bind_text(bind++, kind);
+                statement.bind_int64(bind++, static_cast<std::int64_t>(limit));
             }
-            statement.bind_int64(bind++, low);
-            statement.bind_int64(bind++, high);
-            if (scoped) {
-                statement.bind_text(bind++, *session_id);
-            }
-            bind_filters(statement, bind);
-            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
+            statement.bind_int64(bind++, static_cast<std::int64_t>(limit));
             collect(statement);
         }
         std::reverse(hits.begin(), hits.end());
         return hits;
     }
-    const bool use_fts = utf8_codepoints(text) >= 3;
+
+    const bool use_fts = utf8_codepoints(text) >= 3 &&
+                         text.find('\0') == std::string::npos;
     if (use_fts) {
-        std::string sql =
-            "SELECT session_id, seq, ts, channel, kind, title, "
-            "snippet, score FROM ("
+        // external-content FTS5：子查询 FROM main.events_fts / archive.archived_events_fts
+        // 带显式 schema 前缀；FTS5 语法要求 MATCH/bm25/snippet 操作数写裸表名。
+        const std::string inner1 =
             "SELECT e.session_id AS session_id, e.seq AS seq, "
             "e.ts AS ts, e.channel AS channel, e.kind AS kind, "
-            "e.title AS title, "
+            "e.title AS title, f.snippet AS snippet, f.score AS score "
+            "FROM (SELECT rowid, "
             "snippet(events_fts, 1, '[', ']', '…', 12) AS snippet, "
-            "bm25(events_fts) AS score "
-            "FROM events_fts JOIN events e "
-            "ON e.id = events_fts.rowid "
-            "WHERE events_fts MATCH ?";
-        if (scoped) {
-            sql += " AND e.session_id = ?";
-        }
-        sql += time_clause;
-        sql += " UNION ALL SELECT e.session_id, e.seq, e.ts, "
-               "e.channel, e.kind, e.title, "
-               "snippet(archived_events_fts, 1, '[', ']', '…', 12), "
-               "bm25(archived_events_fts) "
-               "FROM archived_events_fts JOIN archived_events e "
-               "ON e.id = archived_events_fts.rowid "
-               "WHERE archived_events_fts MATCH ?";
-        if (scoped) {
-            sql += " AND e.session_id = ?";
-        }
-        sql += time_clause;
-        sql += ")" + filter_sql +
-               " ORDER BY score, ts DESC, seq DESC LIMIT ?";
+            "bm25(events_fts) AS score FROM main.events_fts "
+            "WHERE events_fts MATCH ?) f "
+            "JOIN main.events e ON e.id = f.rowid WHERE 1=1" +
+            common_conds("e") + " ORDER BY f.score, e.ts DESC, e.id DESC LIMIT ?";
+        const std::string inner2 =
+            "SELECT e.session_id AS session_id, e.seq AS seq, "
+            "e.ts AS ts, e.channel AS channel, e.kind AS kind, "
+            "e.title AS title, f.snippet AS snippet, f.score AS score "
+            "FROM (SELECT rowid, "
+            "snippet(archived_events_fts, 1, '[', ']', '…', 12) AS snippet, "
+            "bm25(archived_events_fts) AS score "
+            "FROM archive.archived_events_fts "
+            "WHERE archived_events_fts MATCH ?) f "
+            "JOIN archive.archived_events e ON e.id = f.rowid WHERE 1=1" +
+            common_conds("e") + " ORDER BY f.score, e.ts DESC, e.id DESC LIMIT ?";
+        const std::string sql =
+            "SELECT session_id, seq, ts, channel, kind, title, "
+            "snippet, score FROM (SELECT * FROM (" + inner1 +
+            ") UNION ALL SELECT * FROM (" + inner2 +
+            ")) ORDER BY score, ts DESC, seq DESC LIMIT ?";
         Statement statement(db_, sql.c_str());
         if (statement) {
             const std::string match = "\"" + escape_fts(text) + "\"";
-            statement.bind_text(1, match);
-            int bind = 2;
-            if (scoped) {
-                statement.bind_text(bind++, *session_id);
+            int bind = 1;
+            for (int branch = 0; branch < 2; ++branch) {
+                statement.bind_text(bind++, match);
+                bind_common_branch(statement, bind);
             }
-            bind_time(statement, bind);
-            statement.bind_text(bind++, match);
-            if (scoped) {
-                statement.bind_text(bind++, *session_id);
-            }
-            bind_time(statement, bind);
-            bind_filters(statement, bind);
-            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
+            statement.bind_int64(bind++, static_cast<std::int64_t>(limit));
             collect(statement);
         }
+        // DB-09：FTS 已索引全文，≥3 字 FTS 无命中即真无精确子串，不再回落 LIKE 全表扫。
+        return hits;
     }
-    if (hits.empty()) {
-        std::string sql =
-            "SELECT session_id, seq, ts, channel, kind, title, "
-            "snippet, 0.0 FROM ("
-            "SELECT session_id, seq, ts, channel, kind, title, "
-            "substr(text, 1, 240) AS snippet FROM events "
-            "WHERE (title LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\')";
-        if (scoped) {
-            sql += " AND session_id = ?";
+
+    // 1~2 字中文等短词：走 (ts DESC, id DESC) 索引倒序扫描 + instr 全文匹配
+    // （events.text 存全文，不再漏 preview 之后内文；不用 LIKE '%..%' 前导通配和 lower()），
+    // 各分支过滤下推 + LIMIT 下推包裹，命中数凑够 LIMIT 即提前停止，不裸扫全库。
+    const std::string short_inner1 =
+        "SELECT session_id, seq, ts, channel, kind, title, "
+        "substr(text, 1, 240) AS snippet FROM main.events WHERE "
+        "(instr(title, ?) > 0 OR instr(text, ?) > 0)" +
+        common_conds("main.events") +
+        " ORDER BY ts DESC, id DESC LIMIT ?";
+    const std::string short_inner2 =
+        "SELECT session_id, seq, ts, channel, kind, title, "
+        "substr(text, 1, 240) AS snippet FROM archive.archived_events WHERE "
+        "(instr(title, ?) > 0 OR instr(text, ?) > 0)" +
+        common_conds("archive.archived_events") +
+        " ORDER BY ts DESC, id DESC LIMIT ?";
+    const std::string sql =
+        "SELECT session_id, seq, ts, channel, kind, title, snippet, 0.0 FROM (SELECT * FROM (" +
+        short_inner1 + ") UNION ALL SELECT * FROM (" + short_inner2 +
+        ")) ORDER BY ts DESC, seq DESC LIMIT ?";
+    Statement statement(db_, sql.c_str());
+    if (statement) {
+        int bind = 1;
+        for (int branch = 0; branch < 2; ++branch) {
+            statement.bind_text(bind++, text);
+            statement.bind_text(bind++, text);
+            bind_common_branch(statement, bind);
         }
-        if (has_since) {
-            sql += " AND ts >= ?";
-        }
-        if (has_until) {
-            sql += " AND ts <= ?";
-        }
-        sql += " UNION ALL SELECT session_id, seq, ts, channel, "
-               "kind, title, substr(text, 1, 240) "
-               "FROM archived_events "
-               "WHERE (title LIKE ? ESCAPE '\\' OR "
-               "text LIKE ? ESCAPE '\\')";
-        if (scoped) {
-            sql += " AND session_id = ?";
-        }
-        if (has_since) {
-            sql += " AND ts >= ?";
-        }
-        if (has_until) {
-            sql += " AND ts <= ?";
-        }
-        sql += ")" + filter_sql +
-               " ORDER BY ts DESC, seq DESC LIMIT ?";
-        Statement statement(db_, sql.c_str());
-        if (statement) {
-            const std::string pattern = "%" + escape_like(text) + "%";
-            statement.bind_text(1, pattern);
-            statement.bind_text(2, pattern);
-            int bind = 3;
-            if (scoped) {
-                statement.bind_text(bind++, *session_id);
-            }
-            if (has_since) {
-                statement.bind_int64(bind++, since_ms);
-            }
-            if (has_until) {
-                statement.bind_int64(bind++, until_ms);
-            }
-            statement.bind_text(bind++, pattern);
-            statement.bind_text(bind++, pattern);
-            if (scoped) {
-                statement.bind_text(bind++, *session_id);
-            }
-            if (has_since) {
-                statement.bind_int64(bind++, since_ms);
-            }
-            if (has_until) {
-                statement.bind_int64(bind++, until_ms);
-            }
-            bind_filters(statement, bind);
-            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
-            collect(statement);
-        }
+        statement.bind_int64(bind++, static_cast<std::int64_t>(limit));
+        collect(statement);
     }
     return hits;
 }
@@ -6367,11 +7065,13 @@ std::vector<Entry> SessionStore::read_entries(
         db_,
         "SELECT seq, ts, channel, kind, title, text, artifact_id "
         "FROM ("
-        "SELECT seq, ts, channel, kind, title, text, artifact_id "
-        "FROM events WHERE session_id = ? AND seq > ? "
+        "SELECT seq, ts, channel, kind, title, "
+        "COALESCE(NULLIF(preview, ''), text) AS text, artifact_id "
+        "FROM main.events WHERE session_id = ? AND seq > ? "
         "UNION ALL "
-        "SELECT seq, ts, channel, kind, title, text, artifact_id "
-        "FROM archived_events WHERE session_id = ? AND seq > ?"
+        "SELECT seq, ts, channel, kind, title, "
+        "COALESCE(NULLIF(preview, ''), text) AS text, artifact_id "
+        "FROM archive.archived_events WHERE session_id = ? AND seq > ?"
         ") "
         "ORDER BY seq LIMIT ?");
     if (!statement) {
@@ -6430,6 +7130,7 @@ SessionStore::read_entries_with_artifacts(
 
 std::expected<std::string, std::string>
 SessionStore::export_jsonl(std::string_view session_id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || session_id.empty()) {
         return std::unexpected("会话数据库未打开或会话 id 为空");
     }
@@ -6487,6 +7188,7 @@ SessionStore::export_jsonl(std::string_view session_id) const {
 
 std::expected<std::string, std::string>
 SessionStore::export_html(std::string_view session_id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || session_id.empty()) {
         return std::unexpected("会话数据库未打开或会话 id 为空");
     }
@@ -6588,8 +7290,9 @@ std::size_t SessionStore::load_previous_entries(std::size_t limit) {
     std::vector<Entry> older;
     Statement statement(
         db_,
-        "SELECT seq, ts, channel, kind, title, text, artifact_id "
-        "FROM events WHERE session_id = ? AND seq < ? "
+        "SELECT seq, ts, channel, kind, title, "
+        "COALESCE(NULLIF(preview, ''), text) AS text, artifact_id "
+        "FROM main.events WHERE session_id = ? AND seq < ? "
         "ORDER BY seq DESC LIMIT ?");
     if (!statement) {
         return 0;

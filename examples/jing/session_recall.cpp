@@ -450,20 +450,30 @@ std::string session_merge_json(SessionStore &store,
         result["error"] = "from_seq 不能晚于 to_seq";
         return dump_json(result);
     }
-    std::size_t merged = 0;
+    std::vector<Entry> to_merge;
     for (std::size_t index = begin;
-         index < end && merged < limit; ++index) {
-        const Entry &entry = source[index];
-        if (!store.append_to(target_id, entry.channel, entry.kind,
-                             entry.title, entry.text, entry.timestamp)) {
-            result["error"] = "合并事件失败";
-            result["merged"] = merged;
-            return dump_json(result);
+         index < end && to_merge.size() < limit; ++index) {
+        Entry item = source[index];
+        // read_entries 对大文本返回 preview，合并时按 artifact_id 补回全文，避免只合并预览
+        if (!item.artifact_id.empty()) {
+            auto full = store.read_artifact(item.artifact_id, 0, 64u * 1024u * 1024u);
+            if (full.has_value() && !full->empty()) {
+                item.text = std::move(*full);
+            }
         }
-        ++merged;
+        to_merge.push_back(std::move(item));
+    }
+    std::size_t merged = 0;
+    if (!to_merge.empty() &&
+        !store.merge_events_atomic(target_id, to_merge, source_id, &merged)) {
+        // 单事务整体回滚，绝不留半截合并结果
+        result["error"] = "合并事件失败（已整体回滚，无部分写入）";
+        result["merged"] = 0;
+        return dump_json(result);
     }
     result["ok"] = true;
     result["merged"] = merged;
+    result["history_synced"] = true;
     result["source_events"] = source.size();
     result["target_events"] = target.size();
     result["start_seq"] = begin < source.size()

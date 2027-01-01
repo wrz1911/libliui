@@ -309,14 +309,13 @@ int run_rpc_server_relay(const std::string &socket_path) {
 // 导致落盘结果与传入不同，立即把有效结果回灌 Agent，避免下轮用旧内存再次覆盖。
 void persist_rpc_agent_history(jing::SessionStore &store,
                                jing::Agent *agent) {
-    if (agent != nullptr) {
-        (void)store.set_agent_history(agent->history());
+    if (agent == nullptr) {
+        return;
     }
-    if (store.save_agent_history() && agent != nullptr) {
-        const nlohmann::json effective = store.agent_history();
-        if (effective.is_array() && effective != agent->history()) {
-            (void)agent->set_history(effective);
-        }
+    if (store.set_agent_history(agent->history()) &&
+        store.save_agent_history() && store.last_history_save_forked()) {
+        // 仅在真分叉保留 disk 或配对修复改写内容时才回灌（省去每回合全量二次拷贝比较）
+        agent->set_history(store.agent_history());
     }
 }
 
@@ -341,6 +340,8 @@ int run_rpc_mode(jing::AgentSettings settings,
         return 1;
     }
     jing::SessionStore store = std::move(*opened);
+    jing::StorageActor rpc_storage_actor;
+    rpc_storage_actor.start();
     if (const auto key = store.app_setting("kimi_api_key")) {
         settings.kimi_api_key = *key;
     }
@@ -353,8 +354,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     } else {
         (void)store.switch_to(store.sessions().front().id);
     }
-    (void)store.archive_idle_sessions();
-    (void)store.archive_idle_sessions(0, true);
     (void)store.retain_artifacts(
         std::vector<std::string_view>{"image/bgra8", "image/png",
                                       "image/jpeg"},
@@ -368,9 +367,18 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         append_workspace_guidance(settings, store);
     }
-    (void)jing::prune_state_backups_json(store);
-    (void)jing::retain_git_history_json(
-        store, make_backup_agent_config(store, settings.workspace_root));
+    // DB-03：启动冷归档、备份清理与 git 历史扫描全部放到 StorageActor 后台线程，不阻塞 RPC 主线程
+    {
+        const std::filesystem::path ws_root = settings.workspace_root;
+        rpc_storage_actor.post("rpc_startup_maintenance",
+            [&store, ws_root]() {
+                (void)store.archive_idle_sessions();
+                (void)store.archive_idle_sessions(0, true);
+                (void)jing::prune_state_backups_json(store);
+                (void)jing::retain_git_history_json(
+                    store, make_backup_agent_config(store, ws_root));
+            });
+    }
     auto account = jing::DeepSeekAccount::open(session_root());
     {
         jing::ModelCatalog::Options cat_opts;
@@ -912,35 +920,43 @@ int run_rpc_mode(jing::AgentSettings settings,
                                        "景", value.text);
                     break;
                 case jing::AgentEventKind::tool_call: {
-                    const std::uint64_t entry_seq =
-                        store.append(jing::Entry::Channel::system,
-                                     jing::Entry::Kind::tool,
-                                     value.title, value.text);
-                    if (entry_seq != 0 && !value.call_id.empty()) {
-                        std::error_code cwd_error;
-                        const auto cwd =
-                            std::filesystem::current_path(cwd_error);
-                        (void)store.begin_operation(
-                            value.call_id, value.title,
-                            operation_command_from_arguments(value.text),
-                            value.text,
-                            settings.workspace_root.string(),
-                            cwd_error ? std::string{} : cwd.string(),
-                            entry_seq, settings.exec_host);
-                    }
+                    (void)store.run_write_batch([&]() -> bool {
+                        const std::uint64_t entry_seq =
+                            store.append(jing::Entry::Channel::system,
+                                         jing::Entry::Kind::tool,
+                                         value.title, value.text);
+                        if (entry_seq == 0) return false;
+                        if (!value.call_id.empty()) {
+                            std::error_code cwd_error;
+                            const auto cwd =
+                                std::filesystem::current_path(cwd_error);
+                            (void)store.begin_operation(
+                                value.call_id, value.title,
+                                operation_command_from_arguments(value.text),
+                                value.text,
+                                settings.workspace_root.string(),
+                                cwd_error ? std::string{} : cwd.string(),
+                                entry_seq, settings.exec_host);
+                        }
+                        return true;
+                    });
                     break;
                 }
                 case jing::AgentEventKind::tool_result: {
-                    const std::uint64_t entry_seq =
-                        store.append(jing::Entry::Channel::system,
-                                     jing::Entry::Kind::tool,
-                                     value.title + " · 结果",
-                                     value.text);
-                    if (entry_seq != 0 && !value.call_id.empty()) {
-                        (void)store.finish_operation(
-                            value.call_id, entry_seq,
-                            operation_pid_from_text(value.text));
-                    }
+                    (void)store.run_write_batch([&]() -> bool {
+                        const std::uint64_t entry_seq =
+                            store.append(jing::Entry::Channel::system,
+                                         jing::Entry::Kind::tool,
+                                         value.title + " · 结果",
+                                         value.text);
+                        if (entry_seq == 0) return false;
+                        if (!value.call_id.empty()) {
+                            (void)store.finish_operation(
+                                value.call_id, entry_seq,
+                                operation_pid_from_text(value.text));
+                        }
+                        return true;
+                    });
                     break;
                 }
                 case jing::AgentEventKind::tool_output: {
@@ -999,9 +1015,12 @@ int run_rpc_mode(jing::AgentSettings settings,
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::process,
                                        "上下文 · 压缩", value.text);
-                    (void)store.set_prompt_tokens(0);
-                    (void)store.set_context_window_cursor(
-                        0, agent ? agent->context_bytes_per_token() : 0.0);
+                    (void)store.run_write_batch([&]() -> bool {
+                        (void)store.set_prompt_tokens(0);
+                        (void)store.set_context_window_cursor(
+                            0, agent ? agent->context_bytes_per_token() : 0.0);
+                        return true;
+                    });
                     break;
                 case jing::AgentEventKind::usage:
                 {
@@ -1015,13 +1034,16 @@ int run_rpc_mode(jing::AgentSettings settings,
                                 usage["prompt_tokens"]
                                     .get<std::int64_t>();
                             if (prompt >= 0) {
-                                (void)store.set_prompt_tokens(
-                                    static_cast<std::uint64_t>(prompt));
-                                if (agent) {
-                                    (void)store.set_context_window_cursor(
-                                        agent->context_prefix_start(),
-                                        agent->context_bytes_per_token());
-                                }
+                                (void)store.run_write_batch([&]() -> bool {
+                                    (void)store.set_prompt_tokens(
+                                        static_cast<std::uint64_t>(prompt));
+                                    if (agent) {
+                                        (void)store.set_context_window_cursor(
+                                            agent->context_prefix_start(),
+                                            agent->context_bytes_per_token());
+                                    }
+                                    return true;
+                                });
                             }
                         }
                     } catch (...) {
@@ -1037,8 +1059,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                     // 与 R2 一致：在 worker 自身的事件回调里同步持久化 history（同线程无跨线程竞争），
                     // 使客户端收到 turn_finished 广播时落盘已完成；running.store(false) 仍在 worker 尾部。
                     persist_rpc_agent_history(store, agent.get());
-                    (void)store.archive_idle_sessions();
-                    (void)store.archive_idle_sessions(0, true);
+                    rpc_storage_actor.post("rpc_turn_maintenance",
+                        [&store]() {
+                            (void)store.archive_idle_sessions();
+                            (void)store.archive_idle_sessions(0, true);
+                        });
                     break;
                 default:
                     break;
@@ -3545,14 +3570,14 @@ int main(int argc, char **argv) {
     } else {
         (void)initial_store.create_new();
     }
-    (void)initial_store.archive_idle_sessions();
-    (void)initial_store.archive_idle_sessions(0, true);
     (void)initial_store.retain_artifacts(
         std::vector<std::string_view>{"image/bgra8", "image/png",
                                       "image/jpeg"},
         2);
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
+    app.storage_actor_ = std::make_unique<jing::StorageActor>();
+    app.storage_actor_->start();
     if (const auto key = app.session_store->app_setting("kimi_api_key")) {
         settings.kimi_api_key = *key;
     }
@@ -3569,12 +3594,17 @@ int main(int argc, char **argv) {
         }
         append_workspace_guidance(settings, *app.session_store);
     }
-    (void)jing::prune_state_backups_json(*app.session_store);
-    {
-        const auto history_config = make_backup_agent_config(
-            *app.session_store, settings.workspace_root);
-        (void)jing::retain_git_history_json(
-            *app.session_store, history_config);
+    if (app.storage_actor_) {
+        jing::SessionStore *sp = app.session_store.get();
+        const std::filesystem::path ws_root = settings.workspace_root;
+        app.storage_actor_->post("gui_startup_maintenance", [sp, ws_root]() {
+            if (!sp) return;
+            (void)sp->archive_idle_sessions();
+            (void)sp->archive_idle_sessions(0, true);
+            (void)jing::prune_state_backups_json(*sp);
+            (void)jing::retain_git_history_json(
+                *sp, make_backup_agent_config(*sp, ws_root));
+        });
     }
     app.account = jing::DeepSeekAccount::open(session_root());
     if (settings.model_catalog_keepalive) {

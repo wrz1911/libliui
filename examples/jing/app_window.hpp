@@ -88,6 +88,8 @@ std::shared_ptr<jing::Agent> agent;
 
 std::unique_ptr<jing::SessionStore> session_store;
 
+std::unique_ptr<jing::StorageActor> storage_actor_;
+
 std::unique_ptr<jing::AsyncBackupJobs> backup_jobs;
 
 std::shared_ptr<jing::DeepSeekAccount> account;

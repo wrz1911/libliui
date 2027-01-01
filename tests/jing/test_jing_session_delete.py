@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify deleting an archived session from the sidebar context menu:
 archived sessions get a 删除 item, one confirmation dialog, the session
-tree disappears from the main database while backup/archive rows stay."""
+tree disappears and cold-archive rows/FTS are cleaned while backup rows stay."""
 
 from __future__ import annotations
 
@@ -164,8 +164,8 @@ def main() -> int:
             "new session B",
         )
 
-        # Put a fake backup row and cold-archive row for A; deletion must
-        # leave them alone.
+        # Put a fake backup row and cold-archive mapping/data for A; deletion must
+        # clean archive rows/mapping/FTS while keeping the independent backup row.
         connection = sqlite3.connect(db_path)
         connection.execute(
             "INSERT INTO backups(kind, target, ref, session_id, created_at) "
@@ -179,6 +179,21 @@ def main() -> int:
         )
         connection.commit()
         connection.close()
+
+        # 同时在归档库放一条真实冷归档事件（带归档 FTS 触发器自动索引），
+        # 验证删除会话后冷归档行与映射一并清除，而独立备份记录仍保留。
+        archive_db_path = os.path.join(
+            os.path.dirname(db_path), "archive", "jing-archive.sqlite3"
+        )
+        arch_conn = sqlite3.connect(archive_db_path)
+        arch_conn.execute(
+            "INSERT INTO archived_events(session_id, seq, ts, channel, kind, "
+            "title, text, preview) VALUES(?, 9999, 1, 'conversation', 'text', "
+            "'冷归档标题', '冷归档特殊词不应再被搜出', '冷归档特殊词不应再被搜出')",
+            (session_a,),
+        )
+        arch_conn.commit()
+        arch_conn.close()
 
         # Right-click A in the sidebar: unarchived sessions get one item.
         nodes = agent.snapshot()
@@ -312,6 +327,16 @@ def main() -> int:
             (session_a,),
         ).fetchone()[0]
         connection.close()
+        arch_conn = sqlite3.connect(archive_db_path)
+        cold_events_left = arch_conn.execute(
+            "SELECT COUNT(*) FROM archived_events WHERE session_id = ?",
+            (session_a,),
+        ).fetchone()[0]
+        cold_fts_left = arch_conn.execute(
+            "SELECT COUNT(*) FROM archived_events_fts WHERE archived_events_fts MATCH ?",
+            ("冷归档特殊词",),
+        ).fetchone()[0]
+        arch_conn.close()
     finally:
         state.cleanup()
     if sessions_left != 0 or events_left != 0 or state_left != 0 or settings_left != 0:
@@ -321,10 +346,16 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    if backup_left != 1 or archive_left != 1:
+    if archive_left != 0 or cold_events_left != 0 or cold_fts_left != 0:
         print(
-            f"backup/archive rows must stay: backup={backup_left} "
-            f"archive={archive_left}",
+            f"cold archive rows/mapping/FTS must be cleaned on session delete: "
+            f"mapping={archive_left} cold_events={cold_events_left} cold_fts={cold_fts_left}",
+            file=sys.stderr,
+        )
+        return 1
+    if backup_left != 1:
+        print(
+            f"backup rows must stay: backup={backup_left}",
             file=sys.stderr,
         )
         return 1

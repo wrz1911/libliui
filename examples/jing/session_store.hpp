@@ -223,6 +223,31 @@ struct UsageLedgerRecord {
     std::string request_id;
 };
 
+
+// R5（DB-03）：存储后台 IO 单写者执行器。
+// 冷归档、FTS optimize/incremental_vacuum、WAL checkpoint、自动快照等重维护统一投递到
+// 专用后台线程执行；同 dedupe_key 的未执行任务自动合并去重，支持 run_barrier 同步屏障。
+// 生命周期铁律：必须先 stop()/析构本对象，再销毁其任务引用的 SessionStore。
+class StorageActor {
+public:
+    StorageActor();
+    ~StorageActor();
+    StorageActor(const StorageActor &) = delete;
+    StorageActor &operator=(const StorageActor &) = delete;
+
+    void start();
+    void stop();
+    [[nodiscard]] bool running() const noexcept;
+    // 投递异步任务；同 dedupe_key 已在队列未执行时合并返回 false。
+    bool post(std::string dedupe_key, std::function<void()> fn);
+    // 同步屏障：投递任务并阻塞等待其在后台线程执行完毕。
+    void run_barrier(std::function<void()> fn);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
 class SessionStore {
 public:
     static std::expected<SessionStore, std::string>
@@ -240,6 +265,7 @@ public:
     // hot paths should fetch them once per frame into a local.
     [[nodiscard]] std::vector<SessionSummary> sessions() const {
         std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        refresh_summaries_if_external_changed();
         return summaries_;
     }
     [[nodiscard]] std::vector<Entry> entries() const {
@@ -252,6 +278,7 @@ public:
     [[nodiscard]] std::shared_ptr<const std::vector<SessionSummary>>
     sessions_snapshot() const {
         std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        refresh_summaries_if_external_changed();
         if (!summaries_snapshot_) {
             summaries_snapshot_ =
                 std::make_shared<const std::vector<SessionSummary>>(
@@ -326,9 +353,25 @@ public:
                         std::int64_t created_at, std::int64_t updated_at);
     // Delete a session and all its descendant branches from the main
     // database (sessions, events + events_fts, session_state,
-    // user_checkpoints, session_settings, operations). Cold-archive rows
-    // (archived_*), backup records/targets, jobs and artifacts are left
-    // untouched. Refuses when the tree contains the current session.
+    // user_checkpoints, session_settings, operations) AND removes any
+    // cold-archive rows (archive.archived_*) and archived_sessions mapping
+    // plus all FTS entries. Backup records/targets, jobs and artifacts are
+    // left untouched. Refuses when the tree contains the current session.
+    // DB-08：在单个写事务内把源事件追加进目标 events 并同步合并上下文到目标模型
+    // history_（session_state.history 与 history_version+1），记录幂等键防重试重复插入。
+    // R5 写合批：在单个 BEGIN IMMEDIATE...COMMIT 中执行 fn 内的多次写（append/
+    // set_app_setting/begin_operation/finish_operation 等）；任一步返回 false 或抛异常
+    // 整体 ROLLBACK 并刷新内存缓存；返回是否提交成功。可嵌套（仅最外层开事务）。
+    bool run_write_batch(const std::function<bool()> &fn);
+    // 上一次 save_agent_history 是否产生落盘结果与本地不同的分叉/修复需回灌 Agent。
+    [[nodiscard]] bool last_history_save_forked() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        return last_history_save_forked_;
+    }
+    bool merge_events_atomic(std::string_view target_id,
+                             const std::vector<Entry> &entries,
+                             std::string_view source_id,
+                             std::size_t *merged_out = nullptr);
     bool delete_session_tree(std::string_view id,
                              std::size_t *deleted_sessions = nullptr);
     // All session ids in the branch tree rooted at id (including id).
@@ -459,6 +502,12 @@ public:
     // 已提交时间线（绝不拼接两条时间线、不抵消 compact），当前会话内存 history_
     // 同步更新为最终落盘的有效结果（调用方应据此回灌 Agent 内存历史）。
     bool save_agent_history();
+    // R5（DB-03）：在后台 worker 线程按显式 session_id 定向落盘给定历史快照
+    // （不修改 store 当前会话的 current_id_ 与全局 history_ 内存，避免异步落盘串会话）。
+    bool save_history_snapshot_for(std::string_view session_id,
+                                   const nlohmann::json &snapshot_history,
+                                   bool *out_needs_resync = nullptr);
+    [[nodiscard]] nlohmann::json stored_history_for(std::string_view session_id) const;
     // Save Agent history for an arbitrary session (end of a background
     // turn); does not change the current session's history.
     bool save_agent_history_for(std::string_view session_id,
@@ -615,6 +664,8 @@ private:
     [[nodiscard]] bool artifact_storage_available(
         std::size_t incoming, std::string &reason) const;
     bool reload_sessions();
+    std::int64_t read_data_version_unlocked() const;
+    void refresh_summaries_if_external_changed() const;
     void update_current_summary();
     bool load_current(std::string_view id, std::size_t entry_window = 1000);
     std::expected<std::vector<Entry>, std::string>
@@ -626,6 +677,8 @@ private:
     std::shared_ptr<std::recursive_mutex> mutex_ =
         std::make_shared<std::recursive_mutex>();
     sqlite3 *db_ = nullptr;
+    std::shared_ptr<void> stmt_cache_;
+    mutable std::int64_t summaries_data_version_ = -1;
     std::vector<SessionSummary> summaries_;
     std::vector<Entry> entries_;
     mutable std::shared_ptr<const std::vector<SessionSummary>>
@@ -635,6 +688,14 @@ private:
     nlohmann::json history_ = nlohmann::json::array();
     // 各会话当前已加载/保存的持久化 history_version 基准（用于乐观锁 CAS）。
     std::map<std::string, std::int64_t> history_versions_;
+    int write_batch_depth_ = 0;
+    bool write_batch_failed_ = false;
+    bool last_history_save_forked_ = false;
+    std::map<std::string, std::uint64_t> last_saved_hist_fp_;
+    bool reconcile_archive_state();
+    bool insert_event_in_tx(std::string_view session_id, Entry::Channel channel,
+                            Entry::Kind kind, std::string title, std::string text,
+                            std::int64_t timestamp, std::string *out_target_title);
     bool save_history_cas_merge(const std::string &session_id,
                                 const nlohmann::json &incoming,
                                 bool update_current_memory);

@@ -161,6 +161,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc_stress.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.rpc_stress PROPERTIES TIMEOUT 120)
+    add_test(NAME jing.storage_perf
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_storage_perf.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.storage_perf PROPERTIES TIMEOUT 150)
     add_test(NAME jing.local_daemon_client
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_local_daemon_client.py

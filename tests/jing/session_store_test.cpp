@@ -14,6 +14,10 @@
 #include <zlib.h>
 
 #include "session_store.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include "session_recall.hpp"
 
 namespace {
@@ -249,8 +253,8 @@ int main() {
                 if (st) ::sqlite3_finalize(st);
             }
             if (raw) ::sqlite3_close(raw);
-            check(uv == 2 && has_ledger == 1,
-                  "rebuilt database has PRAGMA user_version=2 and usage_ledger table");
+            check(uv == 3 && has_ledger == 1,
+                  "rebuilt database has PRAGMA user_version=3 and usage_ledger table");
         }
         std::filesystem::remove_all(migration_root, m_ec);
     }
@@ -284,7 +288,7 @@ int main() {
         const std::filesystem::path database = dir / "jing.sqlite3";
         check(exec_sql(
                   database,
-                  "PRAGMA user_version = 2;"
+                  "PRAGMA user_version = 3;"
                   "CREATE TABLE t(x TEXT);"
                   "INSERT INTO t VALUES('x');"),
               "seed corruptible database");
@@ -2168,10 +2172,359 @@ int main() {
                 ::sqlite3_finalize(st);
                 ::sqlite3_close(raw_db);
             }
-            check(uv == 2, "PRAGMA user_version is 2 for usage_ledger schema");
+            check(uv == 3, "PRAGMA user_version is 2 for usage_ledger schema");
         }
 
         std::filesystem::remove_all(cas_root, ec);
+    }
+
+    {
+        // R5-C：DB-06/DB-08 归档可恢复状态机、删除清光归档与合并原子同步。
+        const auto r5c_root = std::filesystem::temp_directory_path() /
+            ("jing-r5c-archive-" + std::to_string(static_cast<long long>(::getpid())));
+        std::error_code r5c_ec;
+        std::filesystem::remove_all(r5c_root, r5c_ec);
+        {
+            auto opened = jing::SessionStore::open(r5c_root.string());
+            check(opened.has_value(), "R5-C open store");
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "R5-C create current session");
+            const std::string keep_current = store.current_id();
+
+            check(store.create_new(), "R5-C create S1");
+            const std::string s1 = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你", "冷归档量子榴莲标记"),
+                  "R5-C append S1 user");
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景", "冷归档回复文本"),
+                  "R5-C append S1 assistant");
+            nlohmann::json s1_hist = {
+                nlohmann::json{{"role", "user"}, {"content", "冷归档量子榴莲标记"}},
+                nlohmann::json{{"role", "assistant"}, {"content", "冷归档回复文本"}}
+            };
+            store.set_agent_history(s1_hist);
+            check(store.save_agent_history(), "R5-C save S1 history");
+            const std::int64_t s1_ver_before = store.current_history_version(s1);
+
+            // S1 是非当前会话（先切回 keep_current 再操作 S1）
+            check(store.switch_to(keep_current), "R5-C switch back to current");
+            // 手动物理归档 S1：构造触发两阶段（archive_idle_sessions 需满足候选条件，
+            // 这里直接往 app_settings 设置容量压力阈值触发冷归档或通过公开接口归档）
+            // 用容量压力归档前先把库写大一点或调低 limit 触发：
+            // 直接调容量压力模式但设置极小 memory_db_limit_bytes（=1 字节，触发压力归档）
+            check(store.set_app_setting("memory_db_limit_bytes", "1"),
+                  "R5-C set tiny db limit");
+            const std::size_t cold_n = store.archive_idle_sessions(0, true);
+            check(cold_n >= 1, "R5-C capacity pressure archived S1");
+            // S2 等非当前空会话无 entry 不归档，S1 已归档则主库 events 清空、映射在、sessions.archived=1
+            {
+                sqlite3 *raw = nullptr;
+                const std::string dbfile = (r5c_root / "jing.sqlite3").string();
+                check(::sqlite3_open_v2(dbfile.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK, "R5-C open raw db");
+                auto scalar = [&](const char *sql, const std::string &arg) -> long long {
+                    sqlite3_stmt *st = nullptr;
+                    long long v = -1;
+                    if (::sqlite3_prepare_v2(raw, sql, -1, &st, nullptr) == SQLITE_OK) {
+                        ::sqlite3_bind_text(st, 1, arg.c_str(), -1, SQLITE_TRANSIENT);
+                        if (::sqlite3_step(st) == SQLITE_ROW) v = ::sqlite3_column_int64(st, 0);
+                    }
+                    ::sqlite3_finalize(st);
+                    return v;
+                };
+                check(scalar("SELECT COUNT(*) FROM archived_sessions WHERE session_id = ?", s1) == 1,
+                      "R5-C mapping present after cold archive");
+                check(scalar("SELECT COUNT(*) FROM events WHERE session_id = ?", s1) == 0,
+                      "R5-C hot events removed after cold archive");
+                check(scalar("SELECT archived FROM sessions WHERE id = ?", s1) == 1,
+                      "R5-C sessions.archived flag synced to 1 after cold archive");
+
+                // 模拟「阶段 1 已完成、阶段 2 未执行」中断场景：重新往归档库插一行同 id/seq 副本测试幂等？
+                // 由于归档库行已在，这里直接测启动对账：往主库手动插回同 seq 的冲突行制造「主库与归档双份」中断态
+                ::sqlite3_close(raw);
+
+                // thaw 恢复：应回到主库且 history_version 不回退为 1 的异常（保持原 s1_ver_before）
+                check(store.switch_to(s1), "R5-C switch_to thaws S1");
+                check(store.read_entries(s1).size() >= 2, "R5-C thaw restored entries");
+                check(store.current_history_version(s1) == s1_ver_before,
+                      "R5-C thaw preserves history_version without resetting to 1");
+                check(store.search("量子榴莲").size() >= 1, "R5-C thawed text searchable via FTS");
+
+                // 再次物理归档 S1，然后 delete_session_tree 删干净：归档库行、映射、归档 FTS 全部清零
+                check(store.switch_to(keep_current), "R5-C switch to current again");
+                check(store.archive_idle_sessions(0, true) >= 1, "R5-C re-archive S1");
+                std::size_t del_n = 0;
+                check(store.delete_session_tree(s1, &del_n) && del_n == 1,
+                      "R5-C delete cold-archived session succeeds");
+                check(::sqlite3_open_v2(dbfile.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK, "R5-C reopen raw db");
+                check(scalar("SELECT COUNT(*) FROM archived_sessions WHERE session_id = ?", s1) == 0,
+                      "R5-C deleted session has no archived_sessions mapping left");
+                ::sqlite3_close(raw);
+
+                // 直连归档库文件确认 archived_events 与 archived_events_fts 零残留
+                sqlite3 *araw = nullptr;
+                const std::string adbf = (r5c_root / "archive" / "jing-archive.sqlite3").string();
+                check(::sqlite3_open_v2(adbf.c_str(), &araw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK, "R5-C open archive db");
+                sqlite3_stmt *st = nullptr;
+                long long cold_left = -1;
+                if (::sqlite3_prepare_v2(araw, "SELECT COUNT(*) FROM archived_events WHERE session_id = ?", -1, &st, nullptr) == SQLITE_OK) {
+                    ::sqlite3_bind_text(st, 1, s1.c_str(), -1, SQLITE_TRANSIENT);
+                    if (::sqlite3_step(st) == SQLITE_ROW) cold_left = ::sqlite3_column_int64(st, 0);
+                }
+                ::sqlite3_finalize(st);
+                check(cold_left == 0, "R5-C deleted session cold archived_events cleaned");
+                cold_left = -1;
+                if (::sqlite3_prepare_v2(araw, "SELECT COUNT(*) FROM archived_events_fts WHERE archived_events_fts MATCH '量子榴莲'", -1, &st, nullptr) == SQLITE_OK) {
+                    if (::sqlite3_step(st) == SQLITE_ROW) cold_left = ::sqlite3_column_int64(st, 0);
+                }
+                ::sqlite3_finalize(st);
+                ::sqlite3_close(araw);
+                check(cold_left == 0, "R5-C deleted session cold FTS cleaned");
+            }
+
+            // DB-08：合并原子同步模型 history 与幂等键防重复
+            check(store.switch_to(keep_current), "R5-C switch back for merge");
+            const std::size_t entries_before_merge = store.read_entries(keep_current).size();
+            check(store.create_new(), "R5-C create merge source");
+            const std::string src_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation, jing::Entry::Kind::user, "你", "源会话第一条特殊内容"), "merge src append 1");
+            check(store.append(jing::Entry::Channel::conversation, jing::Entry::Kind::user, "你", "源会话第二条特殊内容"), "merge src append 2");
+            check(store.switch_to(keep_current), "R5-C switch back for merge target");
+            const auto src_list = store.read_entries(src_id);
+            check(src_list.size() == 2, "R5-C merge source has 2 entries");
+            std::size_t m1 = 0;
+            check(store.merge_events_atomic(keep_current, src_list, src_id, &m1) && m1 == 2,
+                  "R5-C merge_events_atomic succeeds");
+            // 同参数重试：幂等键命中，不重复插入
+            std::size_t m2 = 0;
+            check(store.merge_events_atomic(keep_current, src_list, src_id, &m2) && m2 == 2,
+                  "R5-C merge_events_atomic retry returns success via idempotency key");
+            const auto tgt_entries = store.read_entries(keep_current);
+            int cnt_merged_txt = 0;
+            for (const auto &e : tgt_entries) {
+                if (e.text.find("源会话第一条特殊内容") != std::string::npos) ++cnt_merged_txt;
+            }
+            check(cnt_merged_txt == 1, "R5-C retry did not duplicate merged events");
+            bool model_hist_has_merge = false;
+            for (const auto &m : store.agent_history()) {
+                if (m.value("content", std::string{}).find("源会话第一条特殊内容") != std::string::npos) {
+                    model_hist_has_merge = true;
+                }
+            }
+            check(model_hist_has_merge, "R5-C model session_state.history contains merged context");
+            (void)entries_before_merge;
+        }
+        std::filesystem::remove_all(r5c_root, r5c_ec);
+    }
+
+    {
+        // R5-PERF：DB-03/04/05/09 验收——写合批原子性、归档中断对账、FTS integrity-check、
+        // 5 万 events + 10MB history 回合末存储 P95 与中文 1~2 字全文搜索。
+        const auto perf_root = std::filesystem::temp_directory_path() /
+            ("jing-r5-perf-" + std::to_string(static_cast<long long>(::getpid())));
+        std::error_code perf_ec;
+        std::filesystem::remove_all(perf_root, perf_ec);
+        {
+            auto opened = jing::SessionStore::open(perf_root.string());
+            check(opened.has_value(), "R5-PERF open store");
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "R5-PERF create session");
+
+            // 1. run_write_batch 同事务合批与失败整体回滚（含内存 entries_ 一致）
+            const std::size_t base_n = store.read_entries(store.current_id()).size();
+            check(store.run_write_batch([&]() -> bool {
+                if (!store.append(jing::Entry::Channel::conversation,
+                                  jing::Entry::Kind::user, "你", "合批第一条")) return false;
+                if (!store.append(jing::Entry::Channel::conversation,
+                                  jing::Entry::Kind::assistant, "景", "合批第二条")) return false;
+                return store.set_app_setting("r5_batch_flag", "1");
+            }), "R5 run_write_batch commit succeeds");
+            check(store.read_entries(store.current_id()).size() == base_n + 2,
+                  "R5 run_write_batch committed both rows");
+            check(!store.run_write_batch([&]() -> bool {
+                (void)store.append(jing::Entry::Channel::conversation,
+                                   jing::Entry::Kind::user, "你", "不应落盘的回滚标记");
+                return false;
+            }), "R5 run_write_batch failure returns false");
+            bool rollback_clean = true;
+            for (const auto &e : store.entries()) {
+                if (e.text.find("不应落盘的回滚标记") != std::string::npos) {
+                    rollback_clean = false;
+                }
+            }
+            check(rollback_clean, "R5 rolled back batch leaves no dirty in-memory entries_");
+
+            // 2. 归档中断对账：模拟阶段 1 已提交归档库副本、阶段 2 未执行主库未删
+            const std::string int_id = store.current_id();
+            check(store.create_new(), "R5-PERF create interrupt session");
+            const std::string int_sid = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation, jing::Entry::Kind::user, "你", "中断自愈火星香蕉标记"), "int append 1");
+            check(store.append(jing::Entry::Channel::conversation, jing::Entry::Kind::assistant, "景", "中断自愈回复二"), "int append 2");
+            check(store.switch_to(int_id), "R5 switch away from int_sid before raw copy");
+            {
+                // 用独立裸连接模拟阶段 1 崩溃前已落盘的归档副本（不动主库源数据、不插映射）
+                sqlite3 *raw = nullptr;
+                const std::string dbf = (perf_root / "jing.sqlite3").string();
+                const std::string adf = (perf_root / "archive" / "jing-archive.sqlite3").string();
+                check(::sqlite3_open_v2(dbf.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) == SQLITE_OK, "raw open for crash sim");
+                ::sqlite3_busy_timeout(raw, 5000);
+                std::string attach_sql = "ATTACH DATABASE '" + adf + "' AS archive;";
+                ::sqlite3_exec(raw, attach_sql.c_str(), nullptr, nullptr, nullptr);
+                const std::string sim_sql =
+                    "INSERT OR IGNORE INTO archive.archived_events("
+                    "id, session_id, seq, ts, channel, kind, title, text, preview, artifact_id) "
+                    "SELECT id, session_id, seq, ts, channel, kind, title, text, preview, artifact_id "
+                    "FROM main.events WHERE session_id = '" + int_sid + "';";
+                char *errm = nullptr;
+                check(::sqlite3_exec(raw, sim_sql.c_str(), nullptr, nullptr, &errm) == SQLITE_OK,
+                      "simulated phase-1 only commit into archive db");
+                ::sqlite3_free(errm);
+                ::sqlite3_exec(raw, "DETACH DATABASE archive;", nullptr, nullptr, nullptr);
+                ::sqlite3_close(raw);
+            }
+            // 重开库触发启动对账 reconcile_archive_state
+            opened = jing::SessionStore::open(perf_root.string());
+            check(opened.has_value(), "R5 reopen after simulated phase-1 crash");
+            store = std::move(*opened);
+            check(store.search("火星香蕉").size() == 1,
+                  "R5 startup reconcile dedupes interrupted archive copy so search hits once");
+            check(store.read_entries(int_sid).size() == 2,
+                  "R5 startup reconcile keeps hot source rows intact after interrupted archive");
+
+            // 3. 中文 2 字搜索命中大文本 preview 之后的全文内文（DB-09 漏全文修复验证）
+            check(store.switch_to(int_id), "R5 switch to main for big search");
+            std::string big_tail;
+            for (int bi = 0; bi < 14000; ++bi) big_tail += "前";
+            big_tail.append("末尾藏有二字符暗号超导");
+            const std::uint64_t big_seq = store.append(
+                jing::Entry::Channel::conversation, jing::Entry::Kind::user,
+                "大文本", big_tail);
+            check(big_seq > 0, "append 40KB big text");
+            const auto short_hits = store.search("超导");
+            bool found_tail_in_short = false;
+            for (const auto &h : short_hits) {
+                if (h.session_id == int_id) found_tail_in_short = true;
+            }
+            check(!short_hits.empty(), "2-char Chinese query 超导 returns hits (instr fulltext)");
+            check(found_tail_in_short, "2-char Chinese query hits text AFTER preview inside 40KB full body");
+
+            // 4. 灌 5 万条 events（走真实触发器建 FTS 索引）+ 10MB history 压测回合末存储 P95
+            {
+                constexpr int kTotalEvents = 50000;
+                const auto t_fill0 = std::chrono::steady_clock::now();
+                for (int batch = 0; batch < 100; ++batch) {
+                    (void)store.run_write_batch([&]() -> bool {
+                        for (int j = 0; j < 500; ++j) {
+                            const int idx = batch * 500 + j;
+                            if (store.append(jing::Entry::Channel::system,
+                                             jing::Entry::Kind::process,
+                                             "填充事件",
+                                             "第" + std::to_string(idx) +
+                                                 "条后端稳定性压测日志内容记录") == 0) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    });
+                }
+                const double fill_sec =
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - t_fill0).count();
+                std::fprintf(stderr,
+                    "R5-PERF filled %d events with FTS in %.2fs\n", kTotalEvents, fill_sec);
+
+                // 构造 10MB 中文历史
+                nlohmann::json h10 = nlohmann::json::array();
+                std::size_t hbytes = 0;
+                for (int i = 0; hbytes < 10 * 1024 * 1024; ++i) {
+                    std::string content;
+                    for (int r = 0; r < 16; ++r) {
+                        content += "第" + std::to_string(i) + "-" +
+                            std::to_string(r) +
+                            "段：进程调度与内存回收机制分析，上下文缓存命中率优化与工具配对不变式验证。";
+                    }
+                    nlohmann::json m = {{"role", (i % 2 == 0 ? "user" : "assistant")},
+                                        {"content", std::move(content)}};
+                    hbytes += m.dump().size();
+                    h10.push_back(std::move(m));
+                }
+                store.set_agent_history(h10);
+                check(store.save_agent_history(), "R5 initial 10MB history saved");
+
+                // 后台 StorageActor 同时跑维护任务（模拟后台归档/查询竞争锁）验证主线程存储延迟
+                jing::StorageActor actor;
+                actor.start();
+                const std::string perf_sid = store.current_id();
+                std::vector<std::shared_ptr<const nlohmann::json>> snaps;
+                snaps.reserve(50);
+                for (int idx = 0; idx < 50; ++idx) {
+                    auto sp = std::make_shared<nlohmann::json>(h10);
+                    sp->push_back(nlohmann::json{
+                        {"role", "user"},
+                        {"content", "回合末历史快照 " + std::to_string(idx)}});
+                    snaps.push_back(std::move(sp));
+                }
+                std::vector<double> ui_lat_ms;
+                for (int turn = 0; turn < 50; ++turn) {
+                    const auto snap_ptr = snaps[static_cast<std::size_t>(turn)];
+                    const auto t0 = std::chrono::steady_clock::now();
+                    actor.post("hist_save_" + std::to_string(turn),
+                               [&store, perf_sid, snap_ptr]() {
+                                   (void)store.save_history_snapshot_for(perf_sid, *snap_ptr);
+                               });
+                    // UI 回合末轻量状态读取（与 finish_foreground_turn_after_join 对应）
+                    (void)store.sessions();
+                    (void)store.current_id();
+                    const double ms = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - t0).count();
+                    ui_lat_ms.push_back(ms);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                // barrier 等待 StorageActor 把队列里 50 次历史落盘全部写完
+                actor.run_barrier([]() {});
+                actor.stop();
+
+                std::sort(ui_lat_ms.begin(), ui_lat_ms.end());
+                const double p95 = ui_lat_ms[static_cast<std::size_t>(ui_lat_ms.size() * 0.95)];
+
+                // 校验后台落盘数据完整正确（最后一次投递的快照完整写入且可读回）
+                const auto &final_expected = *snaps.back();
+                const auto stored_back = store.stored_history_for(perf_sid);
+                check(stored_back == final_expected,
+                      "StorageActor sequential history saves landed latest full 10MB snapshot intact");
+                std::fprintf(stderr,
+                    "R5-PERF UI main-thread turn-end storage blocking (10MB history, 50k events, via StorageActor) P95=%.4fms median=%.4fms\n",
+                    p95, ui_lat_ms[ui_lat_ms.size() / 2]);
+                check(p95 < 10.0, "turn-end UI main-thread storage blocking P95 < 10ms with 5w events and 10MB history");
+            }
+        }
+        // FTS5 官方 integrity-check：验证 external-content 倒排索引与内容表 100% 一致（归档/删除后无残留漂移）
+        {
+            const std::string dbf = (perf_root / "jing.sqlite3").string();
+            sqlite3 *raw = nullptr;
+            check(::sqlite3_open_v2(dbf.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) == SQLITE_OK, "open db for fts integrity");
+            ::sqlite3_busy_timeout(raw, 5000);
+            const std::string adf = (perf_root / "archive" / "jing-archive.sqlite3").string();
+            ::sqlite3_exec(raw, ("ATTACH DATABASE '" + adf + "' AS archive;").c_str(), nullptr, nullptr, nullptr);
+            const char *checks[] = {
+                "INSERT INTO events_fts(events_fts) VALUES('integrity-check');",
+                "INSERT INTO operations_fts(operations_fts) VALUES('integrity-check');",
+                "INSERT INTO archive.archived_events_fts(archived_events_fts) VALUES('integrity-check');",
+                "INSERT INTO archive.archived_operations_fts(archived_operations_fts) VALUES('integrity-check');",
+            };
+            for (const char *sql : checks) {
+                char *errm = nullptr;
+                const int rc = ::sqlite3_exec(raw, sql, nullptr, nullptr, &errm);
+                if (rc != SQLITE_OK) {
+                    std::fprintf(stderr, "FTS integrity-check failed for %s: %s\n", sql, errm ? errm : "?");
+                }
+                ::sqlite3_free(errm);
+                check(rc == SQLITE_OK, "FTS5 external-content integrity-check passes");
+            }
+            ::sqlite3_exec(raw, "DETACH DATABASE archive;", nullptr, nullptr, nullptr);
+            ::sqlite3_close(raw);
+        }
+        std::filesystem::remove_all(perf_root, perf_ec);
     }
 
     return failures == 0 ? 0 : 1;

@@ -9372,6 +9372,7 @@ int main() {
                         db_completion = ::sqlite3_column_int64(st, 1);
                         db_rows = ::sqlite3_column_int64(st, 2);
                         db_sum_rows = ::sqlite3_column_int64(st, 3);
+            (void)db_sum_rows;
                     }
                     if (st) ::sqlite3_finalize(st);
                     sqlite3_stmt *st2 = nullptr;

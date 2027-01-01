@@ -43,7 +43,10 @@ App::App() {
         trajectory_view_cache_.render_context = &entry_render_context_;
     }
 
-App::~App() { shutdown(); }
+App::~App() {
+    if (storage_actor_) storage_actor_->stop();
+    shutdown();
+}
 
 void App::refresh_kimi_key() {
         if (!session_store) {
@@ -2528,10 +2531,13 @@ void App::finish_foreground_turn_after_join() {
                         turn_cancelled_ = false;
                         live_assistant_.clear();
                         persist_agent_history();
-                        if (session_store) {
-                            (void)session_store->archive_idle_sessions();
-                            (void)session_store->archive_idle_sessions(
-                                0, true);
+                        if (storage_actor_ && session_store) {
+                            jing::SessionStore *sp = session_store.get();
+                            storage_actor_->post("turn_maintenance", [sp]() {
+                                if (!sp) return;
+                                (void)sp->archive_idle_sessions();
+                                (void)sp->archive_idle_sessions(0, true);
+                            });
                         }
                         status = compacted ? "上下文已压缩"
                                            : "上下文压缩失败";
@@ -2563,21 +2569,21 @@ void App::finish_foreground_turn_after_join() {
                     }
                     live_assistant_.clear();
                     persist_agent_history();
-                    if (session_store) {
-                        (void)session_store->archive_idle_sessions();
-                        (void)session_store->archive_idle_sessions(
-                            0, true);
-                    }
-                    if (session_store) {
-                        auto snapshot =
-                            session_store->automatic_snapshot(7);
-                        if (!snapshot) {
-                            append_entry(
-                                Entry::Channel::system,
-                                Entry::Kind::error, "快照 · 错误",
-                                snapshot.error());
-                            system_scroll_to_bottom_ = true;
-                        }
+                    if (storage_actor_ && session_store) {
+                        // DB-03：回合末冷归档与 btrfs 快照投递到 StorageActor 后台线程，
+                        // UI 主线程仅 O(1) 投递不执行 syncfs/btrfs/VACUUM；同 key 自动合并防堆积。
+                        jing::SessionStore *sp = session_store.get();
+                        storage_actor_->post("turn_maintenance", [sp]() {
+                            if (!sp) return;
+                            (void)sp->archive_idle_sessions();
+                            (void)sp->archive_idle_sessions(0, true);
+                            auto snap = sp->automatic_snapshot(7);
+                            if (!snap) {
+                                std::fprintf(stderr,
+                                    "jing: background snapshot failed: %s\n",
+                                    snap.error().c_str());
+                            }
+                        });
                     }
                     if (cancelled && agent) {
                         const std::vector<std::string> recovered =
@@ -2691,8 +2697,11 @@ void App::launch_worker(std::string wish) {
         worker_state_ = state;
         agent->set_account_token(account ? account->token() : "");
         jing::Agent *worker_agent = agent.get();
+        jing::SessionStore *turn_store = session_store.get();
+        const std::string turn_sid =
+            turn_store ? turn_store->current_id() : std::string{};
         worker_ = std::thread([this, wish = std::move(wish),
-                               worker_agent, state] {
+                               worker_agent, turn_store, turn_sid, state] {
             try {
                 (void)worker_agent->run_turn(wish);
             } catch (const std::exception &error) {
@@ -2713,6 +2722,26 @@ void App::launch_worker(std::string wish) {
                     .kind = jing::AgentEventKind::turn_finished,
                     .title = "景",
                     .text = {}});
+            }
+            // R5 DB-03：回合末历史落盘在回合 worker 线程内完成（finished 置位之前），
+            // 与 RPC 在 worker 回调落盘同一模式——UI 主线程收到 finished 时历史已落盘，
+            // 但 UI 主线程零全量序列化、零压缩、零 SQLite 写事务阻塞。
+            if (turn_store != nullptr && !turn_sid.empty()) {
+                try {
+                    const nlohmann::json snap = worker_agent->history();
+                    bool need_resync = false;
+                    if (turn_store->save_history_snapshot_for(turn_sid, snap,
+                                                              &need_resync)) {
+                        state->history_persisted.store(true,
+                                                      std::memory_order_release);
+                        if (need_resync &&
+                            worker_agent->current_session_id() == turn_sid) {
+                            (void)worker_agent->set_history(
+                                turn_store->stored_history_for(turn_sid));
+                        }
+                    }
+                } catch (...) {
+                }
             }
             state->finished.store(true);
             wake_ui();
@@ -9376,16 +9405,17 @@ void App::flush_turn_process() {
     }
 
 void App::persist_agent_history() {
+        if (worker_state_ &&
+            worker_state_->history_persisted.load(std::memory_order_acquire)) {
+            // 本回合 worker 尾部已完成历史落盘，UI 主线程直接跳过重复序列化与写盘
+            return;
+        }
         if (session_store && agent && session_store->has_current()) {
-            const nlohmann::json local_history = agent->history();
-            if (session_store->set_agent_history(local_history) &&
-                session_store->save_agent_history()) {
-                // ARCH-6：若持久化 CAS 检测到其他写入者并发追加并做了合并，
-                // 把合并后的完整历史同步回 Agent 内存，避免下轮又用过期内存覆盖。
-                const nlohmann::json effective = session_store->agent_history();
-                if (effective.is_array() && effective != local_history) {
-                    (void)agent->set_history(effective);
-                }
+            if (session_store->set_agent_history(agent->history()) &&
+                session_store->save_agent_history() &&
+                session_store->last_history_save_forked()) {
+                // 仅在分叉保留 disk 或配对修复改写时才取回有效历史回灌，消除每回合全量二次拷贝比较
+                (void)agent->set_history(session_store->agent_history());
             }
         }
     }
@@ -10245,16 +10275,16 @@ void App::drain_events() {
                                 context_usage_valid_ = true;
                                 if (session_store &&
                                     session_store->has_current()) {
-                                    (void)session_store->set_prompt_tokens(
-                                        static_cast<std::uint64_t>(
-                                            prompt));
-                                    if (agent) {
-                                        (void)session_store
-                                            ->set_context_window_cursor(
+                                    (void)session_store->run_write_batch([&]() -> bool {
+                                        (void)session_store->set_prompt_tokens(
+                                            static_cast<std::uint64_t>(prompt));
+                                        if (agent) {
+                                            (void)session_store->set_context_window_cursor(
                                                 agent->context_prefix_start(),
-                                                agent
-                                                    ->context_bytes_per_token());
-                                    }
+                                                agent->context_bytes_per_token());
+                                        }
+                                        return true;
+                                    });
                                 }
                             }
                         }
@@ -10270,10 +10300,12 @@ void App::drain_events() {
                                  Entry::Kind::process, "上下文 · 压缩",
                                  event.text);
                     if (session_store && session_store->has_current()) {
-                        (void)session_store->set_prompt_tokens(0);
-                        (void)session_store->set_context_window_cursor(
-                            0, agent ? agent->context_bytes_per_token()
-                                     : 0.0);
+                        (void)session_store->run_write_batch([&]() -> bool {
+                            (void)session_store->set_prompt_tokens(0);
+                            (void)session_store->set_context_window_cursor(
+                                0, agent ? agent->context_bytes_per_token() : 0.0);
+                            return true;
+                        });
                     }
                     system_scroll_to_bottom_ = true;
                     request_frame();

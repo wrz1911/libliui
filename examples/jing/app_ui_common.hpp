@@ -1053,6 +1053,7 @@ struct SessionTag {
 
 struct AgentWorkerState {
     std::atomic<bool> finished{false};
+    std::atomic<bool> history_persisted{false};
 };
 
 std::string format_token_count(std::uint64_t tokens);
