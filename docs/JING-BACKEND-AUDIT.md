@@ -1,0 +1,300 @@
+# 景与 Libliui 后端问题审计与重构路线图（JING-BACKEND-AUDIT）
+
+> 文档状态：**正式施工基准（Living Document）**
+> 审计基线 commit：`ccde672`（第 63 批压缩与 RPC 历史紧急修复之后）
+> 适用仓库：`/home/wrz/jing/libliui`
+> 维护规则：每完成一个改进批次，必须在本文件第 6 节进度表记录状态、commit hash 与验证结果，并同步更新第 3 节对应问题编号的状态。后续后端改进严格按本报告的批次顺序与依赖逐步推进。
+
+---
+
+## 0. 审计范围、方法与证据分级
+
+本次审计覆盖景（Jing）后端全链路及 Libliui 原生支撑层：
+
+- **对话与状态**：`examples/jing/agent.cpp`、`session_store.cpp`、`main.cpp`、`app_window_core.cpp`、`goal.cpp`。
+- **存储与数据安全**：SQLite 表结构/事务/索引/FTS5、`session_state.history` 压缩快照、冷归档（`archive`）、artifacts/`blobs`、备份（`backup_agent.cpp`、`backup.cpp`、`git_history.cpp`、`state_backup.cpp`）、会话检索/合并（`session_recall.cpp`）。
+- **工具链与进程作业**：shell / shell_tty / 后台 jobs / fs_* 句柄与编辑 / process_* / fs_watch / tool_create 自建工具 / 审批与沙箱（landlock、cgroup）。
+- **网络与模型调用**：`src/net/http.cpp`（libcurl 封装）、SSE 解析、超时与取消、重试与 fallback、账号/Files/搜索接口、token 统计与日志。
+- **原生服务与 IPC**：`unixd`（`src/unixd/main.cpp` 3475 行、systemd user unit）、`src/unix/` 与 `include/libliui/unix/` C/C++ ABI、远端 Provider 客户端。
+- **Agency / LAP 与线程边界**：`src/agency/agency.cpp`、`src/core/detail/agency/`（protocol/world）、世界快照投影（`app_world_projection.cpp`）、UI 主循环与 worker 同步、远端会话客户端（`app_remote_client.cpp`、`app_rpc_server.cpp`）。
+
+审计方式：5 路独立只读源码深读（每路产出带行号的证据清单）+ lead 对跨子系统状态机的独立核查与交叉复核。其中第 62、63 批已配合真实 DeepSeek API 与全新 SQLite 库做过线上实测复现。
+
+**证据标记约定**：
+- `[实测]`：已通过真实 API、真实进程运行或脚本等价复现确认的现象。
+- `[码]`：已通过源码逐行阅读确认的机制与代码路径（行号对应基线 commit，后续改动可能漂移，以函数名为辅）。
+- `[推]`：依据内核、systemd、SQLite、libcurl 语义推断，尚未在本机压测复现，实施前需先验证（文中给出验证方法）。
+
+**总目标与约束**：
+1. **用本地算力换效率、换稳定性**：用户明确「本地 CPU/内存/磁盘开销不用省，本来就该充分利用本地计算」。设计优先采用预计算、缓存、并行异步 IO、单写者串行化、内存池、预校验与冗余对账，而不是抠本地资源。
+2. **允许大改**：用户明确授权修改架构、数据库 schema、IPC 协议以及公开 ABI（`include/`）。
+3. **稳定性优先于前端美化**：本阶段不投入前端视觉工作，所有批次以后端不变量与可测试判据验收。
+4. **安全边界**：施工与测试全程不得干扰用户桌面 KWin（以当时实际 PID 为准），集成测试一律在独立虚拟 KWin 或 `--mode rpc` 无头环境运行；凭证 token 绝不打印明文；旧库清理须经用户授权。
+
+---
+
+## 1. 总体诊断：五个跨子系统「根病」
+
+单点 bug 修不完，是因为以下 5 个结构性根病不断制造新 bug。重构优先消灭根病，而不是在症状上无限打补丁。
+
+### G1. 状态多副本 + 多进程共享同一 SQLite 的架构冲突（地基级）
+
+- **多进程刻意共享一个数据库文件** `[码]`：`main.cpp:2880` 注释明确设计为本地窗口与 `--serve` 远程会话服务器同时运行、共享状态目录与 `jing.sqlite3`；每个 host 窗口使用独立锁文件 `jing-host-<name>.lock`（`app_ui_common.cpp:2233-2239`），`flock` 互不互斥。
+- **每进程各持一份内存缓存与一份 Agent** `[码]`：`SessionStore` 缓存 `current_id_`、`entries_`、`history_`、`history_versions_` 及模型/权限设置；写库靠 `MAX(seq)` 撞 UNIQUE 约束后重算（`session_store.cpp:6057-6095`）与 `history_version` CAS 补救。
+- **双份模型历史靠调用方手动同步** `[实测]`：`Agent::history_` 与 `SessionStore::history_` 是两份独立 JSON 数组，后者不随 `append()` 更新（`session_store.cpp:1904,4382,6581-6588`）。GUI 靠 `App::persist_agent_history()` 手动同步；RPC 路径此前漏调导致把空数组写库覆盖真实历史（第 63 批已紧急补 4 处同步，但「靠调用方自觉同步两份历史」的结构隐患仍在——任何新入口都可能再次漏调）。
+- **事后指纹合并 `merge_diverged_histories` 是数据损坏放大器** `[码][实测等价复现]`：版本号分叉（`cur_version != expected`）时（`session_store.cpp:6497`），取最长公共前缀 `common`，以 `disk` 为底向尾部追加 `local[common:]`（`session_store.cpp:6331-6412`），会产生：
+  - **孤儿或错位 tool 消息**：`local` 的 `assistant(tool_calls)` 若因指纹命中 `disk` 旧位置被跳过，而配对 `tool` 结果按 `tool_call_id` 判断不在 `existing_tool_ids` 被追加到末尾，后面隔着其它 user/assistant 消息，下轮必报 API 400；
+  - **复活已删历史 / 抵消压缩**：对端做了 `compact` 或 `truncate`（前缀改变，`common` 很小甚至为 0）并推进版本，本端把本地未删的旧历史重新拼回末尾；
+  - **多模态消息误互删**：`msg_fingerprint` 只处理字符串 `content`，数组形式的图片/多模态 user 消息 `content` 非 string 时指纹退化为 `"user\n"`，不同图片消息被当成同一条互删；
+  - **复杂度 O(N·M)** 全量指纹比对，长会话冲突时极慢。
+
+### G2. 会话归属与异步执行解绑（串台根病）
+
+后端大量使用「执行那一刻去读全局 `current_id_` / `tag->id`」决定写哪个会话、跑哪份定时器，而异步任务（排队消息、后台 job、定时器）创建时没有绑定不可变的归属会话 ID：
+
+- **排队消息无 `session_id`** `[码]`：`main.cpp:1154` 的 `struct QueuedPrompt` 没有 `session_id` 字段。多客户端共用全局 `current_id_` 与同一个 `Agent`；客户端 A 的 prompt 排队后，若期间客户端 B 执行 `session.open` 切走会话，`item.wake` 放行队列时直接把 A 的消息 append 并执行在 B 的会话里（`main.cpp:1535-1560`）。排队期间手动切会话也有同类风险。
+- **后台 job 跨会话串台** `[码]`：`Agent::jobs_` 挂在共享 `Agent` 上，`set_history`（`agent.cpp:4090`）不清 jobs；A 会话启动的后台 shell 完成或输出事件触发回调时，RPC（`main.cpp:930,963`）与 GUI（`app_window_core.cpp:10397`）都 `store.append` 到切换后的当前会话 B，B 会话还能 `shell_poll`/`shell_stop` 操作 A 的 job。
+- **定时器跨会话触发并覆盖目标会话定时器存储** `[码]`：
+  - GUI 部分切会话路径（如 `app_panels.cpp:17` 等）改 `tag->id` 和 history，**未调用 `reload_timers()`** → A 的 `timers_` 留在内存里在 B 会话被 `App::maybe_fire_timer`（`app_window_core.cpp:2929`）触发；持久化时 `timer_save` lambda 又按动态 `store.current_id()`（`tag->id`）写入 `session_timers:<B>`（`main.cpp:3867`），**把 B 自己的定时器列表直接覆盖掉**。
+  - 即便调了 `reload_timers()`，它也会把 `timers_` 整体替换为当前会话列表（`agent.cpp:6438`），非当前会话定时器被卸载出内存，离开期间到期不触发。
+- **备份队列归属漂移** `[码]`：`job_service.cpp:119,488` 的 submit/retry 使用动态 `current_id()` 改写任务归属会话。
+
+### G3. 回合生命周期「三轨状态」与无锁共享 `Agent`（并发 UB 根病）
+
+- **「假空闲」窗口：业务事件先于线程收尾发出** `[码]`：
+  - `Agent::run_turn_impl` 在内部就 `emit(turn_finished)`（`agent.cpp:11264` 等），随后 `run_turn_with_media` 还要执行 `mark_background_jobs`、`cleanup_files`、`cleanup_tool_runs` 并清 `abort_requested_`（`agent.cpp:9213-9222`）；GUI `launch_worker` 等 `run_turn` 返回后才置 `state->finished`（`app_window_core.cpp:2585,2605`）。
+  - 但 GUI `drain_events` 处理 `turn_finished` 时**立刻把 `busy_ = false`**（`app_window_core.cpp:10439`），并在 `worker_.join()` 之前调 `persist_agent_history`（`10454`）。`Agent::history()` 返回无锁 `const json&`（`agent.hpp:588-590`）被深拷贝；CAS 合入分歧结果时还会调 `agent->set_history`（`app_window_core.cpp:9229`）写 `history_`——与仍在收尾的 worker 线程并发读写，构成**数据竞争 UB**。
+- **三轨状态互相不同步**：`busy_`（GUI 成员）、`running`（RPC 原子布尔）、`state->finished`（worker 内部标记）各自置位；RPC `event` 回调在 `turn_finished` 里先同步写 SQLite 再 `running.store(false)`（`main.cpp:1017-1023`），早于 worker 线程体末尾。
+- **RPC 主循环内直接做阻塞/并发操作** `[码]`：
+  - `compact` 命令（`main.cpp:1890-1905`）只查 `running`/`queued_prompts`，**不查 `worker.joinable()` 也不 join**，直接在 RPC 主循环线程调 `agent->compact_now()`——既可能和未退出 worker 并发操作同一 `Agent`，又把整个 RPC 主循环（含其它客户端的 `abort`、审批、断开连接、退出信号处理）**阻塞一整次真实模型摘要请求**。
+  - `settings.set`（`main.cpp:1964,2057`）只看 `running` 就 `apply_session_settings` → `set_history`；`session.open`（`2456`）在主循环 `worker.join()` 同步阻塞，再同步 `switch_to` + 冷归档解冻 + 解压全量 history；`artifact.read`（`2133-2151`）在主循环同步读最多 16MiB 并 base64。任一慢操作都卡死所有客户端与定时器泵。
+- **`timer_pump` 裸指针 UAF 风险** `[码]`：`app_window_core.cpp:2962-2963` 的 timer 泵线程直接读 `unique_ptr<Agent> agent`，而 UI 线程在 `2681,2687` 执行 `agent.reset()`/移动赋值，二者无同步；泵 CV 谓词只看 `stop.stop_requested()`（`2997-3000`），新定时器设置后不唤醒泵，延迟可达 0.5~1s。
+- **`Agent` 内部锁覆盖不全**：`Agent` 只有 `event_mutex_`、`queue_mutex_`、`jobs_mutex_`、`timers_mutex_`，**`history_`、`settings_` 等核心字段无锁**；`files_` 是无锁 `std::map`（`agent.hpp:938`）跨线程访问无保护；`spawn_background` 每次新建线程只 push 不回收（`main.cpp:1411`）累积已结束未 join 线程栈；`JingRpcHub::accept_loop` 无连接数上限（每连接 2 线程，`app_rpc_server.cpp:399`）。
+
+### G4. 同步 IO、fsync 与大事务直接放在 UI 主线程和关键读管线程（卡顿根病）
+
+- **UI 主线程每回合末跑重存储收尾** `[码]`：`app_window_core.cpp:10454-10470` 在 UI 线程同步做 `persist_agent_history`（至少 5 次全量 JSON 深拷贝 + 全树比较）、两次 `archive_idle_sessions` 和 `automatic_snapshot`。冷归档全程持全局 `recursive_mutex` 跑跨库大事务且增量≥2000 就做 FTS optimize 和 `VACUUM`（`session_store.cpp:2647`）；快照在 UI 线程做 `probe_reflink`、`SQLITE_CHECKPOINT_TRUNCATE`、`syncfs`（整挂载点刷盘）并 `posix_spawnp("btrfs")` 阻塞 `waitpid`（`storage_capabilities.cpp:70-211`）。
+- **history 全量读写放大与 fsync 风暴** `[码]`：`save_history_cas_merge`（`session_store.cpp:6486-6515`）**即使版本号没冲突也先 SELECT 整个磁盘 blob 解压 + `json::parse` 再丢弃**，随后全量 `dump()` + zstd 压缩 + 重写整行 blob + 提交 fsync；外层再叠加多份深拷贝。`append` 每条独立 `BEGIN IMMEDIATE` 事务（`6045-6160`），`operation` 开始/结束各一次 autocommit 且 `finished_at` 变化也触发全字段 FTS 重建（`1191,2965`），单工具往返约 5~7 次 fsync。
+- **流式 shell 输出在 `synchronous=FULL` 下逐 chunk 同步落库反压** `[码]`：shell 读管线程 emit 时持 `event_mutex_` 同步跑回调（`agent.cpp:4447,4068`），RPC 每 chunk 写库（`main.cpp:930`）、GUI 在 UI 线程逐 chunk `append`（`app_window_core.cpp:10309`），每次 `fsync` + 脱敏扫描。磁盘写跟不上子进程输出时读管被拖慢 → 管道写满 → 子进程阻塞，且 2s 未结束退化为后台 job。
+- **更多 UI 同步阻塞点** `[码]`：
+  - 发消息在 UI 同步 `append` + 全量 checkpoint（每会话保留 64 份全量压缩 history，`session_store.cpp:504`；`app_window_core.cpp:2484-2490`）；切会话在 UI 串行存旧 history、`thaw_archived_session` + `load_current`（默认 1000 条事件 + 全量解压 parse history）+ `set_history` 深拷贝（`app_window_core.cpp:1975-2003`）；导出在 UI 逐个 `pread` artifact；启动开窗前主线程同步两轮归档、保留扫描并跑 `git rev-list` 子进程（`main.cpp:3370-3403`）。
+  - 面板每 500ms 在 UI 跑全表 `sum(length(text))`（`app_window_core.cpp:7445`）；DB `open()` 同步跑 `quick_check` 与 `VACUUM`（`session_store.cpp:827,2647,2789`）；后台收尾在 UI 线程 `join` worker（`app_window_core.cpp:2722`）。
+  - `SessionStore` 所有加锁方法共用一把 `std::recursive_mutex`（`session_store.hpp:612`），worker 持锁跑大事务时 UI 连只读 `current_id()` 都卡锁（`session_store.hpp:258`）。
+
+### G5. 传输与队列缺乏多路复用、无损背压和真实推送（协议与连接根病）
+
+- **模型 HTTP 无连接池、流解析与取消粗放** `[码][实测]`：
+  - `src/net/http.cpp` 每次请求 `curl_easy_init` → 阻塞 `curl_easy_perform` → `curl_easy_cleanup`（:215,276,70），无连接池、跨请求 DNS 缓存或 TLS 会话复用；流式回调 `on_chunk` 同时仍把字节全量 append 到 `capture.body`（:90）并 `malloc+memcpy` 返回（流式场景白拷一份全量 body）。
+  - `cancel()` 依赖 `XFERINFOFUNCTION` 检查标志：本机 libcurl 8.24 实测静默连接上该回调固定约 **1000ms** 一次，取消最坏约 1s 生效；未单设连接超时（默认 300s）；收到 `[DONE]` 或流内 error 后 chunk 回调仍恒返回 true（`agent.cpp:3637-3642`），服务端挂连接会白等 300s 空闲超时；`web_search`/`web_fetch`/账号请求未设 `cancelled` 回调，取消后最坏卡几十秒至数分钟（多 query 串行）。
+- **unixd 协议与线程池瓶颈** `[码]`：
+  - NDJSON 协议 `libliui-unix/0.1` **响应无请求 id**，客户端超时或收到超 16MiB 响应后不清缓冲不关 fd（`src/unix/client.cpp:160-162,277-280`）→ 迟到响应使后续请求全部错位且不重连；流式取消直接 `shutdown` 毁连接（:356）。同连接无多路复用，慢命令或 `journal`（可 `timeout_ms=0` 无限）堵死后续请求。
+  - 每连接一线程（上限 64）串行处理；文件句柄存连接私有 `RemoteFileSet`（一句柄独占一连接一线程，`file_provider.cpp:398-399`），几十个句柄打满 64 槽拒连；Provider 几乎每次操作新建连接+hello（`file_provider.cpp:607-671`）。
+  - 会话输出队列满 256 条**直接杀任务进程组**（`src/unixd/main.cpp:604-609`）而非背压；边推 base64 事件边攒全量捕获、结束再全量回传并 `dump` 后 `parse`，每次 poll 深拷贝。
+- **RPC 流式队列丢字挖洞** `[码]`：`app_rpc_server.cpp:105-133` 有界写队列（4096 行 / 8MiB）满时**直接丢弃单条 delta** 而不合并相邻文本，慢客户端流式预览出现无位置标记的空洞。
+- **LAP / Agency 假推送与 4MiB 静默漂移** `[码]`：
+  - `observe.subscribe` 只置 `subscribed_=true`（`src/core/detail/agency/protocol.cpp:226-235`）；通知只在 `libliui_agency_session_handle_json`（`agency.cpp:2323`）被取走并**捎带在下一次请求的响应里**——纯订阅者不发新请求永远收不到 `observe.event`（与文档承诺不符），客户端被迫全量轮询 `observe.snapshot`（`include` 参数被忽略恒返回全量）。
+  - `kServerOutputLimit = 4 MiB`（`agency.cpp:171`）：流水线积压超限直接 `close(fd)`，**不 flush 已生成的 `client.output` 响应**（`1285-1308`），客户端同批响应全丢并超时（此前测试偶发 `ConnectionResetError`/`BrokenPipeError` 的根因）；通知积压 4~8MiB 时 `take_notifications` 已把 `cursor_` 推进到最新，随后被 4MiB 门槛整体丢弃只回 `-32002`，且不触发 `events.dropped`（`protocol.cpp:611-639`）→ **客户端永久丢失该批增量且毫无察觉，World 状态静默漂移**。
+  - 无写租约（多客户端 `act`/`input.inject` 交错改同一 UI）；`serve_unix` 用阻塞 socket 无写超时，慢读客户端可永久卡死调用线程。
+
+---
+
+## 2. 目标架构蓝图（大改方向与 ABI 演进策略）
+
+设计主线：**「逻辑单写者 + 会话 Actor 路由 + 不可变快照分发 + 异步 IO 执行池 + 强不变量预校验」**。用本地 CPU/内存/线程预算，把串行正确性和并行吞吐同时做起来。
+
+### 2.1 进程与状态所有权模型（消灭多进程写库脑裂）
+
+- **一个状态目录同一时刻只允许一个写者进程**（后端 Session Host）：
+  - 本机桌面形态：近期在 GUI 内嵌的 `SessionRuntime` 内实现逻辑单写者；中期目标为独立常驻 `libliui_sessiond`（GUI 通过本机 Unix socket 连本机 `sessiond`，多窗口、托盘、CLI、RPC 客户端共享同一会话而不争库）。
+  - 远端/`--serve` 形态：`--serve` 后端作为该状态根目录唯一 owner（GUI 窗口不再绕过锁直写同一 DB，而是走 RPC 客户端接入）。非 owner 不再自行 `SessionStore::open` 写库。
+- **锁与租约**：实例写锁统一为按状态根目录一把唯一的写者排他锁（`jing.writer.lock`），所有写者统一抢同一把；数据库内记录 owner PID/启动时间/心跳租约用于诊断，核心保证来自 OS `flock` 唯一写者锁。
+
+### 2.2 会话路由 Actor 模型（消灭串会话与回合竞态）
+
+- **所有异步工作单元携带不可变 `session_id`**：命令信封 `SessionCommand { session_id, generation, payload }`，覆盖用户 prompt、排队 prompt、job 完成回调、timer 到期、审批回执、标题返回、compact、settings 变更。
+- **`SessionActor`**：每个活跃会话独立逻辑邮箱与状态机（`Idle → Running → Cancelling → Cleaning → Idle`）。同一会话严格按邮箱 FIFO 串行处理，**不同会话可在不同 worker 线程并行运行**。执行会话回合时绑定固定 `session_id` 与专属 `Agent`（切会话只是切换前端订阅哪个 `SessionActor` 的投影，不再把一个共享 Agent 的 `history_` 来回换血）。
+- **状态机单一事实源**：废除 `busy_`/`running`/`state->finished` 三轨并存；只有 worker 函数体（含 `cleanup_*` 与存储 barrier）**完全退出并 join 后**状态才迁移回 `Idle`。业务完成事件 `turn_finished` 与线程可复用信号 `turn_reaped` 分离。
+- **不变量前置校验**：进入持久化或发往模型的消息数组必须通过 `validate_message_invariants`：消息唯一标识、每个 `tool` 的 `tool_call_id` 与对应 `assistant.tool_calls[].id` 严格 1:1 配对、`latest_reminder` 后紧跟 `user`、合法 role 与 UTF-8。校验失败优先补齐取消占位或修复配对，绝不把非法历史发给模型制造 400 死锁。
+
+### 2.3 存储层目标模型（`StorageActor` + 事件溯源增量日志）
+
+- **单写者 IO 线程 + 只读连接池**：
+  - 写：唯一 `StorageActor` 线程持有写连接，写操作投递不可变值对象进有界队列，按「满 16 条 / 20ms / 显式 barrier（工具执行前、回合末、进程退出前）」合并单事务批量提交；`PRAGMA synchronous=NORMAL` 配合显式 barrier 处落盘，保证关键数据持久性。
+  - 读：`thread_local` 只读连接池（WAL 多读不阻塞写）+ `sqlite3_stmt` 语句缓存；UI 内存缓存改 `std::atomic<std::shared_ptr<const T>>` 不可变快照，UI 读状态零锁读取。
+- **模型历史改「增量消息追加 + 周期压缩快照」**：
+  - 新表 `session_messages`（append-only）：`(session_id, msg_seq, msg_uuid, role, payload_blob, created_at)`，每条消息 UUID 唯一，只写增量 Δ，不再每轮重写几 MB 全量 JSON。
+  - 新表 `history_snapshots`：周期用常驻复用 `ZSTD_CCtx` 物化快照供快速启动；`compact`/`truncate` 以屏障操作记录表达。
+  - **永久废除 `merge_diverged_histories` 指纹拼接**；冲突写入在单写者模型下不发生，异常冲突入 `history_conflicts` 隔离表供人工恢复，绝不自动拼坏历史。
+- **Schema 迁移与 C ABI 政策**：
+  - SQLite 用 `PRAGMA user_version` 严格递增迁移，事务内完成，迁移前自动备份；遇到未知更高 `user_version` 拒绝写入防降级破坏。
+  - 公开 C ABI（`include/`，参考 `docs/ABI-POLICY.md`，`libliui_unix` 当前 SOVERSION=0）：优先新增函数与结构体首字段 `struct_size` 尾部扩展，不改已有字段偏移；必须破坏性调整时升 `SOVERSION` 或用 `_v2` 符号 + version script 版本节点，旧符号保留 shim 包装至少一个发布周期并写明迁移说明。`examples/jing/*.hpp` 属内部 C++ 接口可直接重构。
+  - IPC 协议：`libliui-unix/0.2`、`libliui-agency/0.2` 在 `hello` 双向强校验版本与能力位（capabilities），按交集运行；新旧客户端/服务端明确回退或报错，绝不静默错帧。
+
+---
+
+## 3. 分模块问题清单（编号归档，供批次勾选跟踪）
+
+> 状态说明：`⏳` 未处理 / `🔧` 处理中 / `✅` 已修复验证（附 commit）/ `部分缓解`。编号一经分配永不复用。
+
+### 3.1 历史、存储、数据库、Artifacts 与备份（DB 系列）
+
+| 编号 | 级别 | 问题与代码证据 | 触发场景与后果 | 状态 |
+|---|---|---|---|---|
+| DB-01 | P0 | `merge_diverged_histories` 指纹拼接（`session_store.cpp:6331-6412`，冲突入口 :6497）[码/实测复现] | 并发写/压缩交叉产生孤儿 tool 400、复活已删历史、多模态图片消息误互删（content 数组指纹退化为 "user\n"） | ⏳ |
+| DB-02 | P0 | `Agent::history_` 与 `SessionStore::history_` 双份手动同步，RPC 曾漏调（第 63 批补 4 处应急）；CAS 分歧时 `persist_agent_history` 回灌 `agent->set_history`（`app_window_core.cpp:9222-9230`）[码] | 任何新入口漏同步即丢历史；合并坏数据回灌 Agent 导致后续每轮持续 400 | 部分缓解 |
+| DB-03 | P0 | UI 主线程跑全量 history 多次深拷贝保存 + 两次冷归档 + `VACUUM` + `syncfs` + `btrfs` 子进程快照（`app_window_core.cpp:10454-10470`、`session_store.cpp:2647,6621-6648`）[码] | 每回合结束界面卡顿，慢盘/多文件系统下卡数秒 | ⏳ |
+| DB-04 | P0 | 全局单 `recursive_mutex` + `synchronous=FULL` + 每 `append` 独立事务（`session_store.cpp:6045-6160`）；`put_artifact`/`read_artifact`/`search` 等不加锁直用 `db_`（`:6674`）及无锁读 `current_id_`（`:2124`）[码] | 慢写卡所有线程；跨线程无锁调用 SQLite/读写 string 构成 UB | ⏳ |
+| DB-05 | P1 | `save_history_cas_merge` 无冲突也读盘解压 parse 旧 blob（`:6486-6515`）；>64MiB 静默存明文（`:6432`）；checkpoint 每会话保留 64 份全量 history（`:504`）[码] | 写放大 O(H)、fsync 风暴、磁盘膨胀 | ⏳ |
+| DB-06 | P0 | 冷归档跨库非原子（主库 WAL、归档库 rollback journal，ATTACH 跨库事务掉电不保证原子；SQL 未加 `archive.` 前缀，`session_store.cpp:1823,4416-4565`）；手动归档只改标志不搬数据、冷归档搬数据不改标志，UI 按标志过滤致视图错位；thaw 撞主键会话永远打不开；删除会话漏删 `archived_*` 表/FTS（`:2566-2585`）致已删仍被搜出（`:6804`）[码] | 掉电丢事件、thaw 死锁会话、归档 UI 错乱、删除残留可搜出 | ⏳ |
+| DB-07 | P1 | Artifacts 无引用表：仅 `text/*` 去重；删除只查无索引 `events.artifact_id`（全表扫）且漏查 history 内 media；桌面截屏只留最新 2 张直接 unlink（`app_world_projection.cpp:2038`），history 仍引用旧图（`session_store.cpp:5994`）致后续轮降级占位；配额满 >16KB 原文静默砍成 2KB 预览（`:6080`）；blobs 写后未 fsync 目录（`:5729`）[码] | 模型上下文里的图片莫名消失；大工具输出静默丢原文；掉电 blob 悬空 | ⏳ |
+| DB-08 | P1 | `session_merge_json` 只往 `events` 追加不更新模型 history（`session_recall.cpp:453-457`），且逐条独立事务非原子 [码] | 合并会话 UI 看得到模型看不到；中途失败留半截、重试重复插入 | ⏳ |
+| DB-09 | P1 | FTS 为普通非 external-content 表手工同步；operation 更新 `finished_at` 也全字段重建 FTS（`:1191`）；检索 <3 码点或 FTS 空结果走 `LIKE '%..%'` 全表扫且只搜 2KB preview 漏全文（`:6783,6837`）；`UNION ALL` 后统一排序未先 LIMIT [码] | 中文 1~2 字搜索全库慢扫且漏结果；写放大 | ⏳ |
+| DB-10 | P1 | 备份一致性：`git_backup_mutex` 仅进程内（`backup.cpp:22`），`git_history.cpp:303-311` 轮转不持锁 rename 活动 bare 库；`before_tool` 同步全工作区 `git add -A`+commit（`backup.cpp:320`）；`state_backup` 先备主库再 blobs 再归档库非同一时刻快照（`state_backup.cpp:357-392`），blobs 仅按 size 硬链接（`:249`）[码] | 并发备份/轮转损坏 git 库；工具前全仓 commit 卡回合；跨库备份恢复错位 | ⏳ |
+| DB-11 | P2 | DB 未设 `auto_vacuum`/`wal_autocheckpoint`；语句每次临时 prepare/finalize 无缓存（`session_store.cpp:416`）；`summaries_` 缓存无 `data_version` 失效检测；`events` 缺 `artifact_id`/`kind` 索引；PRAGMA 现状 WAL、`synchronous=FULL`、cache_size=64MiB、mmap_size=256MiB、busy_timeout=5s（`:917`）[码] | 文件只涨不缩；prepare 开销；多窗口列表陈旧 | ⏳ |
+
+### 3.2 会话并发、生命周期与 RPC 多客户端（CC 系列）
+
+| 编号 | 级别 | 问题与代码证据 | 触发场景与后果 | 状态 |
+|---|---|---|---|---|
+| CC-01 | P0 | 排队消息 `QueuedPrompt` 无 `session_id`（`main.cpp:1154`），放行按动态 `store.current_id()` 写库与执行（`:1535-1560`）[码] | 排队期间切会话或另一客户端 `session.open`，消息串入别的会话执行 | ⏳ |
+| CC-02 | P0 | `Agent::jobs_` 跨会话共享不隔离；后台 job 输出/完成事件写当前 `current_id()`（`main.cpp:930,963`、`app_window_core.cpp:10397`）[码] | A 的后台任务日志/结果串进 B 会话历史；B 可 poll/stop A 的任务 | ⏳ |
+| CC-03 | P0 | GUI 部分切会话路径不 `reload_timers()`，`timer_save` 按动态 `current_id()` 写 `session_timers:<id>`（`app_panels.cpp:17`、`main.cpp:3867`）；非当前会话 timer 卸载出内存（`agent.cpp:6438`）[码] | A 定时器在 B 会话触发并覆盖 B 定时器存储；离开会话的提醒漏触发 | ⏳ |
+| CC-04 | P0 | 「假空闲」窗口：`turn_finished` 在 `run_turn` 内部 emit（`agent.cpp:11264`），UI 提前 `busy_=false` 并在 join 前深拷贝无锁 `Agent::history()`/调 `set_history`（`app_window_core.cpp:10439,10454`）；RPC `turn_finished` 提前 `running.store(false)`（`main.cpp:1017-1023`）[码] | UI 主线程与 worker 收尾（cleanup 等）并发读写 `Agent` 状态，数据竞争 UB | ⏳ |
+| CC-05 | P0 | RPC `compact`（`main.cpp:1890-1905`）不查 `worker.joinable()`、不 join，直接在 RPC 主循环同步跑 `compact_now()` 模型请求；`settings.set` 只看 `running`（`:1964`）；`session.open`/`artifact.read` 主循环同步阻塞 [码] | 与未退出 worker 并发改同一 `Agent`；一次摘要期间整个 RPC server（含 abort/退出）卡死 | ⏳ |
+| CC-06 | P1 | `timer_pump` 线程裸读 `agent` unique_ptr 与 UI `agent.reset()` 无同步（`app_window_core.cpp:2962,2681`）；CV 谓词不监听新 timer 配置（`:2997`）[码] | 潜在 use-after-free；新定时器唤醒延迟最高约 1s | ⏳ |
+| CC-07 | P1 | 多客户端共享全局 `current_id_` 与单一 `Agent`；`spawn_background` 线程只 push 不 join 回收（`main.cpp:1411`）；`JingRpcHub::accept_loop` 无连接数上限（`app_rpc_server.cpp:399`）[码] | 多客户端互抢当前会话；高频后台任务累积线程栈与句柄耗尽 | ⏳ |
+| CC-08 | P2 | `Agent::files_` 无锁 map（`agent.hpp:938`）；`RemoteSessionLink::stop` 只 SIGTERM 就无超时 join/waitpid（`app_remote_client.cpp:137-147`），`read_fd_` 锁外写与锁内读有丢失唤醒隐患 [码] | 句柄表竞争；ssh 子进程不退导致 GUI 关闭永久挂起 | ⏳ |
+
+### 3.3 模型网络、SSE 流式、重试与统计/日志（NT 系列）
+
+| 编号 | 级别 | 问题与代码证据 | 触发场景与后果 | 状态 |
+|---|---|---|---|---|
+| NT-01 | P0 | 孤儿 `tool_calls` 先写 history（`agent.cpp:11234`），取消或超工具预算直接 return false（`:10282-10288`、`:10437-10449`）不补配对 `tool` 结果；`context_history` 只滤首部孤儿 tool [码] | 多工具回合中途取消/超限后，该会话后续每次请求必返 API 400 永久卡死 | ⏳ |
+| NT-02 | P0 | 流中断丢弃全部已生成内容（`http.cpp:283-293` 非 OK 丢弃局部 stream 缓冲；`agent.cpp:3643-3669` 返回错误串）；UI 清空预览（`app_window_core.cpp:10115`）；非 2xx SSE body 先触发 `on_delta` 后报错（`agent.cpp:3697`）[码] | 长文输出九成断流即作废重跑、重复计费；网关错误文本闪现又消失 | ⏳ |
+| NT-03 | P1 | 取消靠 `XFERINFOFUNCTION`（本机实测静默连接约 1000ms 一次回调）；未单设 connect timeout（默认 300s）；收到 `[DONE]`/流内 error 不短路（`agent.cpp:3637`）；`web_search`/`web_fetch`/账号请求未设 cancel 回调（`agent.cpp:3791,3913`、`deepseek_account.cpp:299`）[码/实测] | 停止按钮反应慢约 1s；搜索取消卡几十秒；收到结束标记仍挂到空闲超时 | ⏳ |
+| NT-04 | P1 | 对不可重试 400/401/402 内层 break 后仍切下一候选模型（`model_runner.cpp:257-315`），末候选错误覆盖主根因（`:208`）；退避 `sleep_for` 不可取消（`:289`）；联网问答（`agent.cpp:10122`）与摘要（`:7051`）无重试无 fallback；`Retry-After` 只认数字秒（`:589`）；`usage["provider"]` 恒取 `settings_.provider`（`:11209`）[码] | 401 换同账号模型再失败、掩盖根因；联网模式一次 429 整轮失败 | ⏳ |
+| NT-05 | P1 | 摘要 DeepSeek 不开 `include_usage`（`agent.cpp:7030`），Kimi 的 usage 也被丢弃（`:7057`）；`web_search`/`fetch`/`files`/`models` 无指标；未采 `CURLINFO` 各阶段计时 [码] | 摘要/分块多次计费在回合统计里完全漏掉；网络握手占比不可知 | ⏳ |
+| NT-06 | P1 | SSE `erase(0, n)` O(n²) 搬移（`agent.cpp:3293-3305`）；工具增量反复构造+dump JSON（`:3523`）；`tool_call_delta` 未入 `delta_only_batch`（`:9774`）每 delta 触发整帧重绘；流式仍全量捕获 body（`http.cpp:90,303`） [码] | 长流 CPU 浪费、工具参数阶段界面频繁整帧刷新 | ⏳ |
+| NT-07 | P1 | HTTP 每次 `curl_easy_init/cleanup` 无连接池/共享 DNS/TLS 复用（`src/net/http.cpp:215,276`）；`web_search` 多 query 串行（`agent.cpp:7895`）[码] | 每次多付 TCP+TLS 握手；多查询搜索延迟叠加 | ⏳ |
+| NT-08 | P1 | RPC writer 队列满按条丢弃 delta 不合并（`app_rpc_server.cpp:105-133`）；writer 逐行 poll+write 不拼批（`:304-320`）[码] | 慢客户端流式回复出现空洞缺字 | ⏳ |
+| NT-09 | P2 | 日志仅同步 `std::println(stderr)`（`src/core/detail/core/log.cpp:15`），`min_level` 非原子且 warn/error 不检查级别（`core/log.hpp:20-38`）；cgroup 每次创建/附加打 stderr（`agent.cpp:453,518`）；GUI stderr 多被丢弃 [码] | 日志格式化开销与噪声；线上现场难追溯 | ⏳ |
+
+### 3.4 工具链、Shell/作业、文件与自建工具（TL 系列）
+
+| 编号 | 级别 | 问题与代码证据 | 触发场景与后果 | 状态 |
+|---|---|---|---|---|
+| TL-01 | P0 | 孙进程漏杀：只在主 pid 未回收时发信号，主 bash 退出后孙进程持管固定等 500ms 且误标截断（`src/unix/unix.cpp:708-750`）；同时取消直接退出不补杀；`setsid` 逃逸；管道无 CLOEXEC（`landlock_sandbox.cpp:263,403-425`）[码] | 孤儿进程残留占端口/CPU；正常命令被误报 truncated；fd 泄漏给子进程 | ⏳ |
+| TL-02 | P0 | `tool_create` 仅验 schema 是对象类型（`tool_store.cpp:243`）入参不校验；工具名允许与内置 `process_list` 等重名并被内置分支遮蔽（`:26`）[码] | 坏 schema 入库后所有后续模型请求 400；自建工具命名冲突不可预期 | ⏳ |
+| TL-03 | P0 | 远端 unixd 队列满 256 条直接杀任务（`src/unixd/main.cpp:72,604-609`）；`shell.poll` 不校验属主且共享弹出队列互偷事件（`:1124-1175`）[码] | 日志突发误杀长任务；多客户端互相吞输出 | ⏳ |
+| TL-04 | P1 | 自建工具按 name 排序插中段（`tool_store.cpp:226`）；版本号 `(vN)` 拼进描述（`:352`、`agent.cpp:6768`）；每模型步全量重读磁盘 manifest 深拷贝（`agent.cpp:10623`）[码] | 新增/修改一个自建工具即打断整段前缀缓存 | ⏳ |
+| TL-05 | P1 | `tool_create` 双层 bash 包装：默认无超时（`agent.cpp:4357`）、只读模式禁用（`:7499`）、审批串含自增路径使信任永不命中每次弹窗（`app_window_core.cpp:2121`），审批只见包装串不见脚本正文 [码] | 审批轰炸、超时失控、安全审批失效 | ⏳ |
+| TL-06 | P1 | 输出预算冲突：24000 字节内联 vs 8192 折叠阈值且不含 shell（`memory_service.cpp:407-424`），8K~24K 被砍成头 1200+尾 800；包装前后及超 16KiB 共三次 `put_artifact`（`session_store.cpp:5729` 等）[码] | 预算内输出被二次折叠丢中间内容；重复哈希与写盘 | ⏳ |
+| TL-07 | P1 | 后台 job 结果完成按值深拷贝驻留（`agent.cpp:4590`），不被 poll 永不移除（仅 :4595,4662,4719 删）；`ensure_utf8` 非法字节走 dump+parse（`:2515`）；jobs 纯内存不落库 [码] | 后台任务堆积吃内存；重启后后台作业记录消失 | ⏳ |
+| TL-08 | P1 | `fs_edit` 校验后写临时文件+fsync 再 rename（`file_provider.cpp:573-599`）窗口可被覆盖；全文重读两遍哈希两次；`fs_write` 默认 offset=0 覆盖开头（`agent.cpp:5418`）；远端每操作新建 socket（`file_provider.cpp:610`）[码] | 并发外部写有覆盖竞态；远端编辑慢且易误覆盖 | ⏳ |
+| TL-09 | P1 | `process_list` 全扫 /proc 后才按 PID 截前 50（`src/unix/process.cpp:24-90`、`agent.cpp:6490`）漏新进程；`environment` 每次扫 PATH 数百次 access（`src/unix/unix.cpp:164-182`）[码] | 进程列表多老进程；环境探测慢 | ⏳ |
+| TL-10 | P2 | 备份队列 worker 每 500ms 空醒且去重前先算配置（`job_service.cpp:384-391`），结果 >8MiB 直接丢弃（`:666`）[码] | 空转 CPU；备份结果无声丢失 | ⏳ |
+
+### 3.5 `unixd` 与 Libliui 原生服务层（UX 系列）
+
+| 编号 | 级别 | 问题与代码证据 | 触发场景与后果 | 状态 |
+|---|---|---|---|---|
+| UX-01 | P0 | 文件锁裸阻塞 `flock(LOCK_EX)` 无超时不查断开（`src/unixd/main.cpp:2554-2565`），客户端 15s 超时放弃；同连接重复锁同路径自死锁 [码] | 每次锁超时留一个永久卡 flock 的线程与 fd；积满 64 槽全服务拒连 | ⏳ |
+| UX-02 | P0 | `accept4` 非 EINTR 错误直接 break 并 `return 0`（`src/unixd/main.cpp:3415-3420,3474`），systemd `Restart=on-failure` 不拉起；每轮只 accept 一个；无 `LimitNOFILE` [码] | 瞬时 EMFILE 就退出且 systemd 不重启，杀掉全部远端会话 | ⏳ |
+| UX-03 | P0 | 取消只杀主 pid，主 shell 回收即停发信号（`src/unixd/main.cpp:812-840`、`src/unix/unix.cpp:717-740`）；cgroup 失败静默裸跑（`main.cpp:194-202`），cgroup 生效 release 又无条件 `cgroup.kill` 误杀后台守护（`:318-321`）[码] | 孤儿孙进程逃逸或合法后台守护被误杀 | ⏳ |
+| UX-04 | P0 | 会话绑死 `owner_fd` 断连即杀（`src/unixd/main.cpp:1408-1427,3034`），5min TTL 虚设；客户端 `shell.poll` 15s 超时即抛错（`app_remote_client.cpp:447-538`）[码] | SSH 瞬断杀死远端长任务，「远端后台保活」失效 | ⏳ |
+| UX-05 | P0 | `fs_open` 无 `O_NONBLOCK` 预检（`src/unix/file.cpp:80-130`），打开 FIFO/设备文件线程永久卡内核 [码] | 远端打开一个命名管道就永久吃掉线程与槽位 | ⏳ |
+| UX-06 | P1 | `shell.input` 持 `session->mutex` 写管道/poll 最长 5s（`src/unixd/main.cpp:1257-1305`）；主线程 sweep 持 `sessions_mutex` 逐个抢 `session->mutex`（`:1469-1475,3399`）；短连接断开全表扫 owner_fd [码] | 一次慢 input 停 accept 5s（backlog 16）冻结全局 | ⏳ |
+| UX-07 | P1 | 无路径 stat（`src/unixd/main.cpp:2266`）；`directory.next` 一次一项还 base64（`:2376-2406`）；远端 `fs_watch` 全树快照轮询每文件新建连接 4 次 RPC、目录叠 N+3 次 list（`agent.cpp:2766-2818,5745-5758`）[码] | 千文件目录一次 watch poll 上万次 RPC | ⏳ |
+| UX-08 | P1 | NDJSON `read_line` 每次读 4096B 从头 find 再 erase（`src/unixd/main.cpp:344-378`、`src/unix/client.cpp:151-177`）11MiB 帧重扫约 15GB；空闲每 100ms 空醒；流式读默认 `timeout_ms=0` 忽略超时（`client.cpp:33,188-233`）[码] | 大请求 O(n²) 烧 CPU；空闲句柄空醒；挂死连接永不超时 | ⏳ |
+| UX-09 | P1 | `pipe()` 后补 CLOEXEC 漏 fd（`src/unix/unix.cpp:552-571`）、全拷 environ（`:640`）、PTY 无 close_range/resize（`:937-965`）、spawn 后才 attach cgroup 全扫 /proc（`agent.cpp:469-516`）；hello 每次重读 machine-id；commit 元数据吻合仍读 ≤64MiB（`src/unixd/main.cpp:2066`）[码] | 子进程创建 syscall 放大、fd 泄漏、元数据全中仍白读大文件 | ⏳ |
+| UX-10 | P1 | systemd unit（`contrib/systemd/libliui-unixd.service`）`ProtectSystem=strict`/`PrivateTmp=yes`/`ProtectControlGroups=yes` 且无 `Delegate`；journal 未用 `add_match` 原生过滤（`journal_query.cpp:406-503`）可 `timeout_ms=0` 无限；procfs 按 st_size 判 EOF（`src/unix/file.cpp:238`）[码+推] | `[推]` /home 只读致远端写 EROFS 与 cgroup 限额失效（实施前本机实测验证）；journal 慢查询永久占连接 | ⏳ |
+| UX-11 | P1 | 本地 C ABI（`libliui_unix.so`）无 cgroup 保护（仅 unixd 有）；客户端超时后 socket 状态不可信未统一关闭重连（`src/unix/client.cpp`）[码] | 本地与远端故障语义分裂 | ⏳ |
+
+### 3.6 Agency / LAP、世界投影与 UI 事件循环（AG 系列）
+
+| 编号 | 级别 | 问题与代码证据 | 触发场景与后果 | 状态 |
+|---|---|---|---|---|
+| AG-01 | P0 | LAP `observe.desktop` 在 UI 线程 `server_poll` 内同步执行 `desktop_observe_result`，`timeout_ms` 至 60000 持 `desktop_session_mutex_` 等帧并同步 OCR（`app_world_projection.cpp:1833-1846,1971`）[码] | 任意同 uid 客户端发大 `after_seq` 请求即冻结景窗口与审批最长 60 秒 | ⏳ |
+| AG-02 | P0 | 4MiB 限流直接 close 丢弃未 flush 响应 + 4~8MiB 通知积压静默丢增量且游标已推进（`src/agency/agency.cpp:171,204-205,693,1056-1136,1285-1308`、`protocol.cpp:611-639`）[码] | 批量请求或大 blob.read 导致连接被关、同批响应丢失；订阅者静默漏事件后状态漂移（此前 ConnectionReset 根因） | ⏳ |
+| AG-03 | P1 | `observe.subscribe` 假推送只在下次响应捎带、`include` 被忽略；通知与快照多次 `parse(dump())` 和整串拷贝（`protocol.cpp:208-235`、`agency.cpp:185-188,2323-2330`、`world.cpp:495,573`）[码] | 客户端只能全量轮询；单次快照多次序列化放大 CPU/内存 | ⏳ |
+| AG-04 | P1 | Agency 未挂入 `sd_event`，由 `agency_pump_` 每 `sleep_for(16ms)` post 任务在 UI 线程执行（`app_world_projection.cpp:2118-2131`）；`wake_ui` 每事件 post 不合并；`Loop::process_posts` 无限排空（`src/core/detail/core/loop.cpp:354-368`）[码] | 空闲常驻 62Hz 唤醒 UI；高事件率下重复空跑抢 Wayland 输入绘制时间 | ⏳ |
+| AG-05 | P1 | `World::remove_node` 每次 erase 后 O(N) 重建索引（`world.cpp:513-517`），切会话清千节点 O(N²)；`sync_world` 先算 layout 再判 dirty（`app_world_projection.cpp:2134`）、`request_frame` 恒置 dirty；`set_node` 比较前构造全串并重 parse `action_details` [码] | 长会话切会话与刷新大量不必要分配与 O(N²) 计算 | ⏳ |
+| AG-06 | P1 | 多客户端无写租约/`expected_seq`（`protocol.cpp:67-69`）；`serve_unix` 阻塞 socket 无超时写（`agency.cpp:150-167,2443`）；`World`/`Protocol` 无锁，后台 serve 与 UI 并发写会竞争 [码] | 两个自动化客户端交错控制 UI；慢客户端卡死 serve 线程 | ⏳ |
+| AG-07 | P1 | 远端会话操作在 UI 同步发请求与多页拉取（`app_window_core.cpp:1469,1951,8996-9045` 单次 15s，多页无上限）；`SshTunnel` 100ms 轮询且 fork 后做 std::string 分配（`app_remote_client.cpp:349,377`）[码] | 慢远端卡 UI 15 秒起；多线程 fork+malloc 死锁风险 | ⏳ |
+| AG-08 | P2 | 周期 timer 按 `Clock::now()+delay` 重排漂移（`src/core/application.cpp:129-132`）；滚动 16ms sleep 线程（`app_composer.cpp:1275`）；LAP `artifact.read` 允许 16MiB 但 base64 后超 4MiB 必报 -32002（`app_world_projection.cpp:740`）[码] | 定时漂移；大 artifact 经 LAP 读取必失败 | ⏳ |
+
+---
+
+## 4. 分批实施路线图（R1 → R12）
+
+执行原则：
+1. **先止血保命，再换引擎**：R1~R4 先用局部、高确定性的改动根治「会话 400 死锁、跨会话串台/丢历史、并发 UB、断流丢文与漏账」，每步用回归测试锁死，不在烂地基上做危险大迁移。
+2. **每批独立可编译、可验证、可推送**：每批通过后 commit & push，并更新本文第 3 节问题状态与第 6 节进度表。
+3. **本地算力优先投入在并行与缓存上**：异步 IO 线程池、只读连接池、连接复用、内存池/缓冲复用、后台维护线程全部用上，不再让 UI 主线程或网络/管道读线程做同步 fsync 与子进程等待。
+
+| 批次 | 名称与目标 | 覆盖问题 | 主要改动内容 | ABI / Schema 影响 | 验收标准 |
+|---|---|---|---|---|---|
+| R1 | **历史与工具配对保命批**（杜绝 400 死锁与合并损坏） | DB-01、NT-01、TL-02（schema 预检） | ① Agent 工具执行加 RAII/集中收尾守卫，任何取消/超预算/异常返回前都为未配对 `tool_call_id` 补「已取消未执行」`tool` 结果；② 新增消息序列配对与顺序校验修复函数，在 `set_history`、加载持久化历史与 `rebuild_messages` 前保证 1:1 配对与合法顺序；③ 彻底废除 `merge_diverged_histories` 指纹拼接——版本冲突时保留完整合法快照并做配对修复，冲突方原数据存隔离备份，绝不拼接不同时间线；④ `tool_create` 写入前做 JSON Schema 结构元校验与全工具名（含内置全名）查重，坏 schema/重名拒绝落盘 | 纯内部 C++，不动公共 ABI 与 DB schema | 单测：多工具回合中途 cancel / 超工具预算后配对 1:1 且下轮真实 API 不返 400；随机分叉/压缩交叉 fuzz（≥500 组）零孤儿 tool、零复活已删历史；坏 schema 与内置重名拒绝 |
+| R2 | **会话隔离与异步归属绑定批**（根除跨会话串台） | CC-01、CC-02、CC-03、CC-08（files_ 锁） | ① `QueuedPrompt` 等排队/延迟结构体强制携带创建时 `session_id`，放行前切到或定向到归属会话执行；② 每个后台 job 绑定不可变 `session_id`，`shell_jobs`/`shell_poll`/`shell_stop` 按会话隔离，job 输出/完成事件携带归属 `session_id`，UI/RPC 落库按事件归属会话定向写入（新增 `SessionStore::append_for(session_id, ...)` 或等价接口）；③ 定时器持久化/加载绑定固定 `session_id`，切会话同步刷新或独立调度，绝不写进别的会话 `session_timers:<id>`；④ `files_` 加互斥锁 | 纯内部 C++ | 多客户端 RPC 测试：A 排队消息在 B 切会话后仍写进 A；A 后台 job 完成时切在 B，B 历史/事件零污染；A 定时器触发不覆盖 `session_timers:B` |
+| R3 | **回合状态机与 Agent 并发安全批**（消灭假空闲 UB 与 RPC 阻塞） | CC-04、CC-05、CC-06、CC-07 | ① `Agent` 增加 `history_mutex_` 保护 `history_` 及窗口游标，`history()` 提供加锁快照拷贝（新增 `history_snapshot()` 或改返回类型同步所有调用点）；② 移除 `turn_finished` 回调提前 `busy_=false`/`running.store(false)`，只在 worker 完全收尾退出并 join 后归空闲；③ RPC `compact` 改走异步 worker 通道（同状态机互斥），`settings.set`/`session.open`/`artifact.read` 加 join/代际保护或异步化，主循环只做非阻塞派发；④ `timer_pump` 不再裸读 `agent` 指针，CV 谓词加 timer 代际计数；⑤ `spawn_background` 改有界线程池，`JingRpcHub` 加最大连接数上限（默认 64） | 内部 C++（`examples/jing/*.hpp` 内部签名可调，不动 `include/`） | 并发压测 200 轮「回合中切会话/compact/abort/settings.set」零 crash/UB；RPC 压缩摘要进行中其它连接的只读状态查询不被整轮摘要卡死；线程与连接上限生效 |
+| R4 | **网络流式稳定、重试门控与用量台账批** | NT-02、NT-03、NT-04、NT-05、NT-08、NT-09（部分） | ① SSE 缓冲改偏移读+定期 compact、memchr 切行去 O(n²)；② 收到 `[DONE]`/流内 error 立即短路结束；非 2xx 在 header 阶段即判定不进入 `on_delta`；③ 断流时已收到纯文本保全为中断内容/草稿不静默丢弃重烧；④ `web_search`/`web_fetch`/账号/files 接取消回调与连接超时，退避改 CV 可唤醒；⑤ `ModelRunner` 门控修正：同 provider 400/401/402 不盲目切候选、汇总各候选错误码、`Retry-After` 支持 HTTP-date，摘要与联网问答纳入统一重试；⑥ 摘要所有 provider 开 `include_usage` 并将摘要/merge 的 token 计入回合累计统计（`usage` JSON 附 `summary_prompt_tokens` 等明细），新建增量表 `usage_ledger` 记录每次模型/摘要/工具 API 用量与耗时；⑦ RPC 队列满合并队尾相邻文本 delta 不挖洞；日志 `min_level` 原子化并降噪 | DB 新增 `usage_ledger` 表（增量建表兼容）；net ABI 留到 R10 | 假模型发 90% 文本后断流，UI/落库保留已生成文本；非 2xx 不闪错误预览；含摘要回合的台账 input+output 与实际请求累计完全相等；web_search 取消 <1s 生效；4xx 不误切同账号候选 |
+| R5 | **存储异步化、fsync 治理与归档安全批** | DB-03、DB-04、DB-05、DB-06、DB-08、DB-09、DB-11 | ① `StorageActor` 单写者写线程 + `thread_local` 只读连接池 + 语句缓存，写队列按 16 条/20ms/barrier 合批单事务（工具前、回合末 barrier 落盘），`synchronous=NORMAL`；② 所有公开方法线程安全（补锁或走连接归属），消灭无锁 `put_artifact`/`current_id_` UB；③ 历史快照版本一致时不读盘解压旧 blob（整数版本比对或条件 UPDATE），复用 `ZSTD_CCtx`；④ `archive_idle_sessions`/`automatic_snapshot`/`VACUUM`/optimize/导出/git 扫描全部移到后台 IO 线程池；⑤ 冷归档改「复制校验→标记→异步删源」可恢复状态机（或主库内单事务状态标记优先），归档库开 WAL、显式 `archive.` 前缀、启动对账，统一归档视图；`delete_session_tree` 清光 `archived_*` 与 FTS；⑥ `events_fts` 改 external-content + 触发器 `WHEN`，检索过滤下推先 LIMIT，1~2 字中文不裸扫全库；补 `artifact_id` 索引 | SQLite schema 兼容迁移（external-content FTS 迁移需事务重建） | 5 万 events + 10MB history 压测：回合末 UI 主线程存储阻塞 P95 <10ms；单工具往返 fsync 次数下降 ≥10 倍；归档中断对账与删除零残留测试全过；中文 1~2 字搜索命中全文 |
+| R6 | **工具链输出、进程回收与自建工具稳定批** | TL-01、TL-04、TL-05、TL-06、TL-07、TL-08、TL-09、TL-10 | ① 进程收尾对整个进程组/cgroup 升级信号直到管道 EOF 且进程组空（无 cgroup 时用进程组信号或专用 subreaper 兜底），消除 500ms 假截断与 setsid 孤儿；管道全部 `pipe2(O_CLOEXEC)`；② 统一输出预算口径消除二次折叠，一次定型入 `history_`，超限只存一份 blob 并 fsync 目录；③ 后台 job 结果落盘/引用化与闲置回收；④ 自建工具全量入参校验、审批展示脚本正文且信任键绑内容哈希、默认合理超时；⑤ **回合开始冻结工具表快照**、自建工具 append-only 追加、描述去掉 `(vN)` 版本号（版本只在 `tool_list` 返回）防前缀断链；⑥ `fs_edit` rename 前最后复核 fstat/hash，`fs_write` 非空文件未显式 offset 拒绝误覆盖；⑦ `process_list` 先轻量筛选再补详情；备份队列事件唤醒先去重再算配置 | 内部为主；若动 `libliui_unix_run_result` 所有权再按 ABI 政策扩字段 | 忽略 SIGTERM 的孙进程脚本取消后 1s 内全灭且无假截断；改/增自建工具后下一轮真实 API 前缀命中 >90% 不掉链；8K~24K 输出不被二次折叠 |
+| R7 | **unixd 稳定性急修与沙箱修正批** | UX-01、UX-02、UX-03、UX-05、UX-06、UX-10（unit 与内部点） | ① `flock` 改 `LOCK_NB` + poll 断开与超时 + 连接内路径可重入计数锁，断连统一释放；② `fs_open` 加 `O_NONBLOCK` + fstat 类型白名单防 FIFO 卡死；③ accept 循环 drain 至 EAGAIN，EMFILE 退避不退出，仅信号退出；补 `LimitNOFILE=65536`；④ `shell.input` 移出 `session->mutex` 临界阻塞，主循环清理用分片锁/try_lock 不持 `sessions_mutex` 等会话锁；⑤ 子进程 reaped 后仍对进程组兜底清理，修正 cgroup release 误杀守护；⑥ unit 修正沙箱（去 `ProtectSystem=strict` 或配 ReadWritePaths、补 `Delegate=yes` 等）——**先在本机临时 user unit 实测挂载与写权限验证 UX-10 推测再定稿** | unixd 内部 + unit 文件；0.1 协议错误码兼容小修 | 临时 socket 测试实例：80 并发抢同一文件锁超时后线程与槽位全回收不拒连；开 FIFO 立即返回；EMFILE 注入服务存活；慢 input 时其他请求延迟 <50ms；unit 下远端写 /home 实测通过 |
+| R8 | **unixd v2 多路复用协议、连接池与断线续传批** | UX-04、UX-07、UX-08、UX-09、UX-11、TL-03 | ① `libliui-unix/0.2`：定长小头（magic/ver/flags/req_id/len）+ 控制 JSON/CBOR + 裸字节 payload 去 base64，`hello` 强协商版本与能力位，0.1 NDJSON shim 保留；② 同连接多 req_id 并发 in-flight 与 cancel 帧，超时/错帧标记 poisoned 自动重连；③ `file_provider` 改 4~8 条常驻多路复用连接池；④ 会话脱离 socket，断连进 grace（默认 60s）凭 resume_token+offset 续拉；⑤ 输出三级缓冲（内存环→磁盘溢写限额→停读子进程 fd 内核背压），绝不因队列满杀任务，`shell.poll` 严格校验属主；⑥ unixd 原生非阻塞 inotify `fs.watch`（去抖合并、溢出 resync）替代全树轮询；⑦ 批量 `fs.stat_path`/`fs.list_batch`；⑧ 新增 `libliui_unix_client_v2_*` C ABI 符号（version script 新节点），旧符号保留 | unixd 0.2 协议 + `include/libliui/unix/` 新增 v2 C 函数（旧 ABI 保留） | 双栈兼容测试；单连接 32 并发乱序响应零错位；断连 5s 续传长任务零丢失；千文件 watch RPC 从上万降为单次订阅；二进制传输无 33% base64 膨胀 |
+| R9 | **存储事件溯源增量历史与单写者收口批** | DB-02、DB-07、DB-10、G1（多进程共享库） | ① 新表 `session_messages`（append-only + UUID + msg_seq）与 `history_snapshots`、`artifact_refs`，替代每轮全量重写 blob（迁移前强制备份）；② compact/截断记屏障操作；③ `artifact_refs` 同事务登记引用，后台宽限 GC 回收无引用 blob，废除截屏硬删 2 张外旧图与配额静默砍原文；④ 修复 `session_merge_json` 同步模型消息并单事务完成；⑤ 备份改同一时刻快照导出各库与 blobs（reflink 优先），Git 备份/轮转跨进程 flock 且异步合并；⑥ GUI/`--serve`/host 对同一 `state_root` 强制单写者，非写者走本地 RPC 接入不再直写 SQLite | `PRAGMA user_version` 正式迁移 + 部署单写者约束 | 老库副本迁移前后消息逐条一致；kill -9 崩溃恢复后历史满足配对不变式；history 引用图片永不误删；第二进程无法直写库而自动接入 owner |
+| R10 | **模型网络常驻连接池与高速流解析批** | NT-06、NT-07、NT-05（连接计时） | ① `src/net/http.cpp` 实现常驻 `CURLM` + 专用 reactor 线程，按 origin/凭据池化 keep-alive 连接与 easy handle，`curl_share` 共享 DNS 缓存，启用 H2/TLS 复用，禁 `Expect: 100-continue`；② `include/libliui/net/http.h` 请求结构按 `struct_size` 尾部追加 `connect_timeout_ms`/`idle_timeout_ms`/`capture_body`（默认 true 兼容）/`on_headers`，新增 eventfd 异步流句柄 C API（取消 <10ms），旧 `libliui_net_request` 走同一引擎；③ SSE 常见字段轻量提取减少全量 DOM 与 tool dump；④ 解析侧按 16ms 或 4KB 合批 delta，`tool_call_delta` 纳入 `delta_only_batch`；⑤ 采集 DNS/TCP/TLS/TTFB 指标入台账 | `http.h` 结构体 `struct_size` 尾部扩展 + 新 C 函数（向后兼容） | 同 origin 连续 20 请求新建 TCP/TLS 连接 ≤2；空闲取消到回调退出 <30ms（原实测约 1s）；大流量 SSE 解析 CPU 显著下降且逐字节无损；`capture_body=false` 生效 |
+| R11 | **Agency/LAP 0.2 真推送、背压、租约与虚拟化批** | AG-01~AG-08 | ① server fd 挂入 `sd_event` 或独立 IO 线程 epoll，删除 16ms `agency_pump_` 与滚动 sleep；`wake_ui` 原子标志合并投递；② `observe.desktop` 等长等待移出 UI（后台等帧后异步回响应）；③ 协议 `libliui-agency/0.2`（握手能力协商，0.1 兼容）：订阅主动推送、通知队列与响应队列分离、游标仅在入出站队列后推进，溢出必发 `events.dropped` 或强制快照重同步；④ 4MiB 改单响应上限 + 暂停该 fd recv 的内核背压，断开前 `close_after_flush` 写完已生成响应，写缓冲去 O(n²) erase；⑤ 落实 `include` 过滤与字段 diff，大 blob 走二进制帧/零拷贝块；⑥ 写租约 `session.lease_acquire/release`（token + 可选 `expected_seq`）；`serve_unix` 非阻塞写超时；⑦ World 内部批量增删接口一次重建索引、`action_details` 预解析缓存、先判 dirty 再 layout、消息节点视口虚拟化；⑧ 远端 `RemoteSessionLink` writer 队列异步化，`stop` 先 shutdown socket 限时 join 后 SIGKILL，fork 改 posix_spawn | Agency 0.2 协议（0.1 兼容）+ 新增少量 C API | 纯订阅不发请求 50ms 内收主动推送；慢客户端积压与批量 pipeline 不丢响应不静默漂移；大 `after_seq` 桌面观察期间 UI 不冻结；无租约第二客户端写操作被拒；切会话投影节点 O(可见数) |
+| R12 | **可观测性、异步日志与全量压测基线批** | NT-09、DB-10（对账）、全局 | ① 有界 MPSC 环形日志队列 + 后台写 `sd_journal_send`（带 session_id/turn_id/request_id 字段，非 systemd 退化批量 stderr），队列满保 WARN/ERROR 弃 DEBUG，未达级别零格式化、按模块令牌桶限流；② 模型链关键状态（请求发起、TTFT、重试、fallback、断流、取消、压缩前后 token）结构化日志（绝不记 token 明文）；③ `usage_ledger` 汇总查询与导出命令；④ 可重复后端压测套件（多客户端、慢消费者、ENOSPC 注入、进程泄漏、kill -9 崩溃恢复、随机历史 fuzz），在 ASan/UBSan 与 TSan 各跑一轮 | 内部 | ASan/UBSan/TSan 压测 0 报告；连续 1h 模拟负载（多会话/job/timer/压缩/断网）零 400 卡死、零串会话、内存无持续泄漏；台账与 HTTP usage 总量误差为 0 |
+
+### 4.1 批次依赖关系说明
+
+- **R1 → R2 → R3** 是 P0 地基三连：先保证历史合法不拼坏（R1），再保证每条消息/任务去对会话（R2），最后保证并发访问 Agent 无竞态（R3）。三批均可在不改公共 C ABI、不改 DB schema 下完成。
+- **R4** 依赖 R1 配对不变量与 R3 worker 生命周期（断流保全与重试操作历史需要一致的状态机）。
+- **R5** 在 R1~R4 之后做，此时历史写入与回合收尾已有明确 barrier 语义，引入 `StorageActor` 不会与散乱写库冲突；R9 在其异步写队列上演进增量消息表与单写者收口最自然。
+- **R6**（本地工具/进程监督）先于 **R7/R8**（unixd），成熟机制平移到 unixd v2。
+- **R10/R11** 是连接引擎与协议升级，放在业务语义稳定之后按能力协商灰度启用，避免与状态机问题叠加难定位。
+
+---
+
+## 5. 统一测试与验收纪律
+
+1. **环境红线**：
+   - 绝不触碰用户桌面 KWin（每次记录并核对原 PID）；集成测试用 `kwin_wayland --virtual --no-lockscreen --no-kactivities --no-global-shortcuts` 独立实例或 `--mode rpc` 无头。
+   - 测试状态用独立临时 `JING_STATE_DIR`；仅在用户授权时动默认目录，旧库清理需授权后执行。
+   - 真实 API 凭证只从文件内存读取，绝不打印明文；测试 prompt 控制规模与输出上限。
+2. **每批必过基线**：
+   - CTest：`jing.agent`、`jing.markdown`（涉及模块追加对应 CTest）；
+   - Python 定点（独立虚拟 KWin）：`render`、`observability`、`contract`、`smoke`、`jobs`、`process_fold`、`agency`（`LIBLIUI_EXPECT_PNG=1`）、`atspi`、`rpc_headless`；
+   - 静态检查：`check_docs_links.py`、`check-world-coverage.py`、`git diff --check`；改公共 `include/` 必须在提交说明写清 ABI 兼容策略（`struct_size` / 新符号 / SOVERSION / shim）。
+3. **专项测试矩阵（随批次固化进仓库）**：
+   - 历史不变式 fuzz：随机多工具调用、取消、compact、截断、并发分叉序列后强制满足配对与顺序不变式；
+   - ASan/UBSan/TSan 独立构建目录压测并发与存储（R3/R5/R9/R11 重点）；
+   - 性能与延迟基准：连接复用率、cancel P95、回合末 UI 存储阻塞 P95、单工具 fsync 次数、切会话耗时、RPC 吞吐与背压行为（随批次记录实测前后对比）。
+
+---
+
+## 6. 批次执行进度总表
+
+| 批次 | 状态 | 完成 Commit | 验证摘要与日期 |
+|---|---|---|---|
+| R1 历史与工具配对保命批 | ⏳ 待开始 | — | — |
+| R2 会话隔离与异步归属绑定批 | ⏳ 待开始 | — | — |
+| R3 回合状态机与 Agent 并发安全批 | ⏳ 待开始 | — | — |
+| R4 网络流式稳定、重试门控与用量台账批 | ⏳ 待开始 | — | — |
+| R5 存储异步化、fsync 治理与归档安全批 | ⏳ 待开始 | — | — |
+| R6 工具链输出、进程回收与自建工具稳定批 | ⏳ 待开始 | — | — |
+| R7 unixd 稳定性急修与沙箱修正批 | ⏳ 待开始 | — | — |
+| R8 unixd v2 多路复用协议、连接池与断线续传批 | ⏳ 待开始 | — | — |
+| R9 存储事件溯源与单写者收口批 | ⏳ 待开始 | — | — |
+| R10 模型网络常驻连接池与高速流解析批 | ⏳ 待开始 | — | — |
+| R11 Agency/LAP 0.2 真推送、背压、租约与虚拟化批 | ⏳ 待开始 | — | — |
+| R12 可观测性、异步日志与全量压测基线批 | ⏳ 待开始 | — | — |
+
+---
+
+## 附录 A：第 62、63 批已完成的相关前置改进（不重复计入 R 批次）
+
+- 回合统计改未命中与缓存互斥口径（对齐 DSH `TokenUsage`）；原生标题回调绑定固定会话 ID；shell/system prompt 统一优先 bash（commit `8b6f051`）。
+- 压缩默认比例由 80%→60% 调优为 65%→25% 并开放 5 个环境变量；预算字节剔除 `reasoning_content`；裁剪省略提示移到请求尾部；裁剪游标入 `session_settings` 持久化；默认模式单次摘要容量放宽；修复部分路径压缩后漏清 `last_prompt_tokens_` 导致的二次压缩（commit `ccde672`）。
+- 紧急修复 `run_rpc_mode` 在四处未同步 `agent->history()` 导致空数组覆盖 `session_state.history`（同属 `ccde672`，并在 `test_jing_rpc_headless.py` 加防回归断言）。根本性的双份历史合一与单写者收口列于 R5/R9。

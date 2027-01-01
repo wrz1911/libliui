@@ -1,5 +1,7 @@
 # 景（jing）——实现愿望的窗口
 
+> 后端问题审计与重构施工总图：[景与 Libliui 后端问题审计与重构路线图](JING-BACKEND-AUDIT.md)（后端稳定性与效率改进的批次执行基准文档）。
+
 > 状态：组件化浅色/深色三栏界面（ThemeSet 跟随系统亮暗）、会话恢复、实时 shell 流与 World/Agency
 > 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
 > 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续维护、
