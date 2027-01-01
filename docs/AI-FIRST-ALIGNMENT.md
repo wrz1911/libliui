@@ -442,7 +442,7 @@
 | **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 保持 1）；schema 保持 5 | L | ✅ 已完成 | `176d759`（Fresh-Agent 盲测错误 RPC 5.5→0.0，总 RPC 10.5→6.0） |
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ✅ 已完成 | `930a248`（门面无隐式接口、视图在 B 注 A 零串账、台账空 sid=0、schema=5） |
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ✅ 已完成 | `33fe54d`（500 并发交叉应答 0 错配、非 owner 无 id 拒绝、answered_by 留痕、TTL 准时拒绝、后台入队徽标切回可批） |
-| **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | __M3_COMMIT__（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
+| **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | `eaa5b5c`（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 路由 | L | ⬜ 待实施 | — |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⬜ 待实施（按需） | — |
 | **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 由 2 升至 3（L 批已升过一次） | M | ⬜ 待实施 | — |
