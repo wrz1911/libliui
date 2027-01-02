@@ -21,6 +21,12 @@ extern "C" const char *libliui_core_result_message(std::uint32_t result) {
         return "platform error";
     case LIBLIUI_RESULT_INTERNAL:
         return "internal error";
+    case LIBLIUI_RESULT_PERMISSION_DENIED:
+        return "permission denied";
+    case LIBLIUI_RESULT_LIMIT_EXCEEDED:
+        return "limit exceeded";
+    case LIBLIUI_RESULT_TIMEOUT:
+        return "timeout";
     }
     return "unknown result";
 }

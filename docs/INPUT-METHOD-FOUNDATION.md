@@ -110,6 +110,8 @@ LAP 是 libliui 唯一的观察/操作协议，`scripts/lap` 只是本地客户�
 
 ### 6.1 优先评估：后台剪贴板访问与 selection 持有
 
+> 状态（2027-01-02）：已落地为可选模块 `libliui_clipboard`（`ext-data-control-v1`，授权显式传入、默认拒绝，无窗口/无 Vulkan 依赖），契约见 [CLIPBOARD.md](CLIPBOARD.md)。
+
 - libliui 目前公开的剪贴板入口是活动窗口通过 data device 的文本/主选区读写，没有后台 `ext-data-control-v1` / `zwlr_data_control_v1` 访问，也没有进程退出后继续持有 selection 的公共机制。
 - 输入法实现中可下沉的是通用部分：后台读取当前选择、写入并持有 selection、文本 UTF-8 与 PNG 数据、协议可用性探测、来源/自身跳过与资源限额。这些能力对剪贴板工具、文本工具、跨设备粘贴服务都有价值。
 - 不下沉的是同步策略：设备组与版本、过期时间、COS 上传和加密、账号/设备身份、WeChat 剪贴板消息格式、词库/常用语同步等，全部留在输入法应用。

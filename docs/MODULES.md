@@ -30,6 +30,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 | 目标 | 内容 | 依赖/说明 |
 |---|---|---|
 | `libliui_image` | 图片解码/编码（当前 PNG；JPEG/WebP/GIF 待后续） | 独立 libpng 依赖；core/ui 不依赖；支持静态归档 |
+| `libliui_clipboard` | 公共后台剪贴板（ext-data-control-v1 读取/写入持有文本与 PNG，无窗口、无 Vulkan 依赖） | 依赖 wayland-client；授权显式传入、默认拒绝；当前仅共享库；见 [`CLIPBOARD.md`](CLIPBOARD.md) |
 | `libliui_net` | 同步 HTTP(S) 基础（当前 libcurl easy API） | 独立 libcurl 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_unix` | 原生 UNIX 环境探测、能力清单、shell 执行、PTY 命令执行与持久 PTY 会话 | 首版可选模块；不依赖核心、UI、Agent；不要求 systemd；独立 C ABI |
 | `libliui_unixd` | 本地 UDS 能力服务：环境探测、shell 执行、SO_PEERCRED 认证 | 可选共享服务；不依赖 UI/Agent；远程通过 SSH/PAM 转发；见 [`UNIXD.md`](UNIXD.md) |
@@ -77,6 +78,7 @@ option(LIBLIUI_BUILD_UI "Build the immediate-mode UI layer" ON)
 option(LIBLIUI_BUILD_STATIC "Build optional static libliui_core archive" OFF)
 
 option(LIBLIUI_BUILD_IMAGE "Build optional PNG image module" OFF)
+option(LIBLIUI_BUILD_CLIPBOARD "Build optional background clipboard module" OFF)
 option(LIBLIUI_BUILD_NET "Build optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_UNIX "Build optional native UNIX capability module" OFF)
 option(LIBLIUI_BUILD_UNIXD "Build optional libliui-unixd service" OFF)

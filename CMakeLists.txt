@@ -87,6 +87,7 @@ endif()
 
 option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" OFF)
 option(LIBLIUI_BUILD_IMAGE "Build the optional PNG image module" OFF)
+option(LIBLIUI_BUILD_CLIPBOARD "Build the optional background clipboard module" OFF)
 option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_UNIX "Build the optional native UNIX capability module" OFF)
 option(LIBLIUI_BUILD_UNIXD "Build the optional libliui-unixd capability service" OFF)
@@ -980,6 +981,49 @@ if(LIBLIUI_BUILD_IMAGE)
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
         target_link_libraries(libliui_image_static PUBLIC PkgConfig::PNG)
     endif()
+endif()
+
+if(LIBLIUI_BUILD_CLIPBOARD)
+    add_library(libliui_clipboard SHARED src/clipboard/clipboard.cpp)
+    add_library(libliui::clipboard ALIAS libliui_clipboard)
+    set_target_properties(libliui_clipboard PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME clipboard
+        OUTPUT_NAME libliui_clipboard
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_clipboard PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_clipboard PRIVATE
+        LIBLIUI_CLIPBOARD_BUILD=1)
+    target_include_directories(libliui_clipboard
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_clipboard PRIVATE PkgConfig::WAYLAND_CLIENT)
+    set(LIBLIUI_CLIPBOARD_PROTOCOL_OUT ${CMAKE_BINARY_DIR}/clipboard-protocols)
+    file(MAKE_DIRECTORY ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT})
+    add_custom_command(
+        OUTPUT
+            ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT}/ext-data-control-v1-client.h
+            ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT}/ext-data-control-v1.c
+        COMMAND ${WAYLAND_SCANNER} client-header
+            ${WP_DIR}/staging/ext-data-control/ext-data-control-v1.xml
+            ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT}/ext-data-control-v1-client.h
+        COMMAND ${WAYLAND_SCANNER} private-code
+            ${WP_DIR}/staging/ext-data-control/ext-data-control-v1.xml
+            ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT}/ext-data-control-v1.c
+        DEPENDS ${WP_DIR}/staging/ext-data-control/ext-data-control-v1.xml
+        VERBATIM)
+    target_sources(libliui_clipboard PRIVATE
+        ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT}/ext-data-control-v1-client.h
+        ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT}/ext-data-control-v1.c)
+    target_include_directories(libliui_clipboard PRIVATE
+        ${LIBLIUI_CLIPBOARD_PROTOCOL_OUT})
+    target_link_options(libliui_clipboard PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/clipboard/libliui_clipboard.map")
+    set_property(TARGET libliui_clipboard APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/clipboard/libliui_clipboard.map")
 endif()
 
 if(LIBLIUI_BUILD_MEDIA_LIBRARY)
@@ -2683,7 +2727,6 @@ if(LIBLIUI_BUILD_JING)
         Threads::Threads)
     libliui_add_test(NAME jing.storage_snapshot COMMAND libliui_jing_snapshot_test)
     set_tests_properties(jing.storage_snapshot PROPERTIES TIMEOUT 20)
-endif()
 
 
     add_executable(libliui_stress_r12
@@ -2748,6 +2791,7 @@ endif()
     target_link_libraries(libliui_jing_memory_test PRIVATE libliui_log_internal)
     target_link_libraries(libliui_jing_job_test PRIVATE libliui_log_internal)
     target_link_libraries(libliui_jing_snapshot_test PRIVATE libliui_log_internal)
+endif()
 
 if(LIBLIUI_BUILD_UNIXD)
     if(NOT LIBLIUI_BUILD_UNIX)
@@ -2780,6 +2824,9 @@ if(LIBLIUI_BUILD_IMAGE)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image_static)
     endif()
+endif()
+if(LIBLIUI_BUILD_CLIPBOARD)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_clipboard)
 endif()
 if(LIBLIUI_BUILD_NET)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_net)
@@ -3051,6 +3098,11 @@ if(LIBLIUI_BUILD_IMAGE)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_image_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
+endif()
+if(LIBLIUI_BUILD_CLIPBOARD)
+    configure_file(cmake/libliui_clipboard.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_clipboard.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_clipboard.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 endif()
 if(LIBLIUI_BUILD_NET)
     configure_file(cmake/libliui_net.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_net.pc @ONLY)

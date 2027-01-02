@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_clipboard_*;
+    local:
+        *;
+};

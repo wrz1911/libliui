@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、823 个 C 符号、252 个公开头文件。
+共 33 个共享库、832 个 C 符号、255 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -132,6 +132,22 @@ libliui_canvas_agency_dispatch_action_args
 libliui_canvas_agency_end_legacy_draw
 libliui_canvas_agency_set_objects
 libliui_canvas_agency_sync
+```
+
+### `libliui_clipboard`
+
+来源：`tests/clipboard/expected_clipboard_abi.txt`
+
+```text
+libliui_clipboard_item_data
+libliui_clipboard_item_destroy
+libliui_clipboard_item_kind
+libliui_clipboard_item_size
+libliui_clipboard_own
+libliui_clipboard_probe
+libliui_clipboard_read
+libliui_clipboard_result_message
+libliui_clipboard_serve
 ```
 
 ### `libliui_core`
@@ -1071,6 +1087,9 @@ include/libliui/agency_host/export.h
 include/libliui/agency_host/host.h
 include/libliui/canvas_agency/export.h
 include/libliui/canvas_agency/projection.h
+include/libliui/clipboard/clipboard.h
+include/libliui/clipboard/clipboard.hpp
+include/libliui/clipboard/export.h
 include/libliui/core/application.h
 include/libliui/core/application.hpp
 include/libliui/core/canvas.h

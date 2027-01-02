@@ -26,7 +26,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--surface", default="core",
                         choices=["core", "ui", "agency", "agency_host",
                                  "ui_agency", "canvas_agency", "image", "net",
-                                 "unix",
+                                 "unix", "clipboard",
                                  "desktop", "tray", "icons", "media"],
                         help="public include surface to snapshot")
     mode = parser.add_mutually_exclusive_group()
