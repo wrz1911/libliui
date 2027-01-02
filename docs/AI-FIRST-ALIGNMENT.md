@@ -491,7 +491,7 @@
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `d56fb70`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⏸ 按需保留（已评估暂不提前，触发条件见 §2 M5 评估记录） | 本批评估记录提交 |
 | **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `libliui_agency` `SOVERSION` 2→3（`server_desc.pending_auth_timeout_ms`）；景 RPC `answered_by` 统一 `rpc_client:` 前缀（schema 保持 5） | M | ✅ 已完成 | `2eee1de`（TTL 超时释放槽位新客户端可连、挂起回执不盲断、慢 authorize WARN、actor 非 human_ui 且 UI 显示外部代批、Notepad 关再开 4/4 真跑全过） |
-| **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ✅ 已完成（TM-step1 + ST-01；TM-step2 本阶段不启动） | 本批提交（`jing.p3t_time_pack` 5 连过：rate=0 `step(100)` 精确 +100ms、pause 1.2s 后 resume 首跳 ≤250ms 不突跳、非轮询 pause→step 滚动推进、无 SQLite 纯导出包自包含重建且 bad_pairing=0） |
+| **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ✅ 已完成（TM-step1 + ST-01；TM-step2 本阶段不启动） | `f5f18fc`（`jing.p3t_time_pack` 5 连过：rate=0 `step(100)` 精确 +100ms、pause 1.2s 后 resume 首跳 ≤250ms 不突跳、非轮询 pause→step 滚动推进、无 SQLite 纯导出包自包含重建且 bad_pairing=0） |
 
 ---
 
