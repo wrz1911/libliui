@@ -1,155 +1,79 @@
-# libliui — LLM entry point
+# libliui
 
-> 2026-12-19. libliui is a native Linux (Wayland/Vulkan, C++26) Canvas, World,
-> Agency and UI foundation. This file is a compact entry for an LLM that needs
-> to draw or build a program. Long-form contracts remain authoritative.
-> Public ABI/API is experimental (author: wrz, 2026-12-21): ABI is maintained
-> with methodology (snapshots, compile checks, indexes, diffs), not a freeze
-> target; 0.1.0 is not a compatibility promise. Compatibility here means
-> humans and LLMs can compile, run and test from public materials. Keep ABI
-> snapshot, install-smoke and ASan/UBSan tests intact.
-> AI First root positioning (2027-01-02): libliui is an Agent First conversion layer
-> for a world where humans and LLMs collaborate. Humans state wishes; agents implement
-> and must find the environment direct to use and maintain. As a conversion layer,
-> libliui makes semantic state and actions direct (no screenshot/coordinate guessing)
-> and does not dictate how upper layers use it (like Qt/GTK). Land large refactors
-> directly in experimental phase: no legacy symbol shims, no dual protocol stacks, no
-> SQL migration/ALTER scripts; bump ONLY the changed library's own SOVERSION (never
-> project(VERSION) major) and rebuild everything. See docs/PRINCIPLES.md §9–§10
-> (AI First, conversion layer, Ditan Tai implementation principles, Grant 3-layer
-> authorization primitives) and docs/ABI-POLICY.md.
+> libliui 是原生 Linux（Wayland / Vulkan、C++26）UI、Canvas、World 与 Agent 转换层框架。实验期 ABI 政策唯一真源见 docs/ABI-POLICY.md。
+> 本文件是全仓唯一文档索引：按任务给出当前权威契约入口。每个文件只维护一个主题，历史流水与旧施工图全部归档在 docs/history/（仅作追溯，不作当前契约）。
 
-## Start here
+> 本文件是全仓唯一的文档索引真源：按任务指向各主题的权威契约文件。docs/history/ 下为保留原貌的历史归档，不作为当前契约。
 
-1. Read `docs/LLM-NATIVE.md` for the design principle and acceptance checklist, and
-   `docs/PRINCIPLES.md` (especially §9 AI First / conversion layer and §10 Ditan Tai /
-   non-conflicting implementation and current-vs-planned multi-session boundaries).
-2. Use `docs/LLM-LEXICON.md` for canonical Chinese/English/API vocabulary;
-   `docs/LLM-API-INDEX.md` is the generated list of all public C ABI symbols
-   and public headers.
-   For building an application above the framework, read `docs/APP-LAYERING.md`
-   (domain library / framework / application boundaries; keep domain logic
-   headless and framework-independent).
-3. Copy or adapt a minimum program from `docs/LLM-RECIPES.md`; the smallest
-   LAP scaffold is `examples/lap-starter/README.md` (target
-   `libliui_lap_starter`).
-4. For an already running reference app, use LAP:
-   `scripts/lap probe --app build/libliui_ui_preview_demo --capture /tmp/preview.png --pretty`
-   and inspect the returned `describe`, `snapshot`, and `capture` fields.
-   The executable recipe scene is:
-   `scripts/lap probe --app build/libliui_llm_recipes_demo --capture /tmp/recipes.png --pretty`.
-5. Read `docs/AGENCY-PROTOCOL.md` before calling `act`, `input.inject`,
-   `time.control`, or `command` through `scripts/lap call`.
-6. If structured LAP observation is not enough, use the optional sidecar:
-   `scripts/lap debug --pid PID [--socket SOCKET] --pretty` (process info +
-   GDB all-thread backtrace; no new protocol or core ABI).
+## 入口与硬约束
 
-## Multi-step LAP
+- [AGENTS.md](AGENTS.md): 项目记忆与每次会话必须遵守的硬红线（工程/测试/ABI/安全）
+- [README.md](README.md): 项目门面、哲学定位与快速构建
+- [IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md): 当前代码基线实现现状：版本/SOVERSION/schema、已落地机制与真实边界
+- [OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md): 尚未拍板的开放问题与延后能力
+- [IMPROVEMENTS.md](docs/IMPROVEMENTS.md): 当前暂缓的功能改善项（非已承诺路线图）
 
-- `scripts/lap run --app APP --socket SOCKET --pid-file PID --pretty` keeps one
-  application/World alive across commands.
-- `scripts/lap session --socket SOCKET --script steps.jsonl` runs JSONL methods
-  in one LAP Session; a step can also be `{"capture":"/path.png"}`.
-- `scripts/lap call --socket SOCKET METHOD --params JSON` and
-  `scripts/lap capture --socket SOCKET --output PNG` open a new Session against
-  the same World.
-- `scripts/lap stop --pid-file PID` ends the run.
-- `scripts/lap probe` remains the one-shot describe/observe/capture entry.
+## ABI、协议与架构
 
-## One World, two doors
+- [ABI-POLICY.md](docs/ABI-POLICY.md): ABI 政策唯一真源：实验期零兼容重构、SOVERSION 铁律、快照/索引操作步骤
+- [AGENCY-PROTOCOL.md](docs/AGENCY-PROTOCOL.md): LAP 0.3 线协议权威规范：World 模型、传输、授权、全部方法参数与错误码
+- [AGENCY-AT-MAPPING.md](docs/AGENCY-AT-MAPPING.md): Agency Profile 到 Linux AT-SPI 的字段与角色映射
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md): 模块拓扑、运行时模型、应用分层边界、公共 API 风格与需求驱动开发方式
+- [MODULES.md](docs/MODULES.md): 全部公共与可选 CMake 模块 target、依赖、构建开关与各模块详细边界
+- [PLATFORMS.md](docs/PLATFORMS.md): 平台硬基线（Linux/Wayland/systemd/Vulkan）与明确不支持范围
+- [PRINCIPLES.md](docs/PRINCIPLES.md): 哲学与工程总纲：离为火坎为水、AI First、转换层、地天泰、Grant 是礼
 
-- `World` owns public semantic state and identity. Canvas and UI own their
-  private drawing/interaction state and project confirmed semantics into it.
-- `Canvas` draws the image (Path, Paint, Gradient, Image, Layer, Material, Text).
-- `Agency` / LAP observes and acts on the same World:
-  `describe`, `observe.snapshot`, `render.snapshot`, `act`, `input.inject`,
-  `time.control`, `command`, plus `blob.read` for captured frames.
-- `scripts/lap` is a local client for LAP, not a second protocol.
+## LLM 入口与公共符号
 
-## Core words
+- [LLM-NATIVE.md](docs/LLM-NATIVE.md): LLM-native 设计原则与 Agent 可编程性验收清单
+- [LLM-LEXICON.md](docs/LLM-LEXICON.md): 中英自然语言概念到规范 API/入口的对照词表
+- [LLM-RECIPES.md](docs/LLM-RECIPES.md): 可编译运行的最小 LLM 场景 recipe 索引
+- [LLM-API-INDEX.md](docs/LLM-API-INDEX.md): 自动生成的全部公共 C ABI 符号与头文件索引（禁手改，由脚本生成）
+- [AGENT-ACCEPTANCE.md](docs/AGENT-ACCEPTANCE.md): Agent 公开契约验收场景与通过判据
 
-- Shape: `Path` (`rect`, `rounded_rect`, `ellipse`, `circle`, `arc`,
-  `move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`, `close`).
-- Paint: `Paint` (solid, linear/radial/conic gradient, image, material;
-  filters blur/color-matrix/shadow/glow; all 13 Porter-Duff blend modes).
-- Group: `Layer` (alpha, blend, blur, mask, color space, material).
-- Image: `Image` (premultiplied RGBA8/RGBA16F, wrap, mipmap);
-  Image Paint supports `image_tile`, `image_tile_x`, `image_tile_y`.
-- Text: `Text` (immutable paragraph), `TextStyle` (bold, italic, run-level
-  family/weight, line-height, letter-spacing, underline/strikethrough/overline,
-  decoration color/thickness, shadow), `measure`/`draw`/`hit_test`/
-  `position_at`/`selection_rects`/`outline`.
-- Clipping: `Canvas::push_clip`/`pop_clip` for rectangles; free
-  `push_clip_path(canvas, path)` / `pop_clip_path(canvas)` for paths
-  (declared in `path.hpp`).
-- UI: theme-aware `libliui::ui::Canvas` and fast entries such as
-  `draw_button`, `draw_card`, `draw_label`, `draw_toggle`, `draw_progress`.
-  These controls/quick entries are demo/reference material, not a mandatory
-  visual style: apps and LLM-generated programs keep their own visual language
-  while sharing LAP/World semantics.
-- Interaction law: optional header-only `ui::InteractionContext`
-  (`libliui/ui/interaction.hpp`) owns stable ids, pointer hit/hover/press/
-  release/click/drag, focus/focus-visible, Tab/Shift+Tab, Enter/Space
-  activation, default/cancel actions, modal/overlay focus traps and roving
-  focus. It draws nothing and owns no layout, widget tree, values or World
-  state. The caller owns it and chooses which pointer/key events to pass;
-  text input/IME remain outside. Example: `examples/ui-interaction/main.cpp`.
-- Text editing keys: optional `ui::TextEdit::handle_key` (C:
-  `libliui_ui_text_edit_key`, B-750) maps caller-forwarded keys on logical
-  lines: arrows/Home/End, Ctrl word/document moves, Backspace/Delete, Ctrl+A,
-  undo/redo, Enter/Escape and printable text; Ctrl+C/X/V return COPY/CUT/PASTE
-  actions. It takes no focus, routes no events and requests no redraws.
-  Soft-wrapped visual movement stays with `ui::TextLayout` or the app. IME
-  batches use `apply_text_input` (byte-measured deletes covering the
-  selection); text-input-v3 state is per window and v2 cursor rectangles land
-  on the next committed surface frame (B-751).
-- LAP: `describe` first, then observe/act; never guess node IDs or command
-  schemas.
+## Canvas、UI、主题与样式
 
-## Units and ownership
+- [CANVAS-CONTRACT.md](docs/CANVAS-CONTRACT.md): Canvas Core 契约：绘制状态、路径/文本/图像/图层/材质等绘制语义
+- [CANVAS-USAGE.md](docs/CANVAS-USAGE.md): Canvas 公开 API 使用指南与代码示例
+- [PUBLIC-UI-CONTRACT.md](docs/PUBLIC-UI-CONTRACT.md): 公开 UI 交互、事件分发与无障碍边界
+- [INPUT-STATE.md](docs/INPUT-STATE.md): 输入分发、焦点、覆盖层与 text-input-v3 状态机
+- [POPUP.md](docs/POPUP.md): xdg-popup 弹层窗口契约与层级规则
+- [THEMING.md](docs/THEMING.md): 主题契约：Light/Dark、语义 token、自定义颜色、主题文件格式与 ThemeSet
+- [FONTS.md](docs/FONTS.md): 字体族公开入口与字重/字族解析规则
+- [COLOR-MANAGEMENT.md](docs/COLOR-MANAGEMENT.md): 色彩空间、输出编码与色域边界
+- [XUN-WEI-FENG-STYLE.md](docs/XUN-WEI-FENG-STYLE.md): 巽为风 Style 引擎：Scene、样式、布局与工具契约
+- [XUN-JSON.md](docs/XUN-JSON.md): 巽为风 Style 的 JSON 投影 schema 与往返规则
+- [MATERIAL.md](docs/MATERIAL.md): Material v0 能力清单与边界（暂缓项说明）
 
-- Canvas coordinates are logical window pixels unless a path-local coordinate
-  space is stated. Gradient/image Paint geometry and conic center are
-  path-local; Canvas state transforms apply when drawing.
-- `Text::draw(canvas, x, y)` uses paragraph top-left; legacy
-  `Canvas::draw_text(x, baseline, ...)` uses baseline.
-- `Image`, `Gradient`, `Layer`, and `Material` creation needs an active Canvas.
-  GPU texture destruction for Gradient/Image/Layer/Texture is deferred to the
-  frame boundary, so a handle may be dropped after its last draw call in that
-  frame; do not use a handle after destroy. Material handles may also be
-  dropped after their last draw call; their uniform slot is released when the
-  submission completes. A Layer that will be drawn again must clear or
-  replace its material before destroying that Material. Path and Text can be
-  built ahead of time.
-- Window captures are premultiplied BGRA8 at physical pixels; LAP
-  `render.snapshot` can return BGRA8 or PNG depending on the host.
-- Public ABI/API are experimental: use ABI methodology (snapshots, compile
-  checks, indexes, diffs), not an ABI freeze. "Compatibility" here means
-  humans and LLMs can compile, run and test from public materials; it is not
-  a promise that old binaries keep working unchanged.
+## 景（jing）与可观测性
 
-## Do not assume
+- [JING.md](docs/JING.md): 景主契约：产品边界、权限/备份/数据安全、工具、会话与 JSONL/RPC 命令表
+- [JING-OBSERVABILITY.md](docs/JING-OBSERVABILITY.md): 景日志、用量台账、压测与对账核验指南
+- [MULTIMODAL.md](docs/MULTIMODAL.md): 景原生图片/多模态输入闭环
+- [TRAY.md](docs/TRAY.md): libliui_tray 托盘模块与景的后台驻留
 
-- No Qt/GTK-style widget tree, CSS, layout engine, or forced visual language.
-- Paint modes 8..12 use a temporary full-canvas Layer; Layer modes 8..12 only
-  cover the layer's composite region.
-- CanvasPattern is implemented as an Image Paint pattern flag: it anchors at
-  the Canvas logical origin, ignores the current Canvas transform, and uses an
-  independent `pattern_matrix`/repeat mode (B-764). Ordinary Image Paint still
-  uses an explicit path-local image rect plus Image wrap.
-- Color/bitmap glyphs cannot produce `Text::outline` (returns UNSUPPORTED).
-- Do not use private headers for public examples.
+## 系统、桌面、媒体与领域
 
-## Repository routes
+- [DESKTOP.md](docs/DESKTOP.md): libliui_desktop：Wayland 桌面捕获、portal 权限与 libei 输入控制
+- [UNIXD.md](docs/UNIXD.md): libliui-unixd 0.2 协议（JUN2 帧头）、能力位、PTY 与系统服务
+- [MEDIA-PIPELINE.md](docs/MEDIA-PIPELINE.md): 可选媒体流式解码与 PipeWire 播放管线
+- [TRADITIONAL-CALENDAR.md](docs/TRADITIONAL-CALENDAR.md): 传统历法与先天规则领域说明
+- [QIMEN-NATIVE-SLICE.md](docs/QIMEN-NATIVE-SLICE.md): 奇门原生只读垂直切片参考实现说明
+- [NOTEPAD.md](docs/NOTEPAD.md): Notepad 原生参考 Demo 说明
+- [WORLD-COVERAGE.md](docs/WORLD-COVERAGE.md): World 投影覆盖清单说明（机器判据源为 WORLD-COVERAGE.json）
 
-- Design principle: `docs/LLM-NATIVE.md`
-- Vocabulary: `docs/LLM-LEXICON.md`
-- Recipes: `docs/LLM-RECIPES.md`
-- LAP protocol: `docs/AGENCY-PROTOCOL.md`
-- Agent acceptance: `docs/AGENT-ACCEPTANCE.md`
-- Canvas contract and usage: `docs/CANVAS-CONTRACT.md`, `docs/CANVAS-USAGE.md`
-- Canvas roadmap (P0–P4 completed, archived for reference): `docs/history/CANVAS-ROADMAP.md`
-- Public UI boundary: `docs/PUBLIC-UI-CONTRACT.md`
-- Style engine (experimental header-only solver, continuously extended): `docs/XUN-WEI-FENG-STYLE.md`, `include/libliui/xun.hpp`, `include/libliui/xun_interaction.hpp`
-- Style engine JSON projection and C ABI session: `docs/XUN-JSON.md`, `include/libliui/xun_json.hpp`, `include/libliui/ui/xun.h`
-- Decision records: `docs/history/DECISIONS.md`
+## 构建、测试、性能与 CI
+
+- [TESTING.md](docs/TESTING.md): 测试注册规范、SKIP 语义、虚拟显示与测试目录说明
+- [STATIC-LINKING.md](docs/STATIC-LINKING.md): 静态链接构建、CMake/pkg-config 消费与限制
+- [CI.md](docs/CI.md): 持续集成预设矩阵、容器入口与 GitHub Actions 工作流
+- [PERFORMANCE.md](docs/PERFORMANCE.md): 性能基准构建/运行方法、覆盖范围与基线约束
+
+## 来源与决策追溯
+
+- [PROVENANCE.md](docs/PROVENANCE.md): Lyren 源码来源、导入范围、许可证与原创决定
+- [AI-FIRST-ALIGNMENT.md](docs/AI-FIRST-ALIGNMENT.md): AI First 改进已完成批次总表（§3）与拍板决策（§4）；历史施工图见 history/
+
+## 历史归档
+
+- [docs/history/README.md](docs/history/README.md): 历史归档总索引（旧路线图、审计报告、批次实测流水与 711KB 版 AGENTS 原件）

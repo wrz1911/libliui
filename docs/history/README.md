@@ -3,7 +3,7 @@
 本目录保存 libliui 曾经使用过的路线图、长期清单、外部 UI 调研、阶段决策、
 ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、当前契约或当前
 实现状态的权威来源；当前文档请从
-[`../README.md`](../README.md) 开始阅读。
+[`llms.txt`](../../llms.txt) 开始阅读。
 
 - [ABI-COMPATIBILITY-AUDIT](ABI-COMPATIBILITY-AUDIT.md)：2026-12-18 的
   v0.1 ABI/API 兼容性审计证据；其冻结结论已被作者 2026-12-20 推翻，审计与
@@ -78,4 +78,6 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
 - [IMPLEMENTATION-STATUS-2026-12](IMPLEMENTATION-STATUS-2026-12.md)：旧《实现现状》按日期累积的复核快照存档
   （当前实现现状见原位 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)，2027-01-02 归档）。
 
-归档文件正文的叙述与判断保留其记录时的历史原貌；相对链接已按归档后的位置重算并通过 `scripts/check_docs_links.py` 校验。当前口径请以 [`../README.md`](../README.md) 文档地图为准。
+归档文件正文的叙述与判断保留其记录时的历史原貌；相对链接已按归档后的位置重算并通过 `scripts/check_docs_links.py` 校验。当前口径请以 [`llms.txt`](../../llms.txt) 文档地图为准。
+
+> 原活跃目录去向注记（后续文档合并整理）：原 `docs/README.md`（文档地图）已并入根 `llms.txt`；原 `DEVELOPMENT.md`、`APP-LAYERING.md`、`API-STYLE.md` 已并入 [../ARCHITECTURE.md](../ARCHITECTURE.md)；原 `THEME-FILE.md` 已并入 [../THEMING.md](../THEMING.md)。上方归档条目中的相对链接已同步重算指向现行位置。

@@ -142,7 +142,7 @@ Application / Window / frame
 - 帧节奏按需调度，动画显式请求新帧；
 - World handler 在调用它的线程运行，宿主负责 UI 线程亲和性；
 - 时间控制、服务器轮询和 AT-SPI 请求处理由宿主的事件循环驱动；
-- **Agency server 与主循环原生集成（R11 后现状）**：多客户端 server（`libliui-agency/0.3`）的监听与连接 fd
+- **Agency server 与主循环原生集成**：多客户端 server（`libliui-agency/0.3`）的监听与连接 fd
   通过 `set_fd_listener` + `application->watch_fd` 挂入主循环 `sd_event`（景已删除旧的 16ms `agency_pump_`
   与 `scroll_pump_` 线程）。景侧 fd 回调内只做原子合并并 `post` 一个 `agency_poll_task`，由主循环任务
   先执行 `if (world_dirty_) sync_world()` 再 `host_tick()`（单轮 `process_posts` 上限 512，防饿死 Wayland IO），
@@ -155,7 +155,7 @@ Application / Window / frame
   `events.dropped`（`snapshot_required: true`）。写租约 `lease_token` 与可选 `expected_seq` 协调多写者；
   `observe.desktop` 异步化通过 `AsyncMailbox` 投递回主循环，不触碰已析构连接；消息投影采用视口窗口窗口化
   （`world_remove_nodes_batch` 批量压缩索引），使长会话投影节点数不随历史总长线性膨胀；
-- **内部异步日志（R12）**：`src/core/detail/core/log.{hpp,cpp}`（内部 C++ 接口，非公共导出 C ABI）使用
+- **内部异步日志**：`src/core/detail/core/log.{hpp,cpp}`（内部 C++ 接口，非公共导出 C ABI）使用
   8192 槽 Vyukov MPMC 有界环 + 后台单消费者写 journald（满足 socket 判定或显式开启时）或批量 stderr，
   未达级别零格式化、ERROR 不限流不丢。详见 [JING-OBSERVABILITY.md](JING-OBSERVABILITY.md)。
 - 窗口输入注入与真实 Wayland 输入汇入同一窗口回调路径；
@@ -164,15 +164,15 @@ Application / Window / frame
 ### 4.1 状态归属
 
 - UI 维持输入、焦点、文本编辑、滚动和控件即时状态；公共 `TextEdit` 可托管
-  文本/选区/撤销/IME 状态；视觉换行和滚动仍属于调用方，B-750 的可选
+  文本/选区/撤销/IME 状态；视觉换行和滚动仍属于调用方，可选的可选
   `handle_key` 只映射调用方转发的键，不取焦点/事件路由；
 - Canvas 维持绘制状态栈、图层、路径、图像、文字和材质资源；
 - 应用维持产品状态与业务规则；
-- World 维持稳定节点、语义动作、命令、事件、虚拟时间、会话和授权；
+- World 维持稳定节点、语义动作、命令、事件、逻辑时间、会话和授权；
 - 投影模块把状态映射到 World，并在动作写回时把请求交给宿主。
 - 公开 UI 的事件分发只转发应用选定的目标与顺序；全局焦点、键盘遍历、默认
-  取消和浮层焦点陷阱仍由应用/UI 持有，不进入 World 的强制状态（B-464）；
-  可选的 header-only `ui::InteractionContext`（B-749）把同一组交互法封装成
+  取消和浮层焦点陷阱仍由应用/UI 持有，不进入 World 的强制状态；
+  可选的 header-only `ui::InteractionContext`把同一组交互法封装成
   调用方持有的对象（稳定 Id、命中、焦点/focus-visible、Tab 遍历、Enter/Space、
   默认/取消、模态/浮层陷阱、roving）；它不绘制、不布局、不依赖 World，
   不用它时由应用自行实现；
@@ -181,16 +181,17 @@ Application / Window / frame
 使用声明 ID；Text、Layer、Path、Image 可携带内建元数据，由投影模块生成
 bounds、角色和状态描述。
 
-### 4.2 多会话并发与视图焦点（AI First 演进边界）
+### 4.2 多会话并发与视图焦点（已落地机制与剩余边界）
 
-AI First 下，多个 LLM 会话并行干活是常态，而人类查看界面的焦点是串行的。架构演进方向是
-**执行槽位（按 `session_id` 固定 `SessionRuntime`、唯一模型历史真源、单一收件箱）与视图焦点（`viewing_sid`）分离**，
-审批与提问按 `approval_id` 分槽；完整目标与四条「地天泰」判据见 [PRINCIPLES.md](PRINCIPLES.md) §10。
+多个 LLM 会话并行执行与单一人类界面焦点分离：执行槽位按 sid（`session_id`）固定（`SessionRuntime`、唯一历史真源、
+每会话唯一 `SessionInbox`、审批/提问按 `request_id` 分槽并带 TTL 与 `actor` 留痕）；GUI 已废除 detach/reattach，
+槽位不因切换视图而搬迁。景 RPC 为 `libliui-jing-rpc/2`，每个连接持有独立 `viewing_sid`（省略 `session_id` 默认
+回退本连接视图，`session.open`/`session.new` 的 `target` 默认为 self 只切本连接，显式传 host_ui 才切共享视图）。
+详细契约见 [PRINCIPLES.md](PRINCIPLES.md) §10 与 [JING.md](JING.md)。
 
-**当前实现边界（勿把演进方向当成已实现）**：景 RPC 目前仍为单一主 `worker` 线程配合全局 `running` /
-`owner_generation` 会话锁，后台会话回合依赖 detach/reattach 容器，RPC 审批仍存在进程级单槽状态，
-`SessionStore` 仍保留 `current_id_` 视图缓存（但已提供显式 sid 写接口与跨进程单写者 `jing-writer.lock`）。
-多自动化客户端对同一窗口 UI 的并发写已由 LAP 0.2 写租约与 `expected_seq` 协调。
+**保留边界**：宿主 GUI 的共享显示视图仍以 `store.current_id_` 为显示真源（多窗口默认同步的投屏语义）；
+跨客户端对同一 LAP World 的并发写由写租约 `lease_token`/`lease_epoch` fencing 与 `expected_seq` 协调（见
+[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)）；`SessionStore` 跨进程单写者由 `jing-writer.lock` 保证。
 
 ## 5. 参考应用与验收
 
@@ -202,21 +203,318 @@ AI First 下，多个 LLM 会话并行干活是常态，而人类查看界面的
 
 这些应用不是核心的身份中心；它们验证同一组公共机制和投影语义。
 
-## 6. 平台与 ABI
+## 6. 应用分层与模块边界
 
-- Linux 唯一支持目标与硬基线：Wayland、systemd `sd-event`/`sd-bus`、Vulkan 1.3；
-- Arch Linux rolling、Clang、C++26、libstdc++、x86-64-v3；
-- 公共边界使用 C ABI，C++26 封装是主要调用方式；详细规则见
-  [ABI-POLICY.md](ABI-POLICY.md) 和 [API-STYLE.md](API-STYLE.md)；
-- 当前公共 ABI/API 为实验性，采用 ABI 方法论（快照、验证、索引、差异），
-  不设冻结目标；0.1.0 不是兼容承诺。实验期零兼容包袱：架构需要时允许直接
-  破坏性重构，不留旧符号 shim 或双协议栈；破坏性 C ABI **只升对应库自身的
-  `SOVERSION`**（严禁改 `project(VERSION)` major）并全仓重编，同步更新 ABI 快照、
-  索引、契约、示例、测试与变更说明（文档/提交记录说明，非 SQL 迁移）。这里的
-  相容性指人与 LLM 从公开材料出发的公共契约相容性，不是旧二进制永不变化；
-- 平台细节见 [PLATFORMS.md](PLATFORMS.md)。
+> 本节规定基于 libliui 的应用如何拆分领域库、框架库与应用层（原 APP-LAYERING 规范并入）。
 
-## 7. 源目录
+### 6.1 三层与依赖方向
+
+```text
+领域库 libqimen          libliui 框架库
+排盘/规则/数据/持久化      Canvas/UI/World/Agency/UNIX
+        ▲                        ▲
+        └──────── 应用层 ────────┘
+         yinpanqimen 等 GUI 应用
+```
+
+- **领域库（domain lib）**：算法、规则、数据模型、查询/持久化接口。不得依赖 libliui、
+  窗口、字体、Canvas 或任何 UI 类型；可以 headless 编译与测试，也能被多个应用复用。
+- **框架库（libliui 各公共模块）**：通用图像、交互、文本、World/Agency、系统能力。
+  不包含某个领域（例如奇门、历法、笔记）的规则；不为单一应用的界面而扩公共 API。
+- **应用层（app/frontend）**：唯一同时链接领域库与框架库的一层；负责组合、输入翻译、
+  视图状态与展示。业务状态不在这里另存一份真源。
+
+依赖必须单向：**应用 → 框架，应用 → 领域；领域不依赖框架，框架不依赖领域。** 需要第三
+个应用时（如 Qt 版与 libliui 版），只替换应用层，领域库不变。
+
+### 6.2 接口与状态边界
+
+- 领域库暴露**值、数据结构、枚举和意图接口**（如 `ChartSource`、`TermSource`、
+  `HistorySource`、`IntentSink`），不传 `Widget*`、`Scene*`、`Window*` 或回调到控件；
+  数据交付可同步或异步，但返回类型和错误必须与 UI 无关。
+- 应用层的 `ViewState` 是显式输入；`build_scene(view, data)` 是纯函数，只产作者值，
+  不读全局 UI、不发事件、不写持久化。
+- 领域规则、业务状态与持久化在后端；应用只持有临时 UI 状态（hover、selected、
+  scroll、focus、动画进度等）。输入只生产意图，意图由应用/后端分发。
+- 节点 id ↔ 意图的映射只在应用层一个位置定义；鼠标/键盘、AT-SPI 与 LAP/World 的
+  action 走同一条意图路径，不各自复制一份分支。
+- 会话/记录/账本等跨重启数据由领域库或宿主服务拥有；不要把业务真源写进绘制回调、
+  控件描述符或 World 快照。
+- 错误和诊断带对象、字段、原因与可执行建议；领域错误由应用翻译成界面提示，不静默
+  回退，不把内部异常当成功结果返回。
+
+### 6.3 测试与升级
+
+- **领域库**：headless 单测/属性测试/固定数据集；不依赖显示服务器、GPU 或 libliui。
+- **应用层**：headless 布局探针与 golden、输入注入自测（selftest）；真实 Wayland 会话
+  下做截图与关键 smoke；使用 LAP/AT-SPI 时由应用层 smoke 覆盖意图路径。
+- **框架库**：按 TESTING 预设跑全量 ctest、ABI/API 索引与头文件一致性；头文件中
+  多个翻译单元会包含的顶层函数必须是 `inline` 或模板（用多 TU 链接测试守住）。
+- **升级主线**：记录编译时使用的 libliui 版本/构建目录；升级后重新构建两端，先跑
+  领域库测试，再跑应用 golden/selftest 与真实会话 smoke；只在应用适配层处理 API
+  变化，不把业务逻辑搬进框架，也不把框架临时特性写进领域库。
+
+### 6.4 仓库与目录组织
+
+- 领域库被多个应用复用、或有独立发布/维护节奏时，拆成独立仓库/独立构建目标；否则
+  同一仓库内的 `lib/` 与 `app/` 目录也能保持同一依赖方向，不必为拆而拆。
+- 参考实现：`~/jing/libqimen`（领域库）、`~/jing/yinpanqimen`（基于主线 libliui 的
+  完整应用；分层与接口说明见该仓库 `README.md` 与 `docs/BACKEND-HANDOFF.md`）。
+  两者与 libliui 的依赖只在应用层汇合。
+- 公共库不反向依赖应用；不要为了一个页面的便利在 libliui 增加领域专用类型。
+- 一个模块需要独立边界时，必须能说清责任、数据所有权与 headless 测试方式；否则先
+  保持为应用内模块，避免过度拆分。
+
+### 6.5 Agent 友好
+
+- 领域动作（意图）应能映射成 World action/LAP 入口与稳定的 UI 节点 id；Agent 无需读
+  渲染代码即可发现、触发、观察和纠错。
+- 重要操作要有 typed JSON 面、错误码与 suggestions；状态快照来自同一份语义模型，
+  界面与外部 Agent 不各自解释一遍。
+- 新增能力优先暴露语义操作、观察手段与诊断，而不是只多画几个像素；应用层不要用
+  绘制副作用充当业务 API。
+
+### 6.6 反模式
+
+- 领域库 `#include "libliui/..."`，或在领域 API 里出现 `Scene`/`Window`/控件回调。
+- 框架库引入领域类型或为单一应用定制公共接口；应用层绕过领域库直接改持久化/规则。
+- 把业务状态藏进 UI 绘制回调、控件描述符或 World 节点 JSON，导致 Agent 只看到像素
+  或与真实状态不一致。
+- 同一动作在鼠标路径、键盘路径、LAP/AT-SPI 路径分别实现一遍。
+- 用一个带全局可变状态的“公共助手”跨越三层；循环依赖；把领域算法做成 UI 的私有
+  实现导致其他应用无法复用。
+
+### 6.7 最小模板
+
+```text
+libdomain/            # 不 include libliui；值类型 + 规则 + 数据源接口 + 意图接口
+  include/domain/...
+  src/...
+  tests/              # headless 单测/属性/golden
+
+libliui/              # 框架：通用 Canvas/UI/World/UNIX，无领域规则
+
+app/                  # 只链接 libdomain + libliui
+  src/view_state.hpp  # hover/selected/scroll/focus 等临时态
+  src/scene.cpp       # build_scene(view, snapshot) 纯函数
+  src/intent.cpp      # 节点 id → Intent → 领域接口
+  tools/probe.cpp     # headless golden
+  tests/              # selftest、golden、截图与 smoke
+```
+
+本规范的目标不是增加形式，而是让**算法能独立验证、界面能独立替换、框架升级不牵动
+业务**；与项目“法由框架，形由应用”的定位一致。
+
+## 7. 公共 API 风格
+
+> 实验性 C / C++26 公共 API 设计约定；公共符号清单以公共头、ABI 快照与自动生成的 [LLM-API-INDEX.md](LLM-API-INDEX.md) 为准。
+
+### 7.1 总体原则
+
+- **显式**：资源由谁创建、谁销毁、在哪个线程使用，必须能从 API 和文档看出；
+- **简单**：不做 Qt 式元对象、信号槽、深层继承或全局单例；
+- **两层**：core 提供机制，ui 提供即时模式控件和主题；
+- **可扩展**：字段尾部追加是默认首选风格（非硬禁令）；实验期允许直接破坏性重构，
+  破坏性 C ABI 变更只升对应库 `SOVERSION`（不改 `project(VERSION)` major）并全仓重编，
+  同步 ABI 快照、测试、示例、文档与变更说明，不留旧符号 shim；
+- **C++26 优先**：C++ 侧使用现代类型，但经过公共 C ABI 边界（当前实验性）；
+- **不自作主张**：库不隐藏全局状态、不自动创建窗口、不偷偷改变主题。
+
+### 7.2 命名
+
+```text
+项目                 libliui
+C++ 命名空间         libliui::core / libliui::ui
+CMake 目标           libliui_core / libliui_ui
+CMake 导入名         libliui::core / libliui::ui
+公共头目录           include/libliui/core/、include/libliui/ui/
+C ABI 函数前缀       libliui_core_*、libliui_ui_*
+共享 C 类型前缀      libliui_*
+宏                   LIBLIUI_* / LIBLIUI_UI_*
+```
+
+- C 函数用小写蛇形命名；
+- C++ 类型使用 PascalCase；
+- C ABI 对象统一使用不透明句柄类型；
+- 立即模式控件使用显式 `Id`（64 位、调用方分配）标识，不使用指针地址作为
+  持久 ID。
+
+### 7.3 对象与生命周期
+
+- `Application` 拥有事件循环与全局服务；
+- `Window` 拥有表面、帧调度和该窗口的 UI 上下文；
+- `Ui` 是即时模式框架在窗口中的上下文，不是 Qt 式对象树；
+- `Canvas` 是一次绘制帧内的绘制入口，不在帧外长期保存；
+- 字体、图像、选项等可跨帧持有，由明确的创建/销毁或引用计数管理；
+- 没有全局隐式单例；如果库需要平台服务，由 `Application` 拥有并显式传递。
+
+C++ 封装提供 RAII；C ABI 提供成对的创建/销毁函数。错误时输出句柄保持空值，
+不返回半初始化对象。
+
+### 7.4 函数与参数
+
+- 创建函数接收一个版本化描述结构，返回状态并通过出参交出句柄；
+- 不把多个布尔参数塞进一个函数；使用 flags 或选项结构，保留扩展空间；
+- 返回值与错误分离：C ABI 返回状态码，结果通过出参；C++ 封装返回
+  `std::expected` 或结果对象；
+- 输入字符串使用 UTF-8；输出字符串遵守 ABI 文档里的所有权和有效期；
+- 所有坐标、尺寸和 DPI 语义必须写明单位（逻辑像素/物理像素、缩放前/后）；
+- 不提供依赖隐式 locale 的接口；算法和格式化固定使用显式参数；
+- 不提供“自动猜主题/布局”的隐式行为；需要系统查询时用明确的能力/服务调用。
+
+### 7.5 事件与即时模式
+
+- 输入事件由运行时收集，按帧交给 UI；
+- 控件是即时模式函数，不创建对象；状态由 `Ui`/调用方按 `Id` 保存；
+- 不采用 Qt 的信号槽或 `QObject` 风格的回调注册；窗口生命周期回调和
+  输入事件使用明确的 C 回调；
+- 不把应用专属事件（如音乐播放、奇门盘型）放进 core/ui 事件枚举；
+- 文本输入事件保留预编辑/提交/删除/候选位置等 IME 语义，不压缩成普通键盘
+  事件；
+- 公开 UI 的通用事件分发只按调用方给定的目标顺序转发；公共层不拥有焦点、
+  键盘遍历、指针捕获或浮层焦点陷阱，组件适配器只处理被显式转发的事件；
+  可选的 `ui::InteractionContext`是调用方持有的交互法对象，提供
+  这些状态的显式状态机，但不取代分发、不接 World、不绘制；
+- 文本编辑键位由可选的 `TextEdit::handle_key`按调用方选定的
+  `KeyEvent` 映射；COPY/CUT/PASTE 以动作返回，焦点、剪贴板、IME 状态和
+  重绘仍由调用方持有；不隐藏全局快捷键或 Tab 焦点遍历；
+- 快捷键/命令绑定不在 core 中硬编码，也不提供统一的全局键盘和弦机制；
+  具体动作由应用定义，文本编辑键位可选用 `TextEdit::handle_key` 的显式映射。
+
+### 7.6 职责归属
+
+| 内容 | 归 core | 归 ui | 归应用/模块 |
+|---|---|---|---|
+| 窗口、表面、显示器、DPI、事件循环 | 是 | 否 | 否 |
+| Vulkan、Canvas、字体、文本排版 | 是 | 否 | 否 |
+| 指针/键盘/IME/剪贴板原始事件 | 是 | 否 | 否 |
+| 按钮、输入框、标签页、菜单、模态、滚动 | 否 | 是 | 否 |
+| 布局、焦点、控件状态、文本编辑交互 | 否 | 是 | 否 |
+| 主题 token、Light/Dark 内置主题 | 否 | 是 | 否 |
+| 用户自定义主题/应用视觉 | 否 | 提供接口 | 是 |
+| 播放器、歌单、歌词、音频/网络、奇门排盘 | 否 | 否 | 是 |
+| 文件选择（自绘可选组件）/portal 集成 | 提供能力 | 可选组件 | 可组装 |
+
+### 7.7 错误与诊断
+
+- C ABI 的错误必须可区分“参数错误、未支持、状态错误、资源不足、内部错误”；
+- 错误信息是辅助诊断，不作为程序分支依据；
+- 无法满足当前平台基线时直接报告错误，不静默降级到 X11 或旧框架；
+- C++ 封装提供便于调试的异常信息时，不得让异常穿过 C ABI；
+- 库不能吞掉初始化和销毁错误；资源创建失败必须返回明确结果。
+
+### 7.8 文档约定
+
+- 每个公共符号至少有用途、参数单位/范围、所有权、线程和错误条件说明；
+- 公共结构体字段必须注明默认值、0 值语义和版本；
+- C ABI 与 C++ 封装同步维护；修改公共头时同步修改 ABI 文档与测试；
+- 重大方向性取舍在对应契约文档或提交说明（变更说明）中写明理由；涉及尚未拍板的
+  产品/原则边界时记入 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)；
+  历史决策档案 [`history/DECISIONS.md`](history/DECISIONS.md) 仅供追溯，不作当前规范；
+- 文档里的示例必须能按声明编译，不能演示不存在的 API。
+
+## 8. 开发方式：事件驱动与需求型
+
+# 开发方式：事件驱动、需求型
+
+`libliui` 不追求预先做完全部可能用到的功能。项目保持可扩展的基础能力，剩余
+功能由真实需求驱动：用户 issue、PR、下游应用（景、奇门等）在使用中发现的
+缺口，都可以成为下一步开发的输入。
+
+**AI First 的需求来源**：本项目定位 **AI First**（人与 LLM 共同协作的世界），
+因此「需求」不只来自人类用户提 issue 或 PR——**Agent 在真实使用应用（操作 World/LAP）和维护项目代码
+过程中遇到的「不够直接、要猜参数/状态、接口易误用、问题难复现、新旧口径矛盾」，本身就是一等需求信号**。
+框架的本职是做让 Agent 觉得「够直接」的转换层，具体上层交互形态如 Qt/GTK 一样留给应用与使用者自由发挥。
+详见 [PRINCIPLES.md](PRINCIPLES.md) §9。
+
+> **当前阶段**：Canvas 既定功能路线（P0–P4）已全部完成
+> （历史路线归档于 `history/` 归档），
+> 项目整体按本文“事件驱动、需求型”方式演进。公共 ABI/API 为实验性：采用
+> ABI 方法论，不设冻结目标，0.1.0 不构成兼容承诺。旧的 B-448/B-449 稳定维护
+> 清单已作为历史记录归档（`history/` 归档），
+> 不再以此拒绝必要的接口修正。实验期接口调整必须同步头文件、ABI 快照、
+> 索引、契约、测试、示例和文档。
+
+### 8.1 原则
+
+1. **基础先完整、可扩展**：事件循环、窗口、输入、Vulkan/文本绘制、即时模式
+   UI、主题、布局和控件状态等基础能力要稳定、通用，不能绑死某个应用；
+2. **按需求扩展**：没有真实使用场景的专用功能不提前塞进核心；
+3. **应用先画、库后补**：景、奇门等真实应用先完成绘制和交互，发现缺少的控件、绘制
+   原语或主题 token 后，再把可复用的部分做回 `libliui`；
+4. **通用性优先**：来自某个应用的需求，进入库时先抽象成与音乐、棋局、账号
+   无关的通用 API；应用专属内容留在应用或可选模块中；
+5. **扩展不只是改代码**：公共 API/ABI、文档、测试、来源记录和许可证也同时
+   更新；字段尾部追加是默认首选风格（非硬禁令），架构需要时直接破坏性重构，
+   升对应库 `SOVERSION` 并同步快照与变更说明（非 SQL 迁移）。
+
+### 8.2 需求流转
+
+```text
+user issue / PR / 景、奇门 App 使用
+        │
+        ▼
+明确使用场景、最小复现和期望行为
+        │
+        ├─ 应用专属 ──→ 留在应用层
+        ├─ 某种媒体/平台专属 ──→ 可选模块
+        └─ 通用 GUI 能力 ──→ core 或 ui 的增量扩展
+                              │
+                              ▼
+                 公共 API/ABI 草案 + 测试 + 文档/来源
+                              │
+                              ▼
+                        下一个版本
+```
+
+### 8.3 归类规则
+
+- 窗口、输入、IME、剪贴板、Vulkan、字体/文本、Canvas、事件循环：`libliui_core`；
+- 布局、滚动、焦点、按钮/输入框/菜单/模态/提示、主题 token、动画状态：
+  `libliui_ui`；
+- 图片编解码、图标、媒体解码/输出、播放器、网络/provider：可选模块；
+- 景的对话/工具业务、播放器页面、奇门盘面、音轨/歌单/歌词：应用层。
+
+## 早期 Lyren 基础能力迁移（已并入基线）
+
+早期已从 Lyren 迁入并自研扩展的基础能力（现已融入 `libliui_ui`，现行能力以
+[`MODULES.md`](MODULES.md)、[`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)
+与 [`PROVENANCE.md`](PROVENANCE.md) 为准）：
+
+- 即时模式 UI 上下文、布局/裁剪/滚动、焦点与控件状态；
+- 按钮、输入框、标签页、滑块、开关、菜单、模态、提示、tooltip、toast 等；
+- cubic-bezier/spring 动画、悬停/按压反馈、出现/消失与滚动动效；
+- 单行/多行文本编辑、文本框、IME 预编辑与光标状态；
+- 帧调度/按需重绘状态；
+- 通用主题系统（只保留 Light=Paper、Dark=Obsidian 两套内置主题）；
+- 通用图标栅格化基础（只带通用图标集，应用可另行补齐自己的图标）。
+
+音乐播放器专属的歌词、歌单、账号、在线服务 provider、托盘等不进入 GUI 核心。
+
+### 8.4 验证入口与增量纪律
+
+本地开发遵循增量优先纪律（完整硬规则与命令示例见根目录 [`AGENTS.md`](../AGENTS.md) §5 与 [`TESTING.md`](TESTING.md)，本文不重复维护第二份命令清单）：
+
+- 纯文档/注释改动不跑构建或测试套件，只跑 `scripts/check_docs_links.py`、`scripts/check-docs-hygiene.py` 与 `git diff --check`；
+- 代码改动只增量构建受影响库/应用 target 及**对应测试 target**，再用 `ctest -R` 精确点名跑定点测试；
+- 跨模块公共 ABI 大改重编全部受影响目标并跑全部 ABI 快照/库存/索引检查；全量 workflow 与 `scripts/ci.sh` 矩阵由 CI 执行。
+
+### 8.5 公开 UI ABI 的开放节奏
+
+当前 `libliui_ui` 已开放一批公共 C ABI 与 C++26 封装（交互与无障碍边界见
+[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，公共符号以
+[`LLM-API-INDEX.md`](LLM-API-INDEX.md) 与 ABI 快照为准），签名不设冻结目标。
+内部实现仍先在参考应用与真实场景中验证，等景、奇门等应用或外部 issue/PR 给出
+真实使用场景后再按当前 ABI 方法论逐项公开，避免在没有消费者时一次性承诺大量
+UI 接口。
+
+## 9. 平台、ABI 与源目录
+
+- 平台硬基线见 [PLATFORMS.md](PLATFORMS.md)（Linux / Wayland / systemd / Vulkan，无 X11 或 OpenGL 回退）；
+- 公共 ABI 政策与操作步骤唯一真源见 [ABI-POLICY.md](ABI-POLICY.md)（本文不重复维护规则全文）；
+- 模块目标、构建开关与各可选模块边界见 [MODULES.md](MODULES.md)。
+
+### 9.1 源目录布局
 
 ```text
 include/libliui/

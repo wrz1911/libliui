@@ -3,7 +3,7 @@
 > 状态：**实验性，当前生效契约**（最近修订：2027-01-02，统一此前「只能追加」与「允许重排」并存的矛盾表述）。
 > 作者（wrz）于 2026-12-20 推翻 B-465 的 v0.1 ABI 冻结（认定过早冻结是错误决策），
 > 并于 2027-01-01～2027-01-02 进一步明确**实验期零兼容包袱**与 **AI First** 根定位。
-> 本文与 [PRINCIPLES](PRINCIPLES.md)「工程公理」、[DEVELOPMENT](DEVELOPMENT.md)、
+> 本文与 [PRINCIPLES](PRINCIPLES.md)「工程公理」、[DEVELOPMENT](ARCHITECTURE.md)、
 > [TESTING](TESTING.md) 保持一致；历史冻结审计与旧维护清单见
 > [history/ABI-COMPATIBILITY-AUDIT.md](history/ABI-COMPATIBILITY-AUDIT.md) 与
 > [history/MAINTENANCE.md](history/MAINTENANCE.md)，仅作考古材料。

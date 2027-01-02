@@ -1941,7 +1941,7 @@ DeepSeek 官方文档：
    缩略图、代码块复制）以及 `markdown_edit`（Ctrl+B/I 加粗/斜体）。**前端升级不重写
    Markdown 解析和文档排版内核**，只升级它们的容器外观、卡片外壳与外围交互；
 4. **遵循应用分层规范**：参照 2026-12-25 已确认的
-   [`APP-LAYERING.md`](../APP-LAYERING.md)（其中点名的参考实现是同机 `~/jing/yinpanqimen`
+   [`APP-LAYERING.md`](../ARCHITECTURE.md)（其中点名的参考实现是同机 `~/jing/yinpanqimen`
    应用，其前端即基于 `xun.hpp`）——让 `ViewState` 显式输入、`build_scene` 尽量成为
    只产视图值的纯函数、输入只产生意图，节点 id ↔ 意图映射只在一处定义，鼠标键盘、
    AT-SPI 与 LAP/World 走同一条意图路径。
@@ -2033,7 +2033,7 @@ DeepSeek 官方文档：
 `draw(Canvas&, const Theme&)`（`main.cpp` 15595 行起）一进来就调用 `refresh_goal()`、
 `refresh_jobs_snapshot()`，面板打开时还会调 `refresh_memory_snapshot()`、
 `refresh_operations_snapshot()`（15613–15619 行）。这违反了
-[`APP-LAYERING.md`](../APP-LAYERING.md)“绘制不读写业务真源、状态由事件/tick 边界推进”的
+[`APP-LAYERING.md`](../ARCHITECTURE.md)“绘制不读写业务真源、状态由事件/tick 边界推进”的
 分层原则，使 UI 状态与渲染耦合、重绘不可纯函数化，也拖慢首帧与滚动帧。
 
 ---
@@ -2057,7 +2057,7 @@ DeepSeek 官方文档：
 | 交互与键盘 | `ui/interaction.hpp`、`ui/behavior.hpp`、`ui/event.hpp` | `InteractionContext`（指针捕获、hover/press/drag、Tab/Shift+Tab 焦点、focus trap 焦点陷阱、Escape/Enter 语义）；`behavior_reduce`（输出 clicked/值变更，内部管 `BehaviorState`） | 纯 C++ 零件，无隐式全局状态；鼠标键盘事件转成 `libliui_ui_event` 送入即可统一鼠标与键盘行为 |
 | 测量布局与 `xun` | `ui/layout.hpp`（`flow_measured/grid_measured`）、`xun.hpp`、`xun_interaction.hpp`、`xun_accessibility.hpp`、`ui_agency/xun_projection.hpp` | 见下方 10.4 专门路线分析 | 注意“宽度决定文本高度”的两遍测量约束（下面细讲） |
 | 原生弹窗 `xdg-popup` | `core/window.hpp`（`Window::create_popup`）+ `popup.hpp`（`ui::PopupController`） | 真实 Wayland `xdg-popup`（compositor 自动做屏幕边缘翻转/约束），父子生命周期自动管理；`PopupController` 处理 anchor 外点击关闭、Escape、`popup_done` 幂等与 `on_close`/`on_restore_focus` | **必须在 application event-loop 线程创建/销毁**；KWin 下焦点恢复要在 `on_restore_focus` 里调用恢复焦点；实测约束翻转见 [`POPUP.md`](../POPUP.md) |
-| 主题与材质 | `ui/theme.hpp`、`ui/theme_file.hpp`、[`THEME-FILE.md`](../THEME-FILE.md)、`core/application.hpp`、`core/window.hpp` | `ThemeSet`（命名主题集，可建 dark/light/custom 多套）、`Theme` 自定义色 `with_custom_color("brand", ...)` 与度量 token、`load_theme_file`（纯文本 `.ini` 覆盖色/圆角 token）；`Application::read_color_scheme()` / `watch_color_scheme(...)` 监听系统亮暗；`Window::set_background_blur(bool)` / `set_background_blur_radius(...)` | 主题对象不可变（切换返回新句柄，`cache_theme_ != &theme` 时已会触发景重置样式缓存）；背景模糊依赖合成器（KWin）支持，需提供开关 |
+| 主题与材质 | `ui/theme.hpp`、`ui/theme_file.hpp`、[`THEME-FILE.md`](../THEMING.md)、`core/application.hpp`、`core/window.hpp` | `ThemeSet`（命名主题集，可建 dark/light/custom 多套）、`Theme` 自定义色 `with_custom_color("brand", ...)` 与度量 token、`load_theme_file`（纯文本 `.ini` 覆盖色/圆角 token）；`Application::read_color_scheme()` / `watch_color_scheme(...)` 监听系统亮暗；`Window::set_background_blur(bool)` / `set_background_blur_radius(...)` | 主题对象不可变（切换返回新句柄，`cache_theme_ != &theme` 时已会触发景重置样式缓存）；背景模糊依赖合成器（KWin）支持，需提供开关 |
 | 图标 | `ui/icon.hpp`、`ui/icon_button.hpp`、[`svg.hpp`](../../include/libliui/icons/svg.hpp)、Canvas `Path` | `IconDesc{name, color, size}` 使用**内置图标名**；`ButtonDesc.icon` / `IconButtonDesc.icon` 直接吃内置名 | 源码中已实际使用的内置名如 `"search"`、`"folder"`、`"file-text"`、`"check"`、`"chevron-down"`、`"chevron-right"`；**其余图标名实施时先核对内置名称表**（不要盲目猜名），内置没有的图标（如发送、模型、盾牌权限）可用 SVG/`Canvas::Path` 自定义或自定义 `draw_plan` leaf 画小矢量图标 |
 
 ---

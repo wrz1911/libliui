@@ -1,6 +1,6 @@
 # 奇门原生 App 长期综合目标
 
-> **归档说明（2027-01-01）**：本文件原目标为“把 `examples/qimen` 推进为完整的奇门原生桌面应用”，与现行定位不再一致——按作者确认的分层（[`../APP-LAYERING.md`](../APP-LAYERING.md)），仓库内 `examples/qimen` 仅作 libliui 原生框架能力的验证 Demo（时盘/刻盘切片），完整应用参考是使用主线 libliui 与独立领域库 `libqimen` 的外部 `yinpanqimen`（https://github.com/wrz1911/yinpanqimen）。本文件归档供阶段目标溯源；当前 Demo 的构建与验收说明见 [`../QIMEN-NATIVE-SLICE.md`](../QIMEN-NATIVE-SLICE.md)。
+> **归档说明（2027-01-01）**：本文件原目标为“把 `examples/qimen` 推进为完整的奇门原生桌面应用”，与现行定位不再一致——按作者确认的分层（[`../APP-LAYERING.md`](../ARCHITECTURE.md)），仓库内 `examples/qimen` 仅作 libliui 原生框架能力的验证 Demo（时盘/刻盘切片），完整应用参考是使用主线 libliui 与独立领域库 `libqimen` 的外部 `yinpanqimen`（https://github.com/wrz1911/yinpanqimen）。本文件归档供阶段目标溯源；当前 Demo 的构建与验收说明见 [`../QIMEN-NATIVE-SLICE.md`](../QIMEN-NATIVE-SLICE.md)。
 
 目标：把 `examples/qimen` 的只读切片推进为可用的奇门原生桌面应用，同时只把
 通用能力回灌到 libliui；奇门算法/内容继续留在 `libqimen` 或 App 工程。

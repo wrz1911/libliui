@@ -96,29 +96,19 @@ option(LIBLIUI_BUILD_MEDIA_ACCOUNTS "Build optional media account registry modul
 option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (requires tyme)" OFF)
 ```
 
-更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
+可用 configure/build 预设以 `CMakePresets.json` 为准（当前实际提供的预设）：
 
-| 预设 | 构建内容 |
+| 预设名 | 用途 |
 |---|---|
-| `minimal` | `libliui_core` |
-| `gui` | `libliui_core` + `libliui_ui` |
-| `image` | `libliui_core` + `libliui_ui` + `libliui_image`（共享） |
-| `image-static` | `image` 预设并同时构建共享/静态 `core`、`ui`、`image` |
-| `net` | `libliui_core` + `libliui_ui` + `libliui_net`（共享） |
-| `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
-| `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
-| `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net` + `libliui_media_accounts` + `libliui_media_accounts_keyring` + `libliui_media_oauth` + `libliui_media_oauth_accounts` + `libliui_media_lyrics` + `libliui_media_playlist` + `libliui_media_cover` + `libliui_media_library` + `libliui_media_metadata`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring`、`media_oauth`、`media_oauth_accounts`、`media_lyrics`、`media_playlist`、`media_cover`、`media_library`、`media_metadata` |
-| `calendar` | `libliui_core` + `libliui_ui` + `libliui_ui_calendar`（共享；需要 tyme CMake 包） |
-| `calendar-static` | `calendar` 预设并同时构建共享/静态 `core`、`ui`、`ui_calendar` |
-| `file-picker` | `libliui_core` + `libliui_ui` + `libliui_ui_file_picker`（共享） |
-| `file-picker-static` | `file-picker` 预设并同时构建共享/静态 `core`、`ui`、`ui_file_picker` |
-| `everything` | 全部可选模块 |
+| `dev` | 开发全模块构建（默认日常开发/调试入口） |
+| `jing` / `jing-release` / `jing-image` | 景应用（`jing-image` 额外开启 image 模块） |
+| `asan` / `static` / `jing-static` | ASan 构建 / 静态链接 / 景静态构建 |
+| `image` / `image-static`、`net` / `net-static`、`icons` / `icons-static` | 独立图片 / 网络 / 图标模块 |
+| `media` / `media-static` / `media-asan` | 可选媒体模块组合 |
+| `calendar` / `calendar-static`、`file-picker` / `file-picker-static` | 历法 / 文件选择器模块 |
+| `bench` / `bench-local` | 性能基准构建 |
 
-注意：`minimal`、`gui`、`everything` 是建议形态，当前 `CMakePresets.json`
-没有提供这三个预设；可用的配置预设以该文件（如 `dev`、`jing`、
-`jing-release`）为准。
+仅想开某个单一模块时，在自己的构建目录传 `-DLIBLIUI_BUILD_<模块>=ON` 即可，无需现成 preset 名。
 
 规则：
 
@@ -144,9 +134,9 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 运行时可查询能力，但必须区分“编译时未包含”和“运行时环境暂时不可用”；
 - 初期不做动态插件 ABI；如以后需要，必须作为独立扩展机制设计。
 
-## 5. 许可与依赖
+## 5. 各可选模块详细边界、来源与许可
 
-每个模块必须在接入前登记：
+每个模块接入与维护时必须满足（详细来源溯源见 [`PROVENANCE.md`](PROVENANCE.md)，法律归属文本见 [`../NOTICE.md`](../NOTICE.md)）：
 
 - 依赖的第三方库、版本、许可证和分发义务；
 - 是否由 Lyren 源码派生、来源提交和修改内容；

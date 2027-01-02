@@ -4,7 +4,7 @@
 
 // FE-01 前端视图状态与统一布局快照（应用层内部头文件，无公共 C ABI）。
 //
-// 设计底线（对齐 APP-LAYERING.md 与 FE-01 要求）：
+// 设计底线（对齐 ARCHITECTURE.md 与 FE-01 要求）：
 // - JingUiViewState 只放纯 UI 交互视图状态（面板/菜单开关、展开集合、输入焦点、
 //   数据刷新脏标记），不持有 SessionStore/Agent 业务真源；
 // - App 内的同名成员以引用别名指向 view_state_ 中的字段，既把视图状态收口到显式结构，

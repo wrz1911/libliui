@@ -4,7 +4,7 @@
 > 公开输入/IME、cursor 和剪贴板接口、首批布局/碰撞/HiDPI 基础已补齐；
 > 后续基础项和公开 UI API 待补齐。
 > 开发方式为
-> 事件驱动、需求型（见 [`DEVELOPMENT.md`](../DEVELOPMENT.md)）。按依赖关系推进，
+> 事件驱动、需求型（见 [`DEVELOPMENT.md`](../ARCHITECTURE.md)）。按依赖关系推进，
 > 不设时间表。
 > 剩余基础 UI 长期目标汇总见 [`LONG-TERM-GOALS-2026.md`](LONG-TERM-GOALS-2026.md)。
 

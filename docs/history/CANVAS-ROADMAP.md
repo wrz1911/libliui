@@ -1,6 +1,6 @@
 # Canvas 功能推进路线
 
-> **归档说明（2027-01-01）**：Canvas 既定路线 P0–P4 当前范围已于 2026-12-25 确认全部完成；P5 LLM 语言层已有独立现行文档体系。本路线文件归档保存能力审计、ImGui/Canvas-2D 对照结论、批次完成记录与“当前不做”后置项（如 Path 布尔/变形）的重开触发条件。现行绘图契约见 [`../CANVAS-CONTRACT.md`](../CANVAS-CONTRACT.md)，公开使用导航见 [`../CANVAS-USAGE.md`](../CANVAS-USAGE.md)，后续功能演进按 [`../DEVELOPMENT.md`](../DEVELOPMENT.md) 由真实需求驱动。
+> **归档说明（2027-01-01）**：Canvas 既定路线 P0–P4 当前范围已于 2026-12-25 确认全部完成；P5 LLM 语言层已有独立现行文档体系。本路线文件归档保存能力审计、ImGui/Canvas-2D 对照结论、批次完成记录与“当前不做”后置项（如 Path 布尔/变形）的重开触发条件。现行绘图契约见 [`../CANVAS-CONTRACT.md`](../CANVAS-CONTRACT.md)，公开使用导航见 [`../CANVAS-USAGE.md`](../CANVAS-USAGE.md)，后续功能演进按 [`../DEVELOPMENT.md`](../ARCHITECTURE.md) 由真实需求驱动。
 
 > 状态：工作路线（2026-12-19；2026-12-25 确认 P0–P4 当前范围均已完成，
 > 剩余项按触发条件重开）。上级定位决定为 A-33；对象语义与边界仍以

@@ -8,7 +8,7 @@
 > 本页不是契约；现行契约见 [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)、
 > [`AGENCY-PROTOCOL.md`](AGENCY-PROTOCOL.md)、[`ABI-POLICY.md`](ABI-POLICY.md) 与
 > [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)。新增需求按
-> [`DEVELOPMENT.md`](DEVELOPMENT.md) 由真实使用驱动进入，未定方向见
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) 由真实使用驱动进入，未定方向见
 > [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。
 
 以下事项经评估**暂缓、不主动推进**，出现真实需求或作者明确开启后再做：

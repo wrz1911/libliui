@@ -5,7 +5,7 @@
 > 本文件刻意保持精炼（约 51KB，远低于约 65KB 的注入截断上限），确保每次会话注入时完整可见——**后续新增内容请优先写进对应专题文档，
 > 只把跨会话必须常驻的硬约束与普适红线留在这里，不要把逐批流水账继续堆进本文件**。
 > 整理前的 711 KB 全量历史原件（含 R1~R12 与 B 轮逐批细节、前人调研链接）完整存档于
-> [`docs/history/AGENTS-FULL-LOG-2027-01-02.md`](docs/history/AGENTS-FULL-LOG-2027-01-02.md)；文档导航见 [`docs/README.md`](docs/README.md)。
+> [`docs/history/AGENTS-FULL-LOG-2027-01-02.md`](docs/history/AGENTS-FULL-LOG-2027-01-02.md)；文档导航见 [`llms.txt`](llms.txt)。
 
 ## 1. 根定位与哲学落地（AI First · 转换层 · 地天泰 · Grant 是礼）
 
@@ -311,8 +311,8 @@
 - [`docs/history/JING-BACKEND-AUDIT.md`](docs/history/JING-BACKEND-AUDIT.md)：63 个编号问题证据全集与 R1~R12 路线图逐批验收实测记录（已全部 ✅ 完成）；
 - [`docs/history/JING-BACKEND-HANDOFF.md`](docs/history/JING-BACKEND-HANDOFF.md)：审计交接报告与各批施工备忘全集（使命已完成归档）；
 - [`docs/history/AGENTS-ROUNDS-2026.md`](docs/history/AGENTS-ROUNDS-2026.md) 与 [`docs/history/README.md`](docs/history/README.md)：2026-12 逐轮记录与全部历史归档索引；
-- **AI First 改进已完成总表与当前生效决策（非下一阶段待办）**：[`docs/AI-FIRST-ALIGNMENT.md`](docs/AI-FIRST-ALIGNMENT.md)—— §3 列全部已完成批次（F1~P3-T、R1、R2、M5），§4 保留代码引用的当前生效拍板决策；原差距盘点、分批施工图与逐批实测流水已原貌归档至 `docs/history/AI-FIRST-ALIGNMENT-2027-01-02.md`，保留项复盘原件归档于 `docs/history/DEFERRED-ROADMAP-REVIEW.md`（总索引见 `docs/README.md` §8 与 `docs/history/README.md`）。
-- 当前各模块契约入口：[`docs/README.md`](docs/README.md)（文档地图）、[`docs/JING.md`](docs/JING.md)（景主书）、
+- **AI First 改进已完成总表与当前生效决策（非下一阶段待办）**：[`docs/AI-FIRST-ALIGNMENT.md`](docs/AI-FIRST-ALIGNMENT.md)—— §3 列全部已完成批次（F1~P3-T、R1、R2、M5），§4 保留代码引用的当前生效拍板决策；原差距盘点、分批施工图与逐批实测流水已原貌归档至 `docs/history/AI-FIRST-ALIGNMENT-2027-01-02.md`，保留项复盘原件归档于 `docs/history/DEFERRED-ROADMAP-REVIEW.md`（历史总索引见 `docs/history/README.md`）。
+- 当前各模块契约入口：[`llms.txt`](llms.txt)（文档地图）、[`docs/JING.md`](docs/JING.md)（景主书）、
   [`docs/JING-OBSERVABILITY.md`](docs/JING-OBSERVABILITY.md)（日志/台账/对账/压测）、[`docs/AGENCY-PROTOCOL.md`](docs/AGENCY-PROTOCOL.md)（LAP 0.3）、
   [`docs/UNIXD.md`](docs/UNIXD.md)（unixd 0.2）、[`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md)（尚未拍板的开放项）；
 - 项目仓库之外另有一份本地开放探讨笔记（**不入 git、非定稿规范**，记录了 AI First、地天泰、转换层、Grant 与删库讨论的原始对话脉络；正式原则以 `docs/PRINCIPLES.md` 为准）：

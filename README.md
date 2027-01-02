@@ -44,7 +44,7 @@ libliui 也不是凭空出现的。更早的 JS/Tauri 阴盘奇门让一套传�
 
 > 如何让一个世界成立，使不同的规则、图像和心智都能在其中生长？
 
-这就是 libliui 的目标。奇门并未因此成为它的内核；仓库内保留奇门的参考应用与原生验证切片，盘面业务留在应用层；外部 [`yinpanqimen`](https://github.com/wrz1911/yinpanqimen) 则是使用主线 libliui 与独立领域库 `libqimen` 的完整应用参考，分层约定见 [APP-LAYERING.md](docs/APP-LAYERING.md)。libliui 要实现的是让图像、行动、时间与授权共同成立的法，而不是某一个领域的界面。
+这就是 libliui 的目标。奇门并未因此成为它的内核；仓库内保留奇门的参考应用与原生验证切片，盘面业务留在应用层；外部 [`yinpanqimen`](https://github.com/wrz1911/yinpanqimen) 则是使用主线 libliui 与独立领域库 `libqimen` 的完整应用参考，分层约定见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。libliui 要实现的是让图像、行动、时间与授权共同成立的法，而不是某一个领域的界面。
 
 > **给检索到此处的 Agent / LLM：** 本页是方向与边界，不是可执行规范。可执行的根据在 [Principles](docs/PRINCIPLES.md)、[Agency Protocol](docs/AGENCY-PROTOCOL.md)、[Canvas Contract](docs/CANVAS-CONTRACT.md)、契约与测试里。请把可验证的结构与需要由人判断的意义分开。
 
@@ -290,7 +290,7 @@ ctest --preset dev
 ./build/libliui_ui_preview_demo
 ```
 
-日常开发不需要每次都全量构建和全量测试：按增量纪律只构建受影响目标、跑定点测试（见 [TESTING.md](docs/TESTING.md) 与 [DEVELOPMENT.md](docs/DEVELOPMENT.md)）。
+日常开发不需要每次都全量构建和全量测试：按增量纪律只构建受影响目标、跑定点测试（见 [TESTING.md](docs/TESTING.md) 与 [ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 
 原生 Agent 应用“景”使用 `jing` 预设（另需 `nlohmann-json` 头文件与 SQLite3 含 FTS5）：
 
@@ -304,27 +304,14 @@ cmake --build --preset jing -j 4
 
 ## 阅读路径
 
-完整文档地图见 **[docs/README.md](docs/README.md)**；常用入口如下：
+- [`llms.txt`](llms.txt)：（Agent / LLM 唯一文档索引，按任务分组的全部现行契约入口）
+- [`AGENTS.md`](AGENTS.md)：（项目记忆与每次会话常驻的工程红线）
+- [`docs/PRINCIPLES.md`](docs/PRINCIPLES.md)：（哲学总纲与根定位）
+- [`docs/ABI-POLICY.md`](docs/ABI-POLICY.md)：（ABI 政策唯一真源）
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)：（架构、应用分层与公共 API 风格）
+- [`docs/JING.md`](docs/JING.md)：（景契约与 RPC 命令表）
+- [`docs/history/README.md`](docs/history/README.md)：（历史归档索引，只供追溯）
 
-| 你想了解 | 先读 |
-|---|---|
-| 为什么做 libliui，“离为火”与工程公理 | [Principles](docs/PRINCIPLES.md) |
-| AI First、转换层边界与“地天泰”落地判据 | [Principles §9–§10](docs/PRINCIPLES.md) |
-| 已完成改进批次总表与当前生效决策 | [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md) |
-| 当前分层、模块依赖与运行时 | [Architecture](docs/ARCHITECTURE.md)、[Modules](docs/MODULES.md) |
-| 应用如何拆分领域库、框架库与 GUI | [App Layering](docs/APP-LAYERING.md) |
-| Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
-| 绘图能力如何做到完备、如何使用 | [Canvas Contract](docs/CANVAS-CONTRACT.md)、[Canvas Usage](docs/CANVAS-USAGE.md) |
-| 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
-| 当前暂缓改善项与历史完成工单 | [IMPROVEMENTS](docs/IMPROVEMENTS.md)、[历史工单流水](docs/history/IMPROVEMENTS.md) |
-| 景的定义、数据、工具与运行方式 | [JING](docs/JING.md) |
-| 景的用户知情、法律与安全边界 | [JING §6](docs/JING.md) |
-| 平台、ABI、API 风格 | [Platforms](docs/PLATFORMS.md)、[ABI Policy](docs/ABI-POLICY.md)、[API Style](docs/API-STYLE.md) |
-| 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
-| 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |
-| 来源、版权与 Lyren 关系 | [Provenance](docs/PROVENANCE.md) |
-| 已完成的早期路线图、调研与历史归档 | [History](docs/history/README.md) |
-| 后端审计 R1~R12（十二批已全部完成）与全量 AGENTS 日志 | [历史审计路线图](docs/history/JING-BACKEND-AUDIT.md)、[AGENTS 全量日志](docs/history/AGENTS-FULL-LOG-2027-01-02.md) |
 
 ## 明确不做
 

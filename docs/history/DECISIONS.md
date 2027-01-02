@@ -8,7 +8,7 @@
 
 > 说明：本文是 libliui 的决策记录，包含项目演进过程中的历史表述（如早期的
 > “改造期”“桥接层”等）。当前模块拓扑与术语以
-> [`ARCHITECTURE.md`](../ARCHITECTURE.md) 和 [`README.md`](../README.md) 为准。
+> [`ARCHITECTURE.md`](../ARCHITECTURE.md) 和 [`README.md`](../../README.md) 为准。
 
 本文件记录已经确定的高层决定。来源分为：
 
@@ -62,7 +62,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 
 | ID | 决定 | 说明 |
 |---|---|---|
-| B-01 | 公共二进制边界采用稳定 C ABI，C++26 封装作为主要调用方式；两个公共层分别导出 `libliui_core_*` / `libliui_ui_*` C ABI，命名空间为 `libliui::core` / `libliui::ui` | 细节见 [`ABI-POLICY.md`](../ABI-POLICY.md)、[`API-STYLE.md`](../API-STYLE.md) |
+| B-01 | 公共二进制边界采用稳定 C ABI，C++26 封装作为主要调用方式；两个公共层分别导出 `libliui_core_*` / `libliui_ui_*` C ABI，命名空间为 `libliui::core` / `libliui::ui` | 细节见 [`ABI-POLICY.md`](../ABI-POLICY.md)、[`API-STYLE.md`](../ARCHITECTURE.md) |
 | B-02 | 公共 ABI 使用不透明句柄、`struct_size`/版本化结构体、回调 + `user_data`、UTF-8 `(指针, 长度)`、固定宽度类型和只追加扩展；不把 STL 类型或虚表放进 C ABI | 细节见 ABI 策略 |
 | B-03 | Linux 事件循环由 libliui 自己持有 systemd `sd-event`，D-Bus 使用 `sd-bus`；v0.1 不提供调用方注入外部事件循环，后续如需嵌入作为扩展接口追加 | 不阻塞扩展性；简单实现优先 |
 | B-04 | 主题模型使用语义 token，Light/Dark 的原始色值分别取 Paper/Obsidian；不把封面取色、歌词/舞台配色或 TOML 主题加载放进 core；其余派生 token 在实现时补齐 | 见 [`THEMING.md`](../THEMING.md) |
