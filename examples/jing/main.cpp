@@ -80,6 +80,7 @@
 #include "rpc_modal_registry.hpp"
 #include "session_inbox.hpp"
 #include "session_runtime.hpp"
+#include "session_workspace.hpp"
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
 #include "app_common.hpp"
@@ -1662,6 +1663,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             type != "prompt" &&
             type != "shutdown" && type != "get_state" &&
             type != "session.list" && type != "session.entries" &&
+            type != "session.workspace" &&
             type != "session.open" && type != "session.fork" &&
             type != "session.fork_from" &&
             type != "artifact.read" && type != "host.list" &&
@@ -2655,6 +2657,41 @@ int run_rpc_mode(jing::AgentSettings settings,
                                        {"session_id", new_sid},
                                        {"viewing_sid", view_sid_of(current_client)},
                                        {"target", target_mode}};
+                const std::string new_mode_req = rpcmsg::read_string(command, "workspace_mode");
+                if (!new_mode_req.empty() && new_mode_req != "shared") {
+                    if (new_mode_req != "worktree") {
+                        response(id, false, nlohmann::json{{"id", new_sid}}, "workspace_mode 必须是 shared 或 worktree");
+                        continue;
+                    }
+                    std::vector<std::string> env_links;
+                    if (command.contains("env_links") && command["env_links"].is_array()) {
+                        for (const auto &el : command["env_links"]) {
+                            if (el.is_string()) env_links.push_back(el.get<std::string>());
+                        }
+                    }
+                    auto ws_op = jing::app::session_workspace_enable_worktree(
+                        store, new_sid,
+                        command.contains("source_repo") && command["source_repo"].is_string()
+                            ? std::optional<std::string>(command["source_repo"].get<std::string>()) : std::nullopt,
+                        command.contains("base_ref") && command["base_ref"].is_string()
+                            ? std::optional<std::string>(command["base_ref"].get<std::string>()) : std::nullopt,
+                        rpcmsg::read_bool(command, "include_uncommitted", false), env_links);
+                    if (!ws_op.ok) {
+                        data["workspace_error"] = ws_op.error;
+                        response(id, false, std::move(data), "会话已创建但 worktree 开启失败: " + ws_op.error);
+                        continue;
+                    }
+                    const std::string new_ws_root = ws_op.data.value("workspace_root", std::string{});
+                    if (!new_ws_root.empty()) {
+                        if (auto rt = rt_manager->find_slot(new_sid)) {
+                            (void)rt->update_workspace_root(new_ws_root);
+                        }
+                    }
+                    data["workspace"] = ws_op.data;
+                    data["workspace_mode"] = "worktree";
+                } else {
+                    data["workspace_mode"] = "shared";
+                }
                 response(id, true, std::move(data));
                 if (target_mode == "host_ui") {
                     broadcast_sessions();
@@ -2722,6 +2759,98 @@ int run_rpc_mode(jing::AgentSettings settings,
                 broadcast_sessions();
                 broadcast_state();
             }
+            continue;
+        }
+        if (type == rpcmsg::kCmdSessionWorkspace) {
+            std::string ws_sid = rpcmsg::read_string(command, "session_id");
+            if (ws_sid.empty()) ws_sid = view_sid_of(current_client);
+            bool ws_exists = false;
+            for (const auto &s : store.sessions()) {
+                if (s.id == ws_sid) { ws_exists = true; break; }
+            }
+            if (!ws_exists) {
+                response(id, false, nlohmann::json{{"session_id", ws_sid}}, "目标会话不存在: " + ws_sid);
+                continue;
+            }
+            const bool cleanup_req = rpcmsg::read_bool(command, "cleanup", false);
+            const bool force_req = rpcmsg::read_bool(command, "force", false);
+            const std::string mode_req = rpcmsg::read_string(command, "workspace_mode");
+            const bool is_mutation = cleanup_req || !mode_req.empty();
+            if (is_mutation && rt_manager->is_running(ws_sid)) {
+                response(id, false, nlohmann::json{{"session_id", ws_sid}},
+                         "当前会话任务运行中，完成后再变更工作区模式或清理 worktree");
+                continue;
+            }
+            jing::app::WorkspaceOpResult op;
+            if (cleanup_req) {
+                op = jing::app::session_workspace_cleanup(store, ws_sid, force_req);
+            } else if (!mode_req.empty()) {
+                if (mode_req == "worktree") {
+                    std::vector<std::string> env_links;
+                    if (command.contains("env_links")) {
+                        if (!command["env_links"].is_array()) {
+                            response(id, false, nlohmann::json::object(), "env_links 必须是字符串数组");
+                            continue;
+                        }
+                        for (const auto &el : command["env_links"]) {
+                            if (!el.is_string()) {
+                                response(id, false, nlohmann::json::object(), "env_links 必须是字符串数组");
+                                continue;
+                            }
+                            env_links.push_back(el.get<std::string>());
+                        }
+                    }
+                    op = jing::app::session_workspace_enable_worktree(
+                        store, ws_sid,
+                        command.contains("source_repo") && command["source_repo"].is_string()
+                            ? std::optional<std::string>(command["source_repo"].get<std::string>()) : std::nullopt,
+                        command.contains("base_ref") && command["base_ref"].is_string()
+                            ? std::optional<std::string>(command["base_ref"].get<std::string>()) : std::nullopt,
+                        rpcmsg::read_bool(command, "include_uncommitted", false), env_links);
+                } else if (mode_req == "shared") {
+                    op = jing::app::session_workspace_set_shared(
+                        store, ws_sid,
+                        command.contains("workspace_root") && command["workspace_root"].is_string()
+                            ? std::optional<std::string>(command["workspace_root"].get<std::string>()) : std::nullopt);
+                } else {
+                    response(id, false, nlohmann::json::object(),
+                             "workspace_mode 必须是 shared 或 worktree");
+                    continue;
+                }
+            } else {
+                op = jing::app::session_workspace_info(store, ws_sid,
+                                                       rpcmsg::read_bool(command, "export_patch", false));
+            }
+            const std::string rpc_actor = "rpc_client:" + client_key_of(current_client);
+            op.data["actor"] = rpc_actor;
+            if (cleanup_req && op.data.value("refused", false)) {
+                op.data["message"] = op.data.value("message", std::string{});
+            }
+            if (is_mutation) {
+                const std::string latest_ws_root = store.app_setting("workspace_root:" + ws_sid).value_or("");
+                if (!latest_ws_root.empty()) {
+                    if (auto rt = rt_manager->find_slot(ws_sid)) {
+                        (void)rt->update_workspace_root(latest_ws_root);
+                    } else if (op.ok) {
+                        (void)rt_manager->ensure_slot(ws_sid);
+                    }
+                }
+                std::string trace_summary;
+                if (cleanup_req) {
+                    trace_summary = "cleanup force=" + std::string(force_req ? "true" : "false") +
+                                    " cleaned=" + (op.data.value("cleaned", false) ? "true" : "false") +
+                                    " path=" + op.data.value("worktree_path", std::string{});
+                } else {
+                    trace_summary = "set workspace_mode=" + mode_req +
+                                    " new_root=" + latest_ws_root +
+                                    " branch=" + op.data.value("branch", std::string{});
+                }
+                (void)exec_store.append_to(
+                    ws_sid, jing::Entry::Channel::system, jing::Entry::Kind::process,
+                    op.ok ? "工作区 · 隔离模式变更" : "工作区 · 隔离模式变更未执行",
+                    trace_summary + " | actor=" + rpc_actor);
+            }
+            response(id, op.ok, op.data, op.error);
             continue;
         }
         if (type == rpcmsg::kCmdSessionExport) {

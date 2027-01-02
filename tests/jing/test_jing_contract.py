@@ -21,7 +21,7 @@ EXPECTED_COMMANDS = [
     "wish.submit", "wish.cancel",
     "approval.allow", "approval.deny", "approval.allow_turn", "approval.remember",
     "session.new", "session.open", "session.list",
-    "session.fork", "session.fork_from", "session.export",
+    "session.fork", "session.fork_from", "session.export", "session.workspace",
     "session.search", "session.read", "artifact.read",
     "model.set", "permission.set",
     "desktop.windows", "desktop.activate_window",

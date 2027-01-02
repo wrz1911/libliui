@@ -2423,6 +2423,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/session_store.cpp
         examples/jing/state_backup.cpp
         examples/jing/storage_capabilities.cpp
+        examples/jing/session_workspace.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host

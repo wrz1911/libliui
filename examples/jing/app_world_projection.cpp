@@ -1,4 +1,5 @@
 #include "app_window.hpp"
+#include "session_workspace.hpp"
 #include "../../src/core/detail/agency/action_schema.hpp"
 #include "state_backup.hpp"
 #include "rpc_messages.hpp"
@@ -96,6 +97,16 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested, bool ask_
             "\"session_id\":{\"type\":\"string\",\"description\":\"源会话 id（可选，缺省当前会话）\"},"
             "\"open\":{\"type\":\"boolean\",\"description\":\"是否在本窗口打开并预填输入框（默认 true；后台分叉传 false）\"}},"
             "\"required\":[\"entry_seq\"]}";
+        static constexpr char kSessionWorkspaceArgs[] =
+            "{\"type\":\"object\",\"properties\":{"
+            "\"session_id\":{\"type\":\"string\",\"description\":\"目标会话 id（可选，缺省当前会话）\"},"
+            "\"workspace_mode\":{\"type\":\"string\",\"description\":\"设为 worktree（隔离 git 工作区）或 shared（切回共享目录不删文件）\"},"
+            "\"source_repo\":{\"type\":\"string\",\"description\":\"源 git 仓库路径（可选）\"},"
+            "\"base_ref\":{\"type\":\"string\",\"description\":\"基准 ref（可选，默认 HEAD）\"},"
+            "\"include_uncommitted\":{\"type\":\"boolean\",\"description\":\"是否把源未提交改动带入新 worktree（默认 false）\"},"
+            "\"export_patch\":{\"type\":\"boolean\",\"description\":\"查询时导出 patch 文件路径（默认 false）\"},"
+            "\"cleanup\":{\"type\":\"boolean\",\"description\":\"清理该会话 worktree（默认保护未提交改动）\"},"
+            "\"force\":{\"type\":\"boolean\",\"description\":\"强制清理有未提交改动的 worktree（默认 false）\"}}}";
         static constexpr char kSearchArgs[] =
             "{\"type\":\"object\",\"properties\":{\"query\":"
             "{\"type\":\"string\"},\"session_id\":{\"type\":\"string\"},"
@@ -188,6 +199,14 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested, bool ask_
                 .description = "Branch before a historical user message (session_id selects source; open=false branches without changing GUI view or prefill)",
                 .arguments_json = kSessionForkFromArgs,
                 .example_json = "{\"entry_seq\":3,\"open\":false}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.workspace",
+                .description = "Inspect or configure session workspace isolation (worktree/shared, patch export, safe cleanup)",
+                .arguments_json = kSessionWorkspaceArgs,
+                .example_json = "{\"workspace_mode\":\"worktree\"}"},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -685,7 +704,70 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                 result["source_session_id"] = src_sid;
                 result["open"] = open_new;
                 if (is_from) result["prefill"] = prefill;
-                        } else if (std::strcmp(name, "session.export") == 0) {
+                        } else if (std::strcmp(name, "session.workspace") == 0) {
+                if (!app->session_store) return LIBLIUI_RESULT_INVALID_STATE;
+                nlohmann::json args = nlohmann::json::object();
+                if (args_json != nullptr && *args_json != '\0') {
+                    try { args = nlohmann::json::parse(args_json); }
+                    catch (...) { return LIBLIUI_RESULT_INVALID_ARGUMENT; }
+                }
+                if (!args.is_object()) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                std::string ws_sid = app->session_store->current_id();
+                if (args.contains("session_id")) {
+                    if (!args["session_id"].is_string() || args["session_id"].get<std::string>().empty()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    ws_sid = args["session_id"].get<std::string>();
+                }
+                const bool cleanup_req = args.value("cleanup", false);
+                const bool force_req = args.value("force", false);
+                const std::string mode_req = args.value("workspace_mode", std::string{});
+                const bool is_mutation = cleanup_req || !mode_req.empty();
+                if (is_mutation && app->busy_ && ws_sid == app->session_store->current_id()) {
+                    result = nlohmann::json{{"ok", false}, {"error", "当前视图会话任务运行中，完成后再变更工作区"}};
+                } else {
+                    WorkspaceOpResult op;
+                    if (cleanup_req) {
+                        op = session_workspace_cleanup(*app->session_store, ws_sid, force_req);
+                    } else if (!mode_req.empty()) {
+                        if (mode_req == "worktree") {
+                            std::vector<std::string> env_links;
+                            if (args.contains("env_links") && args["env_links"].is_array()) {
+                                for (const auto &el : args["env_links"]) {
+                                    if (el.is_string()) env_links.push_back(el.get<std::string>());
+                                }
+                            }
+                            op = session_workspace_enable_worktree(
+                                *app->session_store, ws_sid,
+                                args.contains("source_repo") && args["source_repo"].is_string()
+                                    ? std::optional<std::string>(args["source_repo"].get<std::string>()) : std::nullopt,
+                                args.contains("base_ref") && args["base_ref"].is_string()
+                                    ? std::optional<std::string>(args["base_ref"].get<std::string>()) : std::nullopt,
+                                args.value("include_uncommitted", false), env_links);
+                        } else if (mode_req == "shared") {
+                            op = session_workspace_set_shared(
+                                *app->session_store, ws_sid,
+                                args.contains("workspace_root") && args["workspace_root"].is_string()
+                                    ? std::optional<std::string>(args["workspace_root"].get<std::string>()) : std::nullopt);
+                        } else {
+                            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                        }
+                    } else {
+                        op = session_workspace_info(*app->session_store, ws_sid,
+                                                    args.value("export_patch", false));
+                    }
+                    if (is_mutation) {
+                        const std::string latest_root = app->session_store->app_setting("workspace_root:" + ws_sid).value_or("");
+                        if (!latest_root.empty()) {
+                            app->update_session_workspace_root(ws_sid, latest_root);
+                        }
+                        if (app->world_) app->sync_world();
+                    }
+                    result = op.data;
+                    result["ok"] = op.ok;
+                    if (!op.ok) result["error"] = op.error;
+                }
+            } else if (std::strcmp(name, "session.export") == 0) {
                 std::string jsonl_path;
                 std::string html_path;
                 if (!app->export_conversation(&jsonl_path,

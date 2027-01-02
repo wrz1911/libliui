@@ -362,4 +362,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_r2_timeouts_repro.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.r2_timeouts_repro PROPERTIES TIMEOUT 120 RESOURCE_LOCK libliui_gui_display)
+    libliui_add_test(NAME jing.m5_worktree
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m5_worktree.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.m5_worktree PROPERTIES TIMEOUT 120 RESOURCE_LOCK libliui_gui_display)
 endif()

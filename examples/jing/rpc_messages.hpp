@@ -39,6 +39,7 @@ inline constexpr char kCmdSessionOpen[] = "session.open";
 inline constexpr char kCmdSessionFork[] = "session.fork";
 inline constexpr char kCmdSessionForkFrom[] = "session.fork_from";
 inline constexpr char kCmdSessionExport[] = "session.export";
+inline constexpr char kCmdSessionWorkspace[] = "session.workspace";
 inline constexpr char kCmdSessionList[] = "session.list";
 inline constexpr char kCmdSessionEntries[] = "session.entries";
 inline constexpr char kCmdArtifactRead[] = "artifact.read";

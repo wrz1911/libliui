@@ -1582,6 +1582,24 @@ bool App::new_conversation() {
         return true;
     }
 
+bool App::update_session_workspace_root(std::string_view session_id, std::string_view workspace_root) {
+    if (session_id.empty() || workspace_root.empty()) return false;
+    const std::filesystem::path root{std::string(workspace_root)};
+    bool updated = false;
+    if (session_store && session_id == session_store->current_id() && agent) {
+        agent->set_workspace_root(root);
+        updated = true;
+    }
+    for (auto &slot : background_turns_) {
+        if (slot && slot->session_id == session_id && slot->agent) {
+            slot->agent->set_workspace_root(root);
+            updated = true;
+        }
+    }
+    request_frame();
+    return updated;
+}
+
 bool App::fork_session_command(std::string_view source_sid,
                                std::optional<std::uint64_t> entry_seq,
                                bool open_view, std::string &out_new_id,

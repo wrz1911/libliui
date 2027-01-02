@@ -433,6 +433,7 @@
   1. **尚无真实物理工作区并行写冲突场景**：M4 刚解决「多会话执行回合并行与视图解耦」，本轮全部压测（8 会话并行 10s、SQL 对账、GUI 并行）验证的是对话历史、台账、收件箱与事件归属不打架；DT-05 所述「多个会话同时用写文件/git 工具改同一个仓库工作树并发生覆盖」的真实使用场景尚未出现，属按需项而非当前已发生故障。
   2. **`git worktree` 隔离若强推会改变默认工作区契约（违背施工图自己的约束）**：一旦默认把会话工作目录切到独立 worktree，相对路径、`cwd` 工具、Landlock 工作区沙箱根、`JING_WORKSPACE` 与 GUI 文件预览路径全部随之改变；施工图明确写「提供 `git worktree` 隔离选项（**不强制改默认工作区契约**）」，在没有真实并行写仓库需求时预建一套隔离生命周期管理属过度工程（§0.2 不提前做护栏）。
   3. **非 git 文件 mtime/hash 末检与 `merged_context` 自动汇合依赖真实冲突样本定义语义**：非 git 文件的并发覆盖检测（哈希冲突时是拒绝、合并还是提示人）和分支汇合语义必须在真实使用反馈中定规则，提前闭门造车容易写出与宿主工具链不合的规则。
+  5. **薄 worktree 原语已于 M5 落地（2027-01-02，作者批准复盘建议）**：R1 完成前置归属后，M5 以薄可选原语落地（独立模块 `session_workspace.cpp`、RPC `session.workspace`/`session.new workspace_mode` 与 LAP `session.workspace`），默认 `shared` 不改默认契约，交付只给状态与 patch 不做自动合并器，安全回收保护未保存工作；前文「暂不提前」评估保留为当时历史记录。
   4. **显式分叉接口欠账已于 R1 收口（2027-01-02）**：原 `session.fork`/`fork_from_entry` 隐式取 `store.current_id()` 的问题已在 R1 修复——新增纯显式 `SessionStore::fork_session_at`/`create_new_for`（支持显式源 `source_sid` 与 `switch_view=false` 不动视图），RPC 升 `libliui-jing-rpc/2` 并支持 `source_session_id` 与 `open`，LAP `session.fork*` 支持 `session_id` 与 `open`；M5 剩余范围收窄为纯 `git worktree` 物理隔离主体。
 - **明确触发条件（满足任一即把 M5 重新置为「待实施」并按本节要点与验收实施）**：
   1. 真实使用中出现 ≥2 个并行活跃会话在同一 git 仓库工作树内并发执行写文件/shell/git 写操作，并造成文件互相覆盖、git index 冲突或工作区脏状态不可预期（可附事件日志/操作台账证据）；
@@ -489,7 +490,6 @@
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ✅ 已完成 | `33fe54d`（500 并发交叉应答 0 错配、非 owner 无 id 拒绝、answered_by 留痕、TTL 准时拒绝、后台入队徽标切回可批） |
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | `eaa5b5c`（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `d56fb70`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
-| **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⏸ 按需保留（已评估暂不提前，触发条件见 §2 M5 评估记录） | 本批评估记录提交 |
 | **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `libliui_agency` `SOVERSION` 2→3（`server_desc.pending_auth_timeout_ms`）；景 RPC `answered_by` 统一 `rpc_client:` 前缀（schema 保持 5） | M | ✅ 已完成 | `2eee1de`（TTL 超时释放槽位新客户端可连、挂起回执不盲断、慢 authorize WARN、actor 非 human_ui 且 UI 显示外部代批、Notepad 关再开 4/4 真跑全过） |
 | **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ✅ 已完成（TM-step1 + ST-01；TM-step2 本阶段不启动） | `f5f18fc`（`jing.p3t_time_pack` 5 连过：rate=0 `step(100)` 精确 +100ms、pause 1.2s 后 resume 首跳 ≤250ms 不突跳、非轮询 pause→step 滚动推进、无 SQLite 纯导出包自包含重建且 bad_pairing=0） |
 | **R1** | 显式归属与冲突窄门收口（M1/视图归属欠账） | 地天泰判据①③、显式参数不猜全局视图 | **景 RPC 协议 `libliui-jing-rpc/1`→`/2`**（强校验拒 `/1`）；零公共 C ABI（SOVERSION 保持 3）；schema 保持 5（走 `app_settings` KV） | S~M | ✅ 已完成 | `53a8b03`（`jing.r1_explicit_scope` 10 连过：100 次跨连接 TOCTOU 在 host_ui 切视图干扰下 0 串读、显式源 fork 不劫持视图、`settings.set` 零串写、shell cwd 按会话隔离且重启恢复、fs CAS 防覆盖与重试成功；另 28 项定点回归全过） |
