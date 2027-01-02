@@ -305,7 +305,9 @@ cmake --build --preset jing-image -j 4 --target libliui_log libliui_core libliui
 
 libliui 当前**只以源码形式发布、滚动更新**，默认支持 **Arch Linux rolling**，并在 [`packaging/arch/`](packaging/arch/README.md) 提供正式 `PKGBUILD`。版本号直接取 commit 号（`pkgver()` 自动生成 `0.1.0.r<提交数>.g<commit短哈希>`，提交越新版本号越高）。
 
-`PKGBUILD` 按**默认启用所有公共模块**（含 `image`、`net`、`unix`/`unixd`、`desktop`、`tray`、`clipboard`、`icons`、完整 `media_*` 家族与 `ui_file_picker` 等 33 个共享库）配置，系统依赖按直接链接库精确声明，装好后外部项目可直接 `find_package(libliui)` 链接。
+`PKGBUILD` 按**默认启用全部 34 个公共模块**配置（含 `image`、`net`、`unix`/`unixd`、`desktop`、`tray`、`clipboard`、`icons`、完整 `media_*` 家族、`ui_file_picker`，以及**内置编译 `tyme4cpp` 子模块的 `ui_calendar` 日历模块**——`tyme` 静态链入 `.so` 自包含，不引入外部运行时依赖），系统依赖按直接链接库精确声明（不引入未使用的死依赖）。装好后外部项目可直接 `find_package(libliui)` 或 `pkg-config` 链接（`pkg-config` 编 C++ 请显式加 `-std=c++26`）。
+
+**离线开发文档随包安装**：系统包会把本地开发入口 `README.md`（模块↔target↔`.pc` 映射与 `-std=c++26` 编译模板）、改写为本机绝对链接的 `llms.txt`、26 篇精选契约文档（含 `LLM-API-INDEX.md`、`XUN-JSON.md`、LAP 协议）和 9 个可编译示例安装到 `/usr/share/doc/libliui/`，并把 `scripts/lap` 安装为 `/usr/bin/libliui-lap`——LLM 和开发者无需访问 GitHub 就能在目标机器上获取大部分开发信息。
 
 日常开发新功能测试期间，可以直接链接本地工作目录的构建树跑测试，**不必先打包安装**；测试好后提交并推送，再正式走 `makepkg` 流程推送到系统包：
 

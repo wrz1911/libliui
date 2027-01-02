@@ -6,5 +6,6 @@ includedir=@LIBLIUI_PC_INCLUDEDIR@
 Name: libliui_core
 Description: libliui native GUI core (stable C ABI, C++26 headers)
 Version: @PROJECT_VERSION@
+Requires: libliui_log
 Libs: -L${libdir} -llibliui_core
 Cflags: -I${includedir}

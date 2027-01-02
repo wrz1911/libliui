@@ -1,0 +1,45 @@
+# Runtime install prefix (respects `cmake --install --prefix` overrides).
+set(_prefix "${CMAKE_INSTALL_PREFIX}")
+if(IS_ABSOLUTE "@CMAKE_INSTALL_INCLUDEDIR@")
+    set(_inc_full "@CMAKE_INSTALL_INCLUDEDIR@")
+else()
+    set(_inc_full "${_prefix}/@CMAKE_INSTALL_INCLUDEDIR@")
+endif()
+if(IS_ABSOLUTE "@CMAKE_INSTALL_LIBDIR@")
+    set(_lib_full "@CMAKE_INSTALL_LIBDIR@")
+else()
+    set(_lib_full "${_prefix}/@CMAKE_INSTALL_LIBDIR@")
+endif()
+if(IS_ABSOLUTE "@CMAKE_INSTALL_BINDIR@")
+    set(_bin_full "@CMAKE_INSTALL_BINDIR@")
+else()
+    set(_bin_full "${_prefix}/@CMAKE_INSTALL_BINDIR@")
+endif()
+if(IS_ABSOLUTE "@CMAKE_INSTALL_DATADIR@")
+    set(_data_full "@CMAKE_INSTALL_DATADIR@")
+else()
+    set(_data_full "${_prefix}/@CMAKE_INSTALL_DATADIR@")
+endif()
+string(REGEX REPLACE "/+$" "" _prefix "${_prefix}")
+set(_doc_full "${_data_full}/doc/libliui")
+set(_license_full "${_data_full}/licenses/libliui")
+set(_doc_stage "$ENV{DESTDIR}${_doc_full}")
+execute_process(
+    COMMAND "@_libliui_docs_python@" "@CMAKE_CURRENT_SOURCE_DIR@/cmake/install_system_docs.py"
+        --src "@CMAKE_CURRENT_SOURCE_DIR@"
+        --out-dir "${_doc_stage}"
+        --destdir "$ENV{DESTDIR}"
+        --doc-prefix "${_doc_full}"
+        --inc-prefix "${_inc_full}"
+        --lib-prefix "${_lib_full}"
+        --license-prefix "${_license_full}"
+        --lap-path "${_bin_full}/libliui-lap"
+    RESULT_VARIABLE _libliui_docs_rc
+    OUTPUT_VARIABLE _libliui_docs_out
+    ERROR_VARIABLE _libliui_docs_err)
+if(NOT _libliui_docs_rc EQUAL 0)
+    message(FATAL_ERROR
+        "libliui local docs installation failed (rc=${_libliui_docs_rc}):\n"
+        "${_libliui_docs_out}\n${_libliui_docs_err}")
+endif()
+message(STATUS "${_libliui_docs_out}")

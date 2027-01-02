@@ -137,6 +137,7 @@
 
 - **源码发布与滚动更新（打包基线）**：当前只以源码形式发布、滚动更新，默认支持 Arch Linux rolling 并在 `packaging/arch/PKGBUILD` 提供正式包（单包 `libliui`，按默认启用全部官方仓库可支持模块配置系统依赖）；不新增 deb/rpm/AppImage/Flatpak。
   版本号用 commit 号（`pkgver()` 自动生成 `0.1.0.r<提交数>.g<commit短哈希>`）。景独立仓库在 `~/jing/jing`，litty 在 `~/jing/litty`；三者各自的 PKGBUILD 分别打包 `libliui`、`libliui-jing`、`litty`。
+  日历模块随系统包默认开启（`third_party/tyme4cpp` submodule 指向 Gitee/GitHub 共有 commit，tyme 静态链入自包含；打包只改 CMake install/.pc/Config 与 PKGBUILD，不改 C ABI 与 SOVERSION）。系统包随附本地离线文档到 `share/doc/libliui`（生成脚本 `cmake/install_system_docs.py`，安装时自检本地路径零断链）与 `/usr/bin/libliui-lap`。
 - **开发测试与正式推送系统包流程**：开发新功能、测试期间**可以直接链接本地工作目录**（如 `libliui` 工作目录构建树、`../libliui` 或 `jing` 工作目录的构建产物）增量编译并跑定点测试，不必每次先打系统包；**测试好后直接推送系统包，走 `makepkg` 流程**：
   ① 先 commit 到 `main` 并 push GitHub（`source` 为 `git+file://...#branch=main`，**未 commit 的改动打不进包**）；
   ② 在 `packaging/arch/` 执行 `makepkg -s --noconfirm` 出正式包；

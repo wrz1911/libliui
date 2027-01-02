@@ -5,7 +5,26 @@ set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(CTest)
+if(NOT COMMAND libliui_add_test)
+    # Standalone external consumer configure (scripts/install_smoke.sh).
+    function(libliui_add_test)
+        cmake_parse_arguments(ARG "" "NAME" "COMMAND" ${ARGN})
+        add_test(NAME ${ARG_NAME} COMMAND ${ARG_COMMAND})
+    endfunction()
+endif()
 find_package(libliui CONFIG REQUIRED)
+
+# Guard against component _FOUND flags drifting from exported targets.
+foreach(comp IN ITEMS core ui log agency agency_atspi agency_host ui_agency
+        canvas_agency image net unix desktop tray clipboard icons ui_calendar
+        ui_file_picker)
+    if(TARGET libliui::${comp} AND NOT libliui_${comp}_FOUND)
+        message(FATAL_ERROR "target libliui::${comp} exists but libliui_${comp}_FOUND is false")
+    endif()
+    if(libliui_${comp}_FOUND AND NOT TARGET libliui::${comp})
+        message(FATAL_ERROR "libliui_${comp}_FOUND is true but target libliui::${comp} missing")
+    endif()
+endforeach()
 
 add_executable(smoke_core_c core_c.c)
 set_target_properties(smoke_core_c PROPERTIES C_STANDARD 11)

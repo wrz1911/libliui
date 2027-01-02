@@ -5,7 +5,7 @@
 #   makepkg -s            # builds the libliui package from local git main
 #
 # Version tracks commits on main: 0.1.0.r<commit_count>.g<commit_hash>.
-# Enables all public modules whose system dependencies are in official Arch repos.
+# Enables all 34 public shared-library modules (calendar uses bundled tyme4cpp submodule).
 
 pkgbase=libliui
 pkgname=('libliui')
@@ -15,6 +15,7 @@ arch=('x86_64')
 url='https://github.com/wrz1911/libliui'
 license=('MIT')
 makedepends=(
+    'pkgconf'
     'clang>=23'
     'lld'
     'cmake>=4'
@@ -35,7 +36,6 @@ makedepends=(
     'fontconfig'
     'vulkan-icd-loader'
     'curl'
-    'libarchive'
     'libei'
     'libpipewire'
     'libpng'
@@ -48,6 +48,11 @@ makedepends=(
 )
 source=("libliui::git+file://$(cd "$startdir/../.." && pwd)#branch=main")
 sha256sums=('SKIP')
+
+prepare() {
+    cd "$srcdir/libliui"
+    git submodule update --init --recursive
+}
 
 pkgver() {
     cd "$srcdir/libliui"
@@ -88,7 +93,8 @@ build() {
         -DLIBLIUI_BUILD_MEDIA_COVER=ON \
         -DLIBLIUI_BUILD_MEDIA_LIBRARY=ON \
         -DLIBLIUI_BUILD_MEDIA_METADATA=ON \
-        -DLIBLIUI_BUILD_UI_FILE_PICKER=ON
+        -DLIBLIUI_BUILD_UI_FILE_PICKER=ON \
+        -DLIBLIUI_BUILD_UI_CALENDAR=ON
     cmake --build "$srcdir/build" -j "$(nproc)"
 }
 
@@ -105,8 +111,7 @@ package_libliui() {
         'fribidi'
         'fontconfig'
         'vulkan-icd-loader'
-        'libarchive'
-        'curl'
+            'curl'
         'libei'
         'libpipewire'
         'libpng'
@@ -117,6 +122,7 @@ package_libliui() {
         'libsndfile'
         'taglib'
         'nlohmann-json'
+        'pkgconf'
         'libstdc++'
     )
     optdepends=(

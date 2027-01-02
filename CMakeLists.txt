@@ -214,7 +214,56 @@ if(LIBLIUI_BUILD_MEDIA_COVER)
     pkg_check_modules(TAGLIB_COVER REQUIRED IMPORTED_TARGET taglib>=2.0)
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
-    find_package(tyme CONFIG REQUIRED)
+    # Link tyme statically from our pinned fork (third_party/tyme4cpp) so the
+    # resulting liblibliui_ui_calendar.so is self-contained and needs neither
+    # libtyme.so nor tymeConfig.cmake on end-user machines.
+    find_program(GIT_EXECUTABLE git REQUIRED)
+    set(_libliui_tyme_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tyme4cpp")
+    set(_libliui_tyme_pin "a45328923156868642e38269345a5e126f15c437")
+    if(NOT EXISTS "${_libliui_tyme_dir}/CMakeLists.txt" AND
+       EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.gitmodules")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" submodule update --init third_party/tyme4cpp
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            RESULT_VARIABLE _libliui_tyme_sub_rc)
+    endif()
+    if(NOT EXISTS "${_libliui_tyme_dir}/CMakeLists.txt")
+        # Non-git source archives or missing submodule: fetch pinned fork commit.
+        # Try Gitee mirror first (fast in CN), then GitHub SSH and HTTPS.
+        foreach(_libliui_tyme_url IN ITEMS
+                "https://gitee.com/wrz1911/tyme4cpp.git"
+                "git@github.com:wrz1911/tyme4cpp.git"
+                "https://github.com/wrz1911/tyme4cpp.git")
+            set(_libliui_tyme_fetch_dir "${CMAKE_BINARY_DIR}/_deps/tyme4cpp-src")
+            file(REMOVE_RECURSE "${_libliui_tyme_fetch_dir}")
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" clone --no-checkout "${_libliui_tyme_url}" "${_libliui_tyme_fetch_dir}"
+                RESULT_VARIABLE _libliui_tyme_clone_rc
+                OUTPUT_QUIET ERROR_QUIET
+                TIMEOUT 90)
+            if(_libliui_tyme_clone_rc EQUAL 0)
+                execute_process(
+                    COMMAND "${GIT_EXECUTABLE}" -C "${_libliui_tyme_fetch_dir}" checkout --detach "${_libliui_tyme_pin}"
+                    RESULT_VARIABLE _libliui_tyme_co_rc
+                    OUTPUT_QUIET ERROR_QUIET)
+                if(_libliui_tyme_co_rc EQUAL 0 AND EXISTS "${_libliui_tyme_fetch_dir}/CMakeLists.txt")
+                    set(_libliui_tyme_dir "${_libliui_tyme_fetch_dir}")
+                    break()
+                endif()
+            endif()
+        endforeach()
+        if(NOT EXISTS "${_libliui_tyme_dir}/CMakeLists.txt")
+            message(FATAL_ERROR
+                "tyme4cpp could not be obtained from submodule or Gitee/GitHub mirrors; "
+                "run `git submodule update --init third_party/tyme4cpp` first.")
+        endif()
+    endif()
+    set(_libliui_prev_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory("${_libliui_tyme_dir}" "${CMAKE_BINARY_DIR}/tyme4cpp-build" EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_libliui_prev_build_testing}")
+    unset(_libliui_prev_build_testing)
+    set_target_properties(tyme PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
 include(cmake/WaylandProtocols.cmake)
@@ -2417,6 +2466,7 @@ if(LIBLIUI_BUILD_UNIXD)
     endif()
     add_executable(libliui_unixd
         src/unixd/main.cpp)
+    set_target_properties(libliui_unixd PROPERTIES EXPORT_NAME unixd)
     target_include_directories(libliui_unixd PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
         ${CMAKE_CURRENT_SOURCE_DIR}/src/unix)
@@ -2587,6 +2637,23 @@ if(LIBLIUI_BUILD_MEDIA_METADATA)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_metadata_static)
     endif()
 endif()
+if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+    set(LIBLIUI_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+    set(LIBLIUI_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
+else()
+    file(RELATIVE_PATH LIBLIUI_PC_PREFIX_FROM_PCDIR
+        "/libliui-prefix/${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+        "/libliui-prefix")
+    string(REGEX REPLACE "/+$" "" LIBLIUI_PC_PREFIX_FROM_PCDIR "${LIBLIUI_PC_PREFIX_FROM_PCDIR}")
+    set(LIBLIUI_PC_PREFIX "\${pcfiledir}/${LIBLIUI_PC_PREFIX_FROM_PCDIR}")
+    set(LIBLIUI_PC_LIBDIR "\${prefix}/${CMAKE_INSTALL_LIBDIR}")
+endif()
+if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+    set(LIBLIUI_PC_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
+else()
+    set(LIBLIUI_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_LIBRARY)
     configure_file(cmake/libliui_media_library.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_library.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_library.pc
@@ -2629,7 +2696,36 @@ install(TARGETS ${LIBLIUI_INSTALL_TARGETS}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+if(LIBLIUI_BUILD_UI_CALENDAR)
+    install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+else()
+    install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        PATTERN "ui/calendar.h" EXCLUDE
+        PATTERN "ui/calendar.hpp" EXCLUDE)
+endif()
+
+# License files, LAP helper CLI and local offline developer documentation.
+install(FILES LICENSE NOTICE.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libliui)
+install(DIRECTORY licenses/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libliui/licenses)
+if(LIBLIUI_BUILD_UI_CALENDAR AND EXISTS "${_libliui_tyme_dir}/LICENSE")
+    install(FILES "${_libliui_tyme_dir}/LICENSE"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libliui/tyme4cpp)
+    if(EXISTS "${_libliui_tyme_dir}/NOTICE.md")
+        install(FILES "${_libliui_tyme_dir}/NOTICE.md"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libliui/tyme4cpp)
+    endif()
+    if(EXISTS "${_libliui_tyme_dir}/licenses")
+        install(DIRECTORY "${_libliui_tyme_dir}/licenses/"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libliui/tyme4cpp/licenses)
+    endif()
+endif()
+install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/scripts/lap
+    DESTINATION ${CMAKE_INSTALL_BINDIR}
+    RENAME libliui-lap
+    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+                GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 install(EXPORT libliuiTargets
     FILE libliuiTargets.cmake
     NAMESPACE libliui::
@@ -2648,21 +2744,13 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/libliuiConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/libliui)
 
-if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
-    set(LIBLIUI_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
-    set(LIBLIUI_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
-else()
-    file(RELATIVE_PATH LIBLIUI_PC_PREFIX_FROM_PCDIR
-        "/libliui-prefix/${CMAKE_INSTALL_LIBDIR}/pkgconfig"
-        "/libliui-prefix")
-    string(REGEX REPLACE "/+$" "" LIBLIUI_PC_PREFIX_FROM_PCDIR "${LIBLIUI_PC_PREFIX_FROM_PCDIR}")
-    set(LIBLIUI_PC_PREFIX "\${pcfiledir}/${LIBLIUI_PC_PREFIX_FROM_PCDIR}")
-    set(LIBLIUI_PC_LIBDIR "\${prefix}/${CMAKE_INSTALL_LIBDIR}")
-endif()
-if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
-    set(LIBLIUI_PC_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
-else()
-    set(LIBLIUI_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+configure_file(cmake/libliui_log.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_log.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_log.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+if(LIBLIUI_BUILD_STATIC)
+    configure_file(cmake/libliui_log_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_log_static.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_log_static.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 endif()
 configure_file(cmake/libliui_core.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_core.pc
@@ -2947,3 +3035,5 @@ include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
+
+include(cmake/SystemDocsInstall.cmake)

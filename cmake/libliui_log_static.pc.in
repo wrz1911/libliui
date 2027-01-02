@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_log_static
+Description: libliui shared asynchronous structured logging static archive
+Version: @PROJECT_VERSION@
+Requires: libsystemd >= 262
+Libs: ${libdir}/liblibliui_log.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}
