@@ -100,7 +100,7 @@ Notepad、UI preview、Qimen 与 Canvas acceptance 均使用它作为组合根�
 master fd 非阻塞，可由调用方接入自己的事件循环；会话只管理进程与终端生命周期，
 不依赖 `libliui_core`。
 
-`libliui_jing`（[JING.md](JING.md)）是可选的景应用：它在客户端进程中组合
+`libliui_jing`（[JING.md](https://github.com/wrz1911/jing/blob/main/docs/JING.md)）是可选的景应用：它在客户端进程中组合
 `libliui_ui`、可选的 `libliui_unix` 与自己的 Agent Loop。景的 Agent 可以
 通过 `libliui_agency` 观察/控制应用，反向也可以通过 `libliui_unix` 使用
 原生系统能力；两条路径在 Agent 层组合，不互相依赖。景和 `libliui_unix`
@@ -157,7 +157,7 @@ Application / Window / frame
   （`world_remove_nodes_batch` 批量压缩索引），使长会话投影节点数不随历史总长线性膨胀；
 - **内部异步日志**：`src/core/detail/core/log.{hpp,cpp}`（内部 C++ 接口，非公共导出 C ABI）使用
   8192 槽 Vyukov MPMC 有界环 + 后台单消费者写 journald（满足 socket 判定或显式开启时）或批量 stderr，
-  未达级别零格式化、ERROR 不限流不丢。详见 [JING-OBSERVABILITY.md](JING-OBSERVABILITY.md)。
+  未达级别零格式化、ERROR 不限流不丢。详见 [JING-OBSERVABILITY.md](https://github.com/wrz1911/jing/blob/main/docs/JING-OBSERVABILITY.md)。
 - 窗口输入注入与真实 Wayland 输入汇入同一窗口回调路径；
 - AT-SPI 与 Agent 对同一 World action 使用相同验证和路由。
 
@@ -187,7 +187,7 @@ bounds、角色和状态描述。
 每会话唯一 `SessionInbox`、审批/提问按 `request_id` 分槽并带 TTL 与 `actor` 留痕）；GUI 已废除 detach/reattach，
 槽位不因切换视图而搬迁。景 RPC 为 `libliui-jing-rpc/2`，每个连接持有独立 `viewing_sid`（省略 `session_id` 默认
 回退本连接视图，`session.open`/`session.new` 的 `target` 默认为 self 只切本连接，显式传 host_ui 才切共享视图）。
-详细契约见 [PRINCIPLES.md](PRINCIPLES.md) §10 与 [JING.md](JING.md)。
+详细契约见 [PRINCIPLES.md](PRINCIPLES.md) §10 与 [JING.md](https://github.com/wrz1911/jing/blob/main/docs/JING.md)。
 
 **保留边界**：宿主 GUI 的共享显示视图仍以 `store.current_id_` 为显示真源（多窗口默认同步的投屏语义）；
 跨客户端对同一 LAP World 的并发写由写租约 `lease_token`/`lease_epoch` fencing 与 `expected_seq` 协调（见

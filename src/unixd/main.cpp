@@ -2280,9 +2280,9 @@ std::string unixd_lock_directory() {
     const char *runtime = std::getenv("XDG_RUNTIME_DIR");
     std::string directory;
     if (runtime != nullptr && *runtime != '\0') {
-        directory = std::string(runtime) + "/libliui-jing-locks";
+        directory = std::string(runtime) + "/libliui-unixd-locks";
     } else {
-        directory = "/tmp/libliui-jing-locks-" +
+        directory = "/tmp/libliui-unixd-locks-" +
                     std::to_string(static_cast<long long>(::geteuid()));
     }
     if (::mkdir(directory.c_str(), 0700) != 0 && errno != EEXIST) {

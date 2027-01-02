@@ -8,7 +8,7 @@
 > **状态（2027-01-02 更新）**：路线图全部批次（F1~P3-T 及后续追加的 **R1、R2、M5 薄 worktree 原语**）已全部完成并推送到 `origin/main`。
 > 本文件现只保留**当前仍需查阅的内容**：批次完成总表（§3，保留原编号）、当前生效决策（§4，代码注释与文档按 `§4.1`~`§4.7` 引用）与通用验收准则（§5）。
 > 原 §0~§2 的审计差距盘点、分批施工图与各批次实测流水已原貌归档至 [`history/AI-FIRST-ALIGNMENT-2027-01-02.md`](AI-FIRST-ALIGNMENT-2027-01-02.md)（非当前契约权威来源）。
-> 归档的保留项复盘原件见 [`history/DEFERRED-ROADMAP-REVIEW.md`](DEFERRED-ROADMAP-REVIEW.md)。各模块现行契约以 [`AGENCY-PROTOCOL.md`](../AGENCY-PROTOCOL.md)、[`JING.md`](../JING.md)、[`PRINCIPLES.md`](../PRINCIPLES.md) 与根目录 [`AGENTS.md`](../../AGENTS.md) 为准。
+> 归档的保留项复盘原件见 [`history/DEFERRED-ROADMAP-REVIEW.md`](DEFERRED-ROADMAP-REVIEW.md)。各模块现行契约以 [`AGENCY-PROTOCOL.md`](../AGENCY-PROTOCOL.md)、[`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)、[`PRINCIPLES.md`](../PRINCIPLES.md) 与根目录 [`AGENTS.md`](../../AGENTS.md) 为准。
 
 ---
 ## 3. 总进度与版本变更预算表

@@ -104,7 +104,7 @@
     },
     {
       "name": "jing",
-      "displayName": "libliui development with the Jing Agent application (Clang 23+, Ninja)",
+      "displayName": "libliui development with net/unix/desktop/tray (Clang 23+, Ninja, Debug)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-jing",
       "cacheVariables": {
@@ -117,13 +117,12 @@
         "LIBLIUI_BUILD_UNIXD": "ON",
         "LIBLIUI_BUILD_DESKTOP": "ON",
         "LIBLIUI_BUILD_TRAY": "ON",
-        "LIBLIUI_BUILD_JING": "ON",
         "LIBLIUI_BUILD_IMAGE": "OFF"
       }
     },
     {
       "name": "jing-release",
-      "displayName": "libliui with the Jing Agent application, optimized (Clang 23+, Ninja, -O2)",
+      "displayName": "libliui with net/unix/desktop/tray, optimized (Clang 23+, Ninja, Release)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-jing-release",
       "cacheVariables": {
@@ -136,14 +135,13 @@
         "LIBLIUI_BUILD_UNIXD": "ON",
         "LIBLIUI_BUILD_DESKTOP": "ON",
         "LIBLIUI_BUILD_TRAY": "ON",
-        "LIBLIUI_BUILD_JING": "ON",
         "LIBLIUI_BUILD_IMAGE": "OFF"
       }
     },
     {
       "name": "jing-static",
       "inherits": "jing",
-      "displayName": "libliui Jing development with optional static archives (Clang 23+, Ninja)",
+      "displayName": "libliui net/unix/desktop/tray with static archives (Clang 23+, Ninja)",
       "binaryDir": "${sourceDir}/build-jing-static",
       "cacheVariables": {
         "LIBLIUI_BUILD_STATIC": "ON"
@@ -628,8 +626,8 @@
   "workflowPresets": [
     {
       "name": "verify-jing-release",
-      "displayName": "Build every jing-release target and run the full test suite",
-      "description": "Configure, build all targets (including test binaries and libliui_unixd), then run the jing-release test preset. Use this instead of ctest alone so stale test artifacts cannot produce false failures.",
+      "displayName": "Build every jing-release preset target and run its test preset",
+      "description": "Configure and build all targets of the jing-release preset (public libs, unixd and demos), then run its test preset. Legacy preset name kept for existing build directories.",
       "steps": [
         {
           "type": "configure",

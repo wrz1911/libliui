@@ -278,7 +278,7 @@
   - 下一步：在真实 API key 环境以单图请求验证 PNG/JPEG/WebP 编码、
     provider 错误路径与 usage 计费合并；验证通过前不把能力报告中的相关
     modalities/implementation 标为 true，也不写成默认支持。
-  - 来源：[`MULTIMODAL.md`](../MULTIMODAL.md)、B-790 记录。
+  - 来源：[`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)、B-790 记录。
 
 ## 已评估、当前不做（已归档）
 
@@ -298,7 +298,7 @@
 - **原生视频/音频多模态**：当前不做、不承诺；图片输入闭环已由 B-790 完成
   （RPC 文件/artifact、provider adapter、错误与纯文本兼容测试），视频抽帧、
   音频降采样、DMA-BUF 与真实模型默认能力仍不伪报；见
-  [`MULTIMODAL.md`](../MULTIMODAL.md)；
+  [`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)；
 - **IMP-29（DMA-BUF 捕获/传输）**：与原生多模态同批评估，当前不做、不承诺；
 - **IMP-38（桌面音频捕获源）**：与原生多模态同批评估，当前不做、不承诺；
 - MCP 客户端以后再做；MCP server / 跨平台 / X11 / 旧 GUI 框架已明确不做；

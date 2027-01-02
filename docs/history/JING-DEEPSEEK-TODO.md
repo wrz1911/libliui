@@ -1,11 +1,11 @@
 # 景 · DeepSeek 适配与架构改进详细待办
 
-> **归档说明（2027-01-01）**：本清单的全部批次（`DS-A1`–`DS-A5`、`DS-B1`–`DS-B7`、`DS-C1`–`DS-C4` 含评估取舍、`ARCH` 系列与前端 `FE-00`–`FE-12`）均已完成，并已基于最终 `main`（代码提交 `009f763`）打出 Arch 双包在目标机 `note` 完成正常安装与后端/前端真机终验（见文末终验记录）。本文件归档供实现依据与排查溯源；景的现行规范与使用说明见 [`../JING.md`](../JING.md)、[`../MULTIMODAL.md`](../MULTIMODAL.md)，当前实现状态见 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)。
+> **归档说明（2027-01-01）**：本清单的全部批次（`DS-A1`–`DS-A5`、`DS-B1`–`DS-B7`、`DS-C1`–`DS-C4` 含评估取舍、`ARCH` 系列与前端 `FE-00`–`FE-12`）均已完成，并已基于最终 `main`（代码提交 `009f763`）打出 Arch 双包在目标机 `note` 完成正常安装与后端/前端真机终验（见文末终验记录）。本文件归档供实现依据与排查溯源；景的现行规范与使用说明见 [`../JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)、[`../MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)，当前实现状态见 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)。
 
 > 创建日期：2026-12-31（Asia/Shanghai）
 > 调研基线：
 > - 景源码：本仓库 `main`（commit `05217c4`），应用代码位于
->   [`examples/jing`](../../examples/jing)（约 6.34 万行 C++）。
+>   [`examples/jing`](https://github.com/wrz1911/jing/tree/main/src)（约 6.34 万行 C++）。
 > - DSH 对照基线：`0.4.1-alpha.1` 源码树中 `packages/llm/llm-deepseek`、
 >   `llm-deepseek-api-key`、`llm-deepseek-account`、`deepseek-llm-api-extensions`、
 >   `llm/auxiliary-model`、`llm/llm-retry`、`llm/token-meter`、
@@ -36,12 +36,12 @@
 
 ### 0.2 明确非目标（不照搬 DSH）
 
-景在 [`JING.md`](../JING.md) §1 已声明“它不是一个重新实现的 DSH”。本次适配继续
+景在 [`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md) §1 已声明“它不是一个重新实现的 DSH”。本次适配继续
 坚守该边界：
 
 1. **不引入 Cordis / Loader / Node.js 运行时**，不把工具改走本地 HTTP/MCP 桥；
 2. **不复制插件平台或 marketplace**：景的动态工具继续使用原生
-   [`tool_store`](../../examples/jing/tool_store.cpp) 与 bash 脚本工具包；
+   [`tool_store`](https://github.com/wrz1911/jing/blob/main/src/tool_store.cpp) 与 bash 脚本工具包；
 3. **不改变 Agent Loop 的所有权**：模型调用与 Agent Loop 仍在景应用进程内，
    `libliui-unixd` 依然只是可选系统能力提供方，不升格为 Agent Host；
 4. **不照搬 DSH 的默认遥测上传字段**：DSH 默认发送 `dsh_session_log`（增量会话
@@ -61,7 +61,7 @@
 1. **双认证与禁重定向**：支持 DeepSeek 账号 OAuth/PKCE token
    （`x-dsh-auth-token` + `x-client-*` 头）与 API key（`Authorization: Bearer`）；
    模型与搜索 HTTP 请求均设 `follow_redirects = false`，避免凭据随 302 外泄
-   （[`agent.cpp`](../../examples/jing/agent.cpp) 2394–2476、2994–3030 行）。
+   （[`agent.cpp`](https://github.com/wrz1911/jing/blob/main/src/agent.cpp) 2394–2476、2994–3030 行）。
 2. **`reasoning_effort` 取值合法**：Chat Completions 官方 schema 枚举为
    `["none","low","high","max"]`（`none` 关闭思考），景菜单的
    `none/low/high/max` 均合法，不需要改成别的字段名。
@@ -70,7 +70,7 @@
    （`agent.cpp` 8872–8890 行）。
 4. **上下文窗口默认对齐官方**：默认 `context_window_tokens = 1048576`（1M），
    与官方 `deepseek-flash` / `deepseek-v4-pro` 列表声明一致
-   （[`agent.hpp`](../../examples/jing/agent.hpp) 255 行）。
+   （[`agent.hpp`](https://github.com/wrz1911/jing/blob/main/src/agent.hpp) 255 行）。
 5. **前缀缓存友好的请求布局与截断稳定性**：
    - 静态 system prompt 在前，动态状态（当前时间、上下文用量、待办清单）打包为
      末尾 `trailing_messages`，不放在历史之前（`agent.cpp` 8484–8565 行）；
@@ -355,7 +355,7 @@
     <body前2000字节>"` 返回（`agent.cpp` 2937–2940 行），UI 只能原样展示英文/JSON
     错误体；
   - 账号 token 过期或失效返回 401 时，`DeepSeekAccount`（
-    [`deepseek_account.hpp`](../../examples/jing/deepseek_account.hpp)）不会自动把
+    [`deepseek_account.hpp`](https://github.com/wrz1911/jing/blob/main/src/deepseek_account.hpp)）不会自动把
     本地 token 标记失效，设置面板仍显示“已登录”，但所有模型与搜索请求持续 401，
     用户只能自己猜要去退出重登；且没有“优先使用 API key 还是账号 token”的显式
     开关——`append_auth_headers` 只要 `account_token` 非空就永远用账号 token，
@@ -983,7 +983,7 @@
 
 ### ARCH-1 `main.cpp` 单文件 28,379 行巨石（已完成：按职责拆分为独立翻译单元，`main.cpp` 收敛至 3,982 行）
 
-- **现状（已验证）**：[`main.cpp`](../../examples/jing/main.cpp) 28,379 行，单文件
+- **现状（已验证）**：[`main.cpp`](https://github.com/wrz1911/jing/blob/main/src/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
   恢复/记忆/作业面板状态、World/Agency 节点投影与 action 回调、本地 JSONL RPC
   客户端处理、多客户端远程 RPC server（含 writer 线程、锁仲裁、队列广播）、
@@ -1397,7 +1397,7 @@
   bash 命令字符串“绝对只读”。为此已经踩过并修补了 `git`（`core.fsmonitor`）、
   `sed`（`e` 执行命令 / `w` 写文件）、`uniq`/`xxd`/`tree`（第二参数写文件）、
   `find -exec`、``sort -o``、`rg --pre`、``ss -K``、`journalctl --rotate` 等一连串
-  反例（见 [`JING.md`](../JING.md) 629–647 行与
+  反例（见 [`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md) 629–647 行与
   [`history/JING-SECURITY-RESEARCH-2026-12.md`](JING-SECURITY-RESEARCH-2026-12.md)）。
 - **为什么不合理（架构层面）**：
   - **bash 语义无限而白名单规则有限**：可执行程序自身的参数（尤其是 `-c`、
@@ -1504,7 +1504,7 @@
 ### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降（已完成：三点全部落地）
 
 - **具体证据（已验证）**：
-  1. [`JING.md`](../JING.md) §7“明确不做”第 492 行写着“**不做网络服务端、桌面全局
+  1. [`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md) §7“明确不做”第 492 行写着“**不做网络服务端、桌面全局
      输入**”，但同一篇文档 §12（2219 行起）详细描述了已实现的
      `--headless` 远程会话 server（`rpc-server.sock`），模块表与工具列表也已
      实现 `desktop_input`（EIS 全局键鼠输入）桌面控制——同一份权威规范前后矛盾；
@@ -1786,7 +1786,7 @@
      对应文档索引（如需要），但不因此触发全量 CTest。
 3. **代码改动只验证改动点**（禁止默认跑全量 CTest / 全预设 CI）：
    - 新增测试仍然集中在正确的位置：C++ 单元断言加在
-     [`agent_test.cpp`](../../examples/jing/agent_test.cpp)（复用 fake model 捕获请求
+     [`agent_test.cpp`](https://github.com/wrz1911/jing/blob/main/tests/jing/agent_test.cpp)（复用 fake model 捕获请求
      JSON）或对应新组件的测试文件；端到端场景加在
      [`tests/jing`](../../tests/jing) 下对应的 `test_jing_<场景>.py`（复用本地假
      OpenAI 流式服务）；
@@ -1904,9 +1904,9 @@ DeepSeek 官方文档：
 
 本仓库内参考文档：
 
-- [`JING.md`](../JING.md)：景当前定位、模块与运行说明（待同步修正 §7 边界表述）
+- [`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)：景当前定位、模块与运行说明（待同步修正 §7 边界表述）
 - [`IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)：当前实现盘点与测试基线
-- [`MULTIMODAL.md`](../MULTIMODAL.md)：现有图片输入闭环与未验证边界
+- [`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)：现有图片输入闭环与未验证边界
 - [`UNIXD.md`](../UNIXD.md)：`libliui-unixd` 服务边界
 - [`history/JING-SECURITY-RESEARCH-2026-12.md`](JING-SECURITY-RESEARCH-2026-12.md)：
   工具操作与 unix 子模块安全审计及修复状态
@@ -2742,7 +2742,7 @@ custom leaf，原因是：
     与现有 `frame_count`/帧耗时指标确认没有触发每帧全量重排（延续现有 `EntryViewCache`
     按帧测量预算的做法）；
   - 替换/新增更新后的 `docs/images/jing-ui-three-pane.png`（先确认图片尺寸适中），同步
-    更新 [`README.md`](../../README.md)、[`JING.md`](../JING.md)（界面描述、暗色/主题、三栏可拖、
+    更新 [`README.md`](../../README.md)、[`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)（界面描述、暗色/主题、三栏可拖、
     卡片式工具过程）和 [`IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md) 中景 UI 的
     现状描述；并在 [`AGENTS.md`](../../AGENTS.md) 简要记录景前端已迁移到的组件基线。
 - **增量验证**：按上述截图与节点检查验收；文档更新跑秒级 `python3 scripts/check_docs_links.py`
@@ -2751,10 +2751,10 @@ custom leaf，原因是：
 > **完成记录（2027-01-01）**：
 > - **真实 KWin Wayland 全套验收截图（LAP `capture` 实拍，已人工看图核对）**：
 >   - 浅色标准宽窗（1440×880 逻辑尺寸）典型多工具+Markdown 对话主图：更新为
->     [`docs/images/jing-ui-three-pane.png`](../images/jing-ui-three-pane.png)（缩至 **1600×947 px、约 235 KiB**，尺寸与体积适中）；
+>     [`docs/images/jing-ui-three-pane.png`](https://github.com/wrz1911/jing/blob/main/docs/images/jing-ui-three-pane.png)（缩至 **1600×947 px、约 235 KiB**，尺寸与体积适中）；
 >     新增浅色深色与窄窗折叠两张配套验收图：
->     - [`docs/images/jing-ui-dark.png`](../images/jing-ui-dark.png)（深色 `jing-dark` 主题标准宽窗，**1440×852 px、约 336 KiB**）；
->     - [`docs/images/jing-ui-narrow-folded.png`](../images/jing-ui-narrow-folded.png)（窄窗 980×760 下右栏折叠阅读态，缩至 **1100×822 px、约 295 KiB**）；
+>     - [`docs/images/jing-ui-dark.png`](https://github.com/wrz1911/jing/blob/main/docs/images/jing-ui-dark.png)（深色 `jing-dark` 主题标准宽窗，**1440×852 px、约 336 KiB**）；
+>     - [`docs/images/jing-ui-narrow-folded.png`](https://github.com/wrz1911/jing/blob/main/docs/images/jing-ui-narrow-folded.png)（窄窗 980×760 下右栏折叠阅读态，缩至 **1100×822 px、约 295 KiB**）；
 >     - 验收过程中还拍摄了窄窗未折叠态与纯流式/中间态临时截图核对，均无排版越界。
 >   - **与 `FE-00` 基线对比**：左栏的红灰渐变新对话按钮、红圆“新”字/首字圆会话卡、4 行堆叠灰导航已替换为暖朱橙纯色带 `plus` 图标主按钮、
 >     `ui::List` 双行圆角选中卡片与 2×2 `ghost` 图标网格；手写灰框输入与胶囊按钮排已替换为 1～8 行自适应圆角 Composer 卡片与

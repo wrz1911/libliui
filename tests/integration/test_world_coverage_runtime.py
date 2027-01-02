@@ -27,7 +27,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--preview")
     parser.add_argument("--qimen")
     parser.add_argument("--canvas")
-    parser.add_argument("--jing")
     return parser.parse_args()
 
 
@@ -51,18 +50,24 @@ class Agent:
         self.next_id = 1
 
     def call(self, method: str, params: dict | None = None) -> dict:
-        request = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        req_id = self.next_id
+        request = {"jsonrpc": "2.0", "id": req_id, "method": method}
         self.next_id += 1
         if params is not None:
             request["params"] = params
         self.sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
-        line = self.stream.readline()
-        if not line:
-            raise RuntimeError("Agency connection closed")
-        response = json.loads(line)
-        if "error" in response:
-            raise RuntimeError(f"{method} failed: {response}")
-        return response
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            line = self.stream.readline()
+            if not line:
+                raise RuntimeError("Agency connection closed")
+            response = json.loads(line)
+            if response.get("id") != req_id:
+                continue  # Skip LAP push notifications until our response arrives
+            if "error" in response:
+                raise RuntimeError(f"{method} failed: {response}")
+            return response
+        raise TimeoutError(f"{method} timed out waiting for response")
 
     def snapshot(self) -> list[dict]:
         return self.call("observe.snapshot")["result"]["nodes"]
@@ -128,7 +133,6 @@ apps = {
     "ui-preview": ("preview", "app_name"),
     "qimen": ("qimen", "app_name"),
     "canvas-acceptance": ("canvas", "app_name"),
-    "jing": ("jing", "app_name"),
 }
 
 
@@ -136,15 +140,12 @@ def launch(name: str, binary: str, socket_path: str, directory: Path) -> tuple[l
     args = [binary, "--agency", socket_path, "--quit-after-ms", "20000"]
     env = os.environ.copy()
     output = ""
+    if name == "notepad":
+        args += ["--agency-auth", "auto"]
     if name == "canvas-acceptance":
         args.insert(1, "--require-wayland")
         output = str(directory / "coverage.ppm")
         args += ["--output", output]
-    if name == "jing":
-        env.setdefault("JING_STATE_DIR", str(directory / "state"))
-        env.setdefault("JING_WORKSPACE", str(directory / "workspace"))
-        env.setdefault("JING_API_KEY", "coverage-test-key")
-        env.setdefault("JING_MODEL", "deepseek-flash")
     return args, env, output
 
 
@@ -185,7 +186,10 @@ def check_app(app: dict, binary: str) -> None:
                     f"command drift: {commands} != {app.get('commands', [])}"
                 )
             if "render" in runtime["capabilities"]:
-                methods = set(describe.get("methods", []))
+                methods = {
+                    m.get("name") if isinstance(m, dict) else m
+                    for m in describe.get("methods", [])
+                }
                 for method in ("render.snapshot", "blob.read"):
                     if method not in methods:
                         raise RuntimeError(f"render method missing: {method}")
@@ -241,7 +245,6 @@ def main() -> int:
         "ui-preview": args.preview,
         "qimen": args.qimen,
         "canvas-acceptance": args.canvas,
-        "jing": args.jing,
     }
     ran = 0
     failures = 0

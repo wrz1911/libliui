@@ -41,12 +41,9 @@
     均 `SOVERSION ${PROJECT_VERSION_MAJOR}`（即 0）。生成 `.so` 文件名形如 `liblibliui_<name>.so.<N>`（双 `lib` 前缀）。
 - **协议版本**：Agency / LAP = **`libliui-agency/0.3`**（`hello` 强校验 protocol 与 `push/lease/diff/blob_chunk` features，0.2/0.1 回 `-32602`）；
   `libliui-unixd` = **`libliui-unix/0.2`**（32 字节小端 `JUN2` 帧头 + JSON 控制 + 裸 payload，能力位 `mux/raw_payload/resume`，拒绝 0.1 NDJSON）。
-- **景 RPC 协议版本**：**`libliui-jing-rpc/2`**（M1 起强校验 `protocol` 必填匹配，R1 起拒绝旧 `/1`；M1 `prompt` 支持显式 `session_id`；M3 `prompt` 支持 `intent` 与 `client_msg_id` 幂等；M4 `SessionRuntimeManager` 按 sid 真并行执行；R1 起每连接独立 `viewing_sid`，省略 `session_id` 默认回退本连接视图，`session.open`/`session.new` `target` 默认 `self`、显式 `host_ui` 才切共享视图，fork 支持 `source_session_id` 与 `open` 默认 `false` 不劫持视图，schema 保持 5）。
-- **景存储 schema**：`examples/jing/session_store.cpp` 中 `session_schema_version = 5`（主库 `PRAGMA user_version`）、
-  `archive_schema_version = 4`（归档库独立校验）；版本不符直接删旧库重建。
+- **景应用独立仓库（现状）**：景已拆分到公开仓库 [wrz1911/jing](https://github.com/wrz1911/jing)。景 RPC（`libliui-jing-rpc/2`）、存储 schema、会话/备份/工具代码、测试（原 `tests/jing`）、图标工具（`tools/jing-icon`）与图标资产（`assets/jing-icon`）**全部归景仓维护**；本仓不再含 `examples/jing`、`tests/jing` 或 `LIBLIUI_BUILD_JING` 开关，也不再打包 `libliui-jing`。公库只维护上层应用共用的公开 C ABI / 共享库（`libliui_log`、公开 `process`/`journal`、公开 `frame_snapshot` 组件等）。
 - **模块拓扑**：core/ui 公共层、独立 World 内核 agency 与投影模块、host 组合根、unix/unixd 边界见 [ARCHITECTURE.md](docs/ARCHITECTURE.md) §2 与 [MODULES.md](docs/MODULES.md)。
-- **常用 preset 与构建目录**：CMake configure/test presets 有 `dev`、`jing`、`jing-release`（构建目录 `build-jing-release`，二进制 `./build-jing-release/libliui_jing`）、`jing-image`（继承 `jing-release` 加 `LIBLIUI_BUILD_IMAGE=ON`，构建目录 `build-jing-image`，专测 `render.snapshot format=png` 正分支）、
-  `asan`、`static`、`image`、`net`、`icons`、`media`、`bench` 等（完整列表看 `CMakePresets.json`）。
+- **常用 preset 与构建目录**：CMake configure/test presets 有 `dev`、`image`、`net`、`unix`、`static`、`asan`、`icons`、`media` 等（完整列表看 `CMakePresets.json`）。历史 preset 名 `jing`、`jing-release`、`jing-static`、`jing-image` 保留兼容既有脚本与目录（如 `build-jing-image` 供相邻外部应用链接），但均为**纯公库配置**（`LIBLIUI_BUILD_IMAGE=ON` 时含 `render.snapshot format=png` 正分支）。
 
 ## 3. Git、提交与文档纪律
 
@@ -60,7 +57,7 @@
   确认工作区干净、无残留测试进程、不提交 `build*` 或临时文件。
 - **文档链接与 World 覆盖检查**：移动或重命名任何 `.md` 时，必须用脚本按绝对路径重算相对链接（同时修正被移动文件内部的相对链接），
   再运行 `python3 scripts/check_docs_links.py`（扫描全仓含 `docs/history/` 的所有 `.md`，必须 `missing=0`）；
-  改动 World 命令/节点清单后跑 `python3 scripts/check-world-coverage.py`（须 6 apps 全 `ok`）并更新 `docs/WORLD-COVERAGE.json`；
+  改动 World 命令/节点清单后跑 `python3 scripts/check-world-coverage.py`（须清单内全部 apps 为 `ok`）并更新 `docs/WORLD-COVERAGE.json`；
   提交前跑 `git diff --check`。`docs/history/` 内文件保留历史叙述原貌，不作为当前契约权威来源。
 - **文档卫生硬约束**：`AGENTS.md` 体积不得超过 24KiB（24576 字节）；活跃契约文档标题与正文不得新增 `B-xxx` 批次流水小节，历史流水一律写进 `docs/history/`；新增或移动活跃 .md 必须在 `llms.txt` 登记链接（脚本检查覆盖率 100%）。每次文档整理后跑 `python3 scripts/check-docs-hygiene.py` 与 `python3 scripts/check_docs_links.py`。
 - **自动生成文件勿手改**：`docs/LLM-API-INDEX.md` 只能用 `python3 tests/core/check_llm_api_index.py --write` 生成（`core.llm_api_index` 校验）。
@@ -74,17 +71,8 @@
 - **破坏性 C ABI 只升对应库自身 `SOVERSION`**：哪个库的 C ABI 被破坏性修改，就只把该库 target 在 `CMakeLists.txt` 的 `SOVERSION` 加 1
   （直接写数字如 `SOVERSION 1`）；**严禁修改 `project(VERSION)` 的 major**（否则所有写 `${PROJECT_VERSION_MAJOR}` 的几十个库会一起跳 SONAME）。
 - **ABI 变更同步四件套（唯一步骤真源在 ABI-POLICY §5）**：改 `.h` 同步 `.hpp` 与实现 → 只升本库 `SOVERSION` → 重编受影响目标并更新头布局/符号快照与 `LLM-API-INDEX.md` → 跑定点 `abi_symbols|abi_headers|abi_inventory|llm_api_index` 与模块测试（完整命令见 [ABI-POLICY.md](docs/ABI-POLICY.md) 第 5 节）。注意内部函数受 `-fvisibility=hidden` 限制，跨库导出需显式 default visibility。
-- **时间/时钟长期红线（R2 拍板，严禁违反）**：禁止把 socket/HTTP 超时、shell 子进程超时、租约安全 TTL 与 `sd_event` 定时器源改接 World 逻辑钟或虚拟时钟；禁止「I/O 空闲自动快进时钟」（真实 socket 会被抢跑制造假超时）。超时/退避复现只走三条诚实路径：纯内存函数显式传 `now`；会话级真实墙钟超时 KV（`model_first_byte_timeout_ms` 等 4 项，RPC `settings.set` 热改，槽位每回合前在 `refresh_timeout_overrides_now()` 同步刷新 Runtime 与 Agent 两处 settings）+ 假模型故障注入/复现包快照（参数见 [JING.md](docs/JING.md) 运行配置节）。
-- **数据库 Schema 零迁移**：改表结构/列/FTS/索引直接改 `CREATE` 定义并递增 `session_schema_version` 或 `archive_schema_version`；
-  利用版本不符直接删除 `jing.sqlite3`（含 `-wal`/`-shm`/`-journal` 及关联 `blobs/`）或 `archive/jing-archive.sqlite3`（含 `archive/blobs/`）重建；
-  **严禁写 `ALTER TABLE` 补列、`migrate_legacy`、旧库数据搬迁或旧 `sessions/*.jsonl` 自动导入**。代码里已无任何旧迁移路径，不要加回来。
-- **区分「不兼容旧库文件」与「运行时不变量」**：允许删测试旧库**绝不等于**放松运行时数据安全：
-  事务原子性、已提交数据的 WAL 崩溃恢复（`kill -9` 后 `PRAGMA integrity_check=ok`）、单写者保护、`tool_calls` 与紧邻 `role=tool` 结果配对不变量
-  在取消、超预算、`length` 截断、断流、重试时都必须 100% 成立；`compact` 写屏障+完整目标快照而非只存前缀增量（因压缩会原地改尾部工具输出）。
-  `repair_tool_pairing` 的 id 唯一性只在**单个 assistant 的 `tool_calls` 数组作用域内**处理，**绝不跨 assistant 全局改 id**。
-  删库只是架构未收敛迭代期对测试数据的简单手段，存储足够稳定后自然不再删库（见 PRINCIPLES §10.4）。
-- **凭证保护**：唯一必须保留的用户文件是登录凭证 `deepseek-account.json`（本机正式位置 `/home/wrz/.local/state/libliui/jing/deepseek-account.json`），
-  **绝不删除它，绝不打印其 token，绝不提交进 git**。删库清理只针对 `jing.sqlite3*`、`jing-archive.sqlite3*` 等数据库文件。
+- **时间/时钟长期红线（R2 拍板，严禁违反）**：禁止把 socket/HTTP 超时、子进程超时、租约安全 TTL 与 `sd_event` 定时器源改接 World 逻辑钟或虚拟时钟；禁止「I/O 空闲自动快进时钟」（真实 socket 会被抢跑制造假超时）。超时/退避复现走诚实路径：纯内存函数显式传 `now`、会话级真实墙钟超时配置 + 本地假服务故障注入。
+- **应用私有存储与凭证边界**：公库公共 C ABI 不暴露任何上层应用（如独立景仓）的 SQLite 表结构；应用的 schema 零迁移、运行时事务/WAL 崩溃恢复不变量与登录凭证文件保护规则在对应应用仓库维护（景见 [景仓 AGENTS.md](https://github.com/wrz1911/jing/blob/main/AGENTS.md)）。公库自身的通用存储/序列化模块若有 schema，同样严禁隐式破坏性迁移且无声明变更 ABI。
 - **协议升级**：直接换协议版本串并在 `hello` 强校验版本与能力位/features（如 `libliui-unix/0.2`、`libliui-agency/0.3`），
   不符明确报错拒绝（LAP 为 `-32602`），同步修改 `scripts/lap`、全部客户端与测试。
 
@@ -93,7 +81,7 @@
 ### 5.1 测试范围纪律（增量优先，不默认全量）
 
 - **纯文档/注释改动**：不跑构建或测试套件，只跑秒级 `python3 scripts/check_docs_links.py`、`python3 scripts/check-docs-hygiene.py` 与 `git diff --check`（涉及 World 命令/覆盖时加跑 `python3 scripts/check-world-coverage.py`）。
-- **代码改动**：只增量构建受影响库/应用 target **以及对应测试 target**（只编应用不重编测试二进制会拿旧二进制假跑），再用 `ctest --preset jing-release -R '^jing\.xxx$' --output-on-failure` 精确定点跑测试；跨模块公共 ABI 变更加跑全部 ABI 快照检查（ABI-POLICY §5）。**禁止默认跑全量 CTest 或全预设 ci.sh**（全量由 CI 执行）。
+- **代码改动**：只增量构建受影响库/应用 target **以及对应测试 target**（只编应用不重编测试二进制会拿旧二进制假跑），再用 `ctest --test-dir build -R '^core\.xxx$' --output-on-failure` 精确定点跑测试；跨模块公共 ABI 变更加跑全部 ABI 快照检查（ABI-POLICY §5）。**禁止默认跑全量 CTest 或全预设 ci.sh**（全量由 CI 执行）。
 - **统一测试注册**：新增测试一律用顶层 `libliui_add_test(...)`（禁止裸 `add_test`），默认带 `TIMEOUT 120` 与 `SKIP_REGULAR_EXPRESSION "SKIP:"`；会开 Wayland 窗/虚拟 KWin 的测试必须加 `RESOURCE_LOCK libliui_gui_display`。脚本内禁止内嵌 cmake 构建，由 CMake 传二进制路径。
 - **善用 LAP 做增量验证**：`scripts/lap` 是 LAP 本地客户端不是第二协议（`run/probe/call/session/capture/stop/debug`）。`lap run` 默认自动创建并清理独立临时 `JING_STATE_DIR`（加 `--virtual-display` 自动起私有虚拟 KWin，绝不碰用户桌面）；先调 `describe` 与 `observe.snapshot` 查节点 id 与 action 参数再 `act`（未投影/滚出视口的节点回 `-32001` 属防盲点特性）；模型回合优先接本地假 HTTP 服务（参考 testkit `FakeModelServer`）做确定性验证。
 
@@ -114,17 +102,16 @@
   5. **内部 `p.wait(timeout=...)` 必须显著小于工具 `timeoutMs`**（例如工具 `timeoutMs: 60000` 配 Python `wait(timeout=25)`，
      超时用 `os.killpg(proc.pid, signal.SIGKILL)` 清理整个进程组并打印异常）：否则外层 bash 超时被杀会丢弃已捕获 stdout，
      出现 `exitCode=0 + 空输出` 的假成功。工具长任务超约 60s 被 promote 为后台 job 时，用 `tools.job_output(job_id, {wait:true, timeout_ms})` 收取；
-  6. 全屏几何测试用景官方参数 `--fullscreen`（KWin `--width/--height` 只钳小不撑大）；测试结束核对虚拟 KWin 与其子进程全部退出。
-- **景 GUI 测试默认沙箱隔离（F3 起）**：`tests/jing` 含 `WAYLAND_DISPLAY` 检查的脚本默认通过 `ensure_isolated_display()` 自动在私有 `VirtualKWinSandbox` 里跑——**不再直连外层 `WAYLAND_DISPLAY`，无外层 Wayland 但有 `kwin_wayland` 时也真跑**（只有显式 `JING_TEST_USE_CURRENT_DISPLAY=1` 才用当前桌面；无 `kwin_wayland` 如实 `SKIP:`）；
-- 有 Wayland 测试需求的 Python 脚本可在虚拟 KWin 会话内运行；`test_jing_agency.py` 正常通过时 stdout 为 0 字节、`rc=0`，勿误判空输出为异常。
+  6. 全屏几何测试优先使用应用官方支持的全屏参数（KWin `--width/--height` 只钳小不撑大）；测试结束核对虚拟 KWin 与其子进程全部退出。
+- **GUI 测试默认沙箱隔离**：公库 UI 测试与外部应用测试中的 Wayland 脚本默认通过 `tests/testkit/kwin_sandbox.py` 的 `ensure_isolated_display()` / `VirtualKWinSandbox` 在私有 KWin 里跑——**不直连外层 `WAYLAND_DISPLAY`，无外层 Wayland 但有 `kwin_wayland` 时也真跑**（无 `kwin_wayland` 如实 `SKIP:`）。
 
 ### 5.3 进程与临时目录清理红线（防自杀、防误杀并行测试）
-- **清理进程只用精确名字或精确 PID**：`pgrep -x libliui_jing`、`pgrep -x libliui_unixd`、`pgrep -x libliui_stress_r12`（或脚本实际二进制 `comm` 名）
+- **清理进程只用精确名字或精确 PID**：`pgrep -x libliui_unixd`（或测试脚本实际二进制 `comm` 名）
   拿到 PID 后核对 `/proc/<pid>/environ` 确认属于本次测试临时目录再 `kill`；
   **严禁 `pkill -f`、`pgrep -f`、`ps | grep` 匹配命令行后 kill**——会匹配到当前正在执行的 bash/python 命令行自身导致自杀或误杀别的任务。
 - **清理临时目录只删精确路径**（记录本次 `mktemp` 返回的完整路径再删），**绝不用 `rm -rf /tmp/prefix-*` 通配删除**
   （曾把并行运行的 TSan 测试临时库误删导致假 `OperationalError`）；含凭证临时副本的目录删前先确认凭证路径精确无误。
-- 清理完成后用 `pgrep -x libliui_jing` 等确认零残留，并确认用户桌面 KWin 未受影响。
+- 清理完成后用 `pgrep -x <精确二进制名>` 确认零残留，并确认用户桌面 KWin 未受影响。
 
 ### 5.4 真实 DeepSeek API 与 Shell 环境约定
 - 需要真实模型验证时：**先用本地假模型验证逻辑分支**，再用真实 DeepSeek API 少量验证目标场景。
@@ -134,7 +121,7 @@
 - **401 防误删**：只有被拒绝的 token 仍是当前已保存 token 时才清除认证并提示重登（防旧请求迟到 401 把用户刚登录的新 token 删掉）。
 - **Shell 工具 `-c` 固定用 bash**（4 条路径统一：`shell_run_stream`、PTY `run_pty_result`、Landlock `run_shell_sandboxed`、远端 unixd `pty_shell_path`，
   优先级 `bash` in PATH → `/bin/bash` → `/bin/sh`，环境提示里的 shell 路径必须与真实执行器一致）；测试脚本里探测 bash 直接看 `$BASH_VERSION`，
-  别用 `ps -p $$`（包装层展开不可靠）。景工具的前台 `shell` 默认 `observe_ms=2000`（2 秒未完转后台 job），测长命令完整输出显式传大 `observe_ms`。
+  别用 `ps -p $$`（包装层展开不可靠）。
 
 ## 6. 通用并发与锁红线（每任务常驻）
 
@@ -148,17 +135,13 @@
 
 ## 7. 环境角色、打包实测与 CI（按需使用）
 
-- **本机（开发机，`~/jing/libliui`）**：改代码、增量编译、跑测试、`packaging/arch/` 打包都在这里做；**本机绝不执行 `pacman -U` 安装 `libliui`/`libliui-jing`**。
+- **本机（开发机，`~/jing/libliui`）**：改代码、增量编译、跑测试、`packaging/arch/` 打包都在这里做；**本机绝不执行 `pacman -U` 安装 `libliui`**（景独立仓库在 `~/jing/jing`）。
   `libqimen`、`daojiayinpan`、`yinpanqimen-qt`、`tyme4cpp` 同在 `~/jing/` 下。
-- **打包硬规则**：只用 `packaging/arch/PKGBUILD`（split 产出 `libliui` 与 `libliui-jing` 两包），不新增 deb/rpm/AppImage/Flatpak；
+- **打包硬规则**：只用 `packaging/arch/PKGBUILD`（只产出 `libliui` 库包，不再产出 `libliui-jing`），不新增 deb/rpm/AppImage/Flatpak；
   `source` 指向**本地 git `main`**（`git+file://...#branch=main`）——**未 commit 的工作区改动打不进包**；
-  `pkgver` 恒为 `0.1.0-1`，必须指定干净输出目录 `PKGDEST=/tmp/jing-pkgs-$(git rev-parse --short HEAD)` 并核对新包时间戳与 `sha256sum`，严禁拿目录里旧同名包去装。
-- **真实用户目标机 `ssh note`**（`192.168.1.3`，用户 `wrz`，免密，Arch + KDE Plasma Wayland）：把新打的 `libliui` 和 `libliui-jing` **两个包一起 scp** 过去、核对 sha256；
-  安装前先停目标机景 GUI 与 `systemctl --user stop libliui-jing-rpc.service libliui-unixd.service`（确认无残留进程防新旧 `.so` 混跑），
-  再用**同一条** `sudo pacman -U` 同时安装两个包（`libliui-jing` 依赖精确版本 `libliui`）；装后重启服务/GUI 实测，日志看 `journalctl --user -u libliui-jing-rpc`。
-  注意：`note` 上旧的 `deepseek-account.json` token 可能已过期（401 属环境凭证问题，不要误判为代码 bug）。
-- **CI 容器 `ssh libliui-ci`**（`192.168.1.1:2222`，root，Arch 容器 4 核 8 GiB，无 `/dev/dri`/Wayland）：与 GitHub Actions CI 一样跑预设矩阵与安装 smoke；
-  容器无 Wayland，`jing.*` GUI 测试 Skipped 是设计使然，纯 C++ 单测照跑；拷源码用 `git archive HEAD | ssh libliui-ci 'tar -x -C /root/libliui-ci'`。
+  `pkgver` 恒为 `0.1.0-1`，必须指定干净输出目录（如 `PKGDEST=/tmp/libliui-pkgs-$(git rev-parse --short HEAD)`）并核对新包时间戳与 `sha256sum`。景应用的 Arch 包由 [wrz1911/jing](https://github.com/wrz1911/jing/tree/main/packaging/arch) 单独打包。
+- **真实用户目标机 `ssh note`**（`192.168.1.3`，用户 `wrz`，免密，Arch + KDE Plasma Wayland）：安装 `libliui` 新库前先停目标机正在链接旧库的应用与 `libliui-unixd.service`（防止新旧 `.so` 混跑），用 `sudo pacman -U` 安装后重启服务；景应用包需使用含 `libliui_log` 与 `libliui_unix` SOVERSION ≥ 2 的本仓新版本一起匹配更新（景包在新仓打包）。
+- **CI 容器 `ssh libliui-ci`**（`192.168.1.1:2222`，root，Arch 容器 4 核 8 GiB，无 `/dev/dri`/Wayland）：跑本仓公库预设矩阵与安装 smoke；容器无 Wayland，GUI 测试 Skipped 属设计使然，纯 C++ 单测照跑；拷源码用 `git archive HEAD | ssh libliui-ci 'tar -x -C /root/libliui-ci'`。
 
 ## 8. 历史档案与外部笔记索引（按需查阅，非当前契约）
 

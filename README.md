@@ -18,11 +18,11 @@
 
 <p align="center"><sub><b><a href="https://github.com/wrz1911/litty">litty</a></b>（主页图）· 基于 libliui 的原生终端：深色玻璃圆角、fish 提示符、底栏「Agent 正在操作…」。Agent 与你共用同一块屏幕，读屏器听到的也是同一个世界。</sub></p>
 
-<p align="center"><img src="docs/images/jing-ui-three-pane.png" alt="景（jing）新版组件化三栏界面：用户卡片、思考折叠卡片、代码块头部栏、表格与右栏终端卡片" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wrz1911/jing/main/docs/docs/images/jing-ui-three-pane.png" alt="景（jing）新版组件化三栏界面：用户卡片、思考折叠卡片、代码块头部栏、表格与右栏终端卡片" width="100%"></p>
 
-<p align="center"><sub><b>景（jing）</b> · libliui 离火烧出的第一块真实投影：原生组件化三栏界面，不依赖 Qt 或外部 UI 框架。愿望、思考、工具与审批，像与义在同一份 World 里成立。</sub></p>
+<p align="center"><sub><b>景（jing）</b> · libliui 离火烧出的第一块真实投影（现已拆分为独立仓库 <a href="https://github.com/wrz1911/jing">wrz1911/jing</a>）：原生组件化三栏界面，只依赖 libliui 公开 API，不依赖 Qt 或外部 UI 框架。</sub></p>
 
-> **使用前须知（法律与安全边界）：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分内容会发送给你配置的模型、搜索或远端服务。删除工作区或会话不等于删除历史备份。若用它处理他人的个人信息、秘密、员工数据或受监管数据，请先按适用法律完成告知、同意、权利响应和留存/删除评估。详见 [景的“用户须知：数据、法律与安全边界”](docs/JING.md) §6（默认以中国法为主要参照）。
+> **景应用使用前须知（法律与安全边界）：** 下方独立应用「景」是本地机器记忆工具，不是保密或合规产品。它会把对话、命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分内容会发送给你配置的模型、搜索或远端服务。删除工作区或会话不等于删除历史备份。若用它处理他人的个人信息、秘密、员工数据或受监管数据，请先按适用法律完成告知、同意、权利响应和留存/删除评估。详见 [景的“用户须知：数据、法律与安全边界”](https://github.com/wrz1911/jing/blob/main/docs/JING.md) §6（默认以中国法为主要参照）。
 
 ## 一个更早的问题
 
@@ -227,11 +227,13 @@ libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字�
 
 **景是离火烧出的真实投影；坎水是投影下面看不见的地基。**
 
-<p align="center"><img src="docs/images/jing-ui-dark.png" alt="景的深色主题界面" width="92%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wrz1911/jing/main/docs/docs/images/jing-ui-dark.png" alt="景的深色主题界面" width="92%"></p>
 
 <p align="center"><sub>景的深色主题（「墨渊 · 青瓷」与浅色「清纸 · 青瓷」双主题，支持跟随系统亮暗）——像可以由应用生成，法仍出自同一个框架。</sub></p>
 
-景已经是可以真实运行的应用段：支持跟随系统亮暗与浅色/深色切换的原生三栏界面（可拖拽调宽分栏、右栏折叠、卡片式消息/思考/工具与吸底审批、菜单与确认对话框、Toast/Tooltip 反馈），模型对话（DeepSeek / Kimi，含前缀缓存、Kimi Batch 与按模型能力自动开启的原生视觉看图、Files API 图片复用、PDF/Office 文档解析问答与联网搜索/网页抓取），以及目标自动续轮、`ask_user_question`、定时器、异步 jobs、记忆与待办面板、操作账本与冷归档。外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、边界和运行方式见 [docs/JING.md](docs/JING.md)，多模态细节见 [MULTIMODAL.md](docs/MULTIMODAL.md)。
+**仓库拆分说明（现状）**：景的应用源码、测试、存储 schema、图标生成工具（`tools/jing-icon`）、图标资产（`assets/jing-icon`）、打包脚本与产品契约文档现已全部迁移到独立公开仓库 **[`wrz1911/jing`](https://github.com/wrz1911/jing)** 持续维护，本仓库不再构建或打包景应用，也不再保留 `LIBLIUI_BUILD_JING` 开关、`examples/jing` 或 `tests/jing`。
+
+拆分后的依赖方向保持单向干净：**景只链接 libliui 的公开共享库与公开 C ABI / C++ 头**（如 `libliui_core`、`libliui_ui`、`libliui_log`、`libliui_agency`、`libliui_agency_host`、`libliui_unix`、`libliui_net`、`libliui_image`、`libliui_desktop`、`libliui_tray`），不复制也不编译公库私有源码。原先景需要的通用底层能力已在公库正式公共化：`libliui_log` 异步日志共享库、`libliui_unix` 公开进程查询（`process.h/.hpp`）与系统日志查询（`journal.h/.hpp`）和公开 cgroup 开关、公开 `libliui/core/base64.hpp`、`libliui/agency/action_details.hpp` 以及 `libliui_agency_host` 的 `libliui_agency_host_frame_snapshot_*` 窗口快照组件。景的构建、配置、图标与契约见新仓 [README](https://github.com/wrz1911/jing) 与 [JING.md](https://github.com/wrz1911/jing/blob/main/docs/JING.md)。
 
 ## 当前实现一瞥
 
@@ -292,15 +294,14 @@ ctest --preset dev
 
 日常开发不需要每次都全量构建和全量测试：按增量纪律只构建受影响目标、跑定点测试（见 [TESTING.md](docs/TESTING.md) 与 [ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 
-原生 Agent 应用“景”使用 `jing` 预设（另需 `nlohmann-json` 头文件与 SQLite3 含 FTS5）：
+需要运行原生 Agent 应用“景”时，到其独立仓库 [wrz1911/jing](https://github.com/wrz1911/jing) 克隆构建。景作为外部应用只依赖本仓的公开共享库；相邻目录开发时可使用本仓 `jing-image` 预设（纯公库 Release，`LIBLIUI_BUILD_IMAGE=ON`，构建目录 `build-jing-image`，供景与 litty 等相邻应用默认链接）：
 
 ```sh
-cmake --preset jing
-cmake --build --preset jing -j 4
-./build-jing/libliui_jing
+cmake --preset jing-image
+cmake --build --preset jing-image -j 4 --target libliui_log libliui_core libliui_ui libliui_agency libliui_agency_host libliui_unix libliui_net libliui_image libliui_desktop libliui_tray libliui_unixd
 ```
 
-模型可使用景内“设置”里的 DeepSeek 账号登录，或通过 `JING_API_KEY`（`DEEPSEEK_API_KEY`）提供 API key；Kimi 可在设置面板填写 API key 或使用 `KIMI_API_KEY`。当前会话的模型与思考强度在输入框工具行选择；原生图片视觉默认按模型能力（`input_modalities`）自动开启，无需手动设置环境变量。完整配置、工具审批、会话检索与远程能力说明见 [docs/JING.md](docs/JING.md)。可选模块、静态构建与 ASan 说明见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md)。
+历史 preset 名 `jing`、`jing-release`、`jing-static`、`jing-image` 在本仓保留以兼容既有脚本与构建目录，但它们现在全部是**纯公库配置**（不再包含景应用）。可选模块、静态构建与 ASan 说明见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md)。
 
 ## 阅读路径
 
@@ -309,7 +310,7 @@ cmake --build --preset jing -j 4
 - [`docs/PRINCIPLES.md`](docs/PRINCIPLES.md)：（哲学总纲与根定位）
 - [`docs/ABI-POLICY.md`](docs/ABI-POLICY.md)：（ABI 政策唯一真源）
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)：（架构、应用分层与公共 API 风格）
-- [`docs/JING.md`](docs/JING.md)：（景契约与 RPC 命令表）
+- [景（jing）独立仓库](https://github.com/wrz1911/jing)：（独立应用仓，含景契约、RPC 命令表、图标工具与打包）
 - [`docs/history/README.md`](docs/history/README.md)：（历史归档索引，只供追溯）
 
 

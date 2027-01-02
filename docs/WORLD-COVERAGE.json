@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "principle": "B-550",
-  "note": "Static coverage manifest for reference applications. It verifies wiring markers and named tests; runtime expectations are under each app.runtime and are checked by tests/integration/test_world_coverage_runtime.py. Update this file when projection, commands or tests change.",
+  "note": "Static coverage manifest for reference applications. It verifies wiring markers and named tests; runtime expectations are under each app.runtime and are checked by tests/integration/test_world_coverage_runtime.py. Update this file when projection, commands or tests change. Jing has moved to the standalone repository https://github.com/wrz1911/jing and is tracked there.",
   "apps": [
     {
       "id": "notepad",
@@ -213,85 +213,6 @@
           }
         ]
       }
-    },
-    {
-      "id": "jing",
-      "label": "Jing",
-      "source": "examples/jing/main.cpp",
-      "projection": [
-        "sync_world",
-        "libliui_agency_world_set_node"
-      ],
-      "host": [
-        "libliui_agency_host_create"
-      ],
-      "commands": [
-        "wish.submit",
-        "wish.cancel",
-        "approval.allow",
-        "approval.allow_turn",
-        "approval.remember",
-        "approval.deny",
-        "permission.set",
-        "usage.summary",
-        "usage.export",
-        "storage.reconcile",
-        "model.set",
-        "session.new",
-        "session.fork",
-        "session.fork_from",
-        "session.list",
-        "session.open",
-        "session.export",
-        "session.search",
-        "session.read",
-        "artifact.read",
-        "desktop.windows",
-        "desktop.activate_window"
-      ],
-      "input": [
-        "libliui_agency_world_set_input_handler"
-      ],
-      "time": [
-        "libliui_agency_world_time"
-      ],
-      "tests": [
-        "jing.agency",
-        "jing.agency_remote",
-        "jing.atspi"
-      ],
-      "runtime": {
-        "app_name": "景",
-        "capabilities": [
-          "observe",
-          "act",
-          "input",
-          "command",
-          "time",
-          "render"
-        ],
-        "required_nodes": [
-          {
-            "id": "jing.window",
-            "role": "window"
-          },
-          {
-            "id": "jing.chat",
-            "role": "scroll_pane",
-            "actions": [
-              "scroll"
-            ]
-          }
-        ]
-      },
-      "render": [
-        "frame_snapshot.attach"
-      ],
-      "sources": [
-        "examples/jing/main.cpp",
-        "examples/jing/app_world_projection.cpp",
-        "examples/jing/app_window_core.cpp"
-      ]
     },
     {
       "id": "agency-window-render",

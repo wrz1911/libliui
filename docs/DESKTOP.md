@@ -4,7 +4,7 @@
 XDG portal 权限会话、自动能力探测/缓存、PipeWire 捕获、EIS 输入与
 Agency `observe.desktop`/`input.desktop` 入口；真实 KWin/EIS 手动
 端到端验收仍待后续；DMA-BUF 与桌面音频捕获归入未来原生多模态方向，
-当前不实现、不承诺（见 [`MULTIMODAL.md`](MULTIMODAL.md)）。
+当前不实现、不承诺（见 [`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)）。
 
 目标是在 Linux/Wayland 下提供一个可选的、用户显式授权后才能工作的桌面
 捕获与输入控制模块。核心原则是 **portal-first**：屏幕内容走 XDG Desktop

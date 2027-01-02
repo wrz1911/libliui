@@ -77,30 +77,7 @@
 - 测试：`acceptance.canvas_public`、`acceptance.canvas_agency`、
   `acceptance.canvas_atspi`。
 
-### 景（Jing）
-
-- 来源：`examples/jing/app_world_projection.cpp`（`sync_world` 节点/命令/host/
-  input/render 接线）、`examples/jing/app_window_core.cpp`（World time）与
-  `examples/jing/main.cpp`（事件循环）；静态检查清单的 `sources` 字段覆盖这三处。
-- 对象：手工构建的 World 节点树，包括 `jing.window` 及按钮、标签页、
-  会话列表、搜索、审批、状态等交互节点；不是完整视觉树。
-- 动作：窗口 `hide_to_tray`/`restore_from_tray`，按钮 `invoke`，以及应用
-  为交互节点声明的动作；经 World action handler 回到应用 UI。
-- 命令：`wish.*`、`approval.*`、`permission.set`、`model.set`、`session.*`、
-  `artifact.read`、`desktop.windows`、`desktop.activate_window`；
-  完整清单以 `WORLD-COVERAGE.json` 为准。
-- 输入：World input handler；桌面输入另通过 `observe.desktop`/
-  `input.desktop` 并行来源，不把它伪装成 World 节点。
-- 时间：滚动动画在 World 存在时使用 `libliui_agency_world_time`，无 Agency
-  时回退到 steady clock；grant 现含 `time`，`time.control` 的暂停/步进会
-  冻结或推进该动画。其他后台线程的调度/超时仍使用墙钟，不属于可暂停的 UI
-  时间。
-- render：通过共享 provider 注册 `render.snapshot`；支持 BGRA8 原始帧与
-  PNG 编码输出（`scripts/lap capture` 可直接保存 PNG，见 `test_jing_agency.py`
-  与 `test_jing_contract.py`）。外部 Agent 可见的桌面帧仍走
-  `observe.desktop`/artifact。
-- 测试：`jing.agency`、`jing.agency_remote`、`jing.atspi`；运行时覆盖见
-  `world.runtime_coverage`。
+> 景（Jing）已拆分为独立应用仓库 [wrz1911/jing](https://github.com/wrz1911/jing)，其 World 覆盖与 LAP 测试在新仓维护，不再列入本仓静态清单。
 
 ### Agency window render example
 
@@ -113,28 +90,25 @@
 
 ## 已知覆盖缺口
 
-- **render.snapshot**：Notepad、UI preview、Qimen、Canvas acceptance、Jing
-  都通过共享 provider 提供按需 `render.snapshot`；大帧走
+- **render.snapshot**：Notepad、UI preview、Qimen、Canvas acceptance
+  都通过共享 provider 提供按需 `render.snapshot`；公库另提供
+  `libliui_agency_host_frame_snapshot_*` 组件供上层宿主复用；大帧走
   `artifact` + `blob.read` 分段读取，或请求可选 PNG。按需 provider 在
   首次缓存前返回可重试的就绪错误，并刷新下一帧。
 - **PNG 可选性**：PNG 编码要求参考应用在 `LIBLIUI_BUILD_IMAGE=ON` 时链接
   `libliui_image`；未启用时 `format:"png"` 返回错误，不静默伪造 PNG。
-  景已接入 PNG-only 路径，不扩展其他格式（B-771）。
 - **运行时验收**：`world.runtime_coverage` 启动真实参考应用，按本清单的
   `runtime` 字段校验 capabilities、commands、必需节点/动作、input、
   time.control、render artifact 与 blob.read；静态 marker 检查不能替代它。
-- **时间**：Notepad/UI preview/Qimen/Jing 的 UI 计时已接入 World time；
-  Canvas acceptance 仍未接入。Jing 的后台线程调度/超时仍使用墙钟，不能
-  声称 `time.control` 会暂停所有后台工作。
+- **时间**：Notepad/UI preview/Qimen 的 UI 计时已接入 World time；
+  Canvas acceptance 仍未接入。
 - **自动投影范围**：`AutoProjection` 覆盖 `Ui` 的无障碍节点树；应用自定义
-  World 节点（Qimen、Jing）和 Canvas 语义对象仍需应用声明/同步，因为它们的
+  World 节点（Qimen）和 Canvas 语义对象仍需应用声明/同步，因为它们的
   语义不能从绘制调用自动推断。
 - **Canvas 对象**：Canvas 对象进入 World 依赖应用显式声明；不是所有绘制
   对象自动成为语义对象。
 - **输入**：Canvas acceptance 现在有最小 World input handler（pointer 映射到
   blur）；它只用于契约验收，不宣称完整人机输入。
-- **Jing 节点**：Jing 手工维护 World 节点，节点集合是 App 声明，不代表
-  所有内部状态；节点与 UI 的同步由应用负责。
 - **静态检查边界**：`check-world-coverage.py` 验证上述源文件中的接线
   marker、命令名和测试名；它不启动应用，也不能证明运行时快照内容。
 

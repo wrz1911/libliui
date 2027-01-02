@@ -61,7 +61,7 @@ Agent 实现，框架做「够直接」的转换层且不规定上层用法）�
 ### 延后能力
 
 - **原生多模态**（含 IMP-29 桌面 DMA-BUF 捕获/传输、IMP-38 桌面音频捕获源）：
-  归入未来实现，当前不承诺；见 [`MULTIMODAL.md`](MULTIMODAL.md)；
+  归入未来实现，当前不承诺；见 [`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)；
 - 动态插件 ABI；
 - 跨平台可访问性/屏幕阅读器；
 - 图形化主题编辑器（主题文件格式、加载/保存和 token 覆盖已由

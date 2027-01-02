@@ -60,7 +60,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 ### 计划中的可选模块
 
 以下模块基于
-[`JING.md`](JING.md) 的项目边界，尚未交付；它们都不进入 `libliui_core`：
+[`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md) 的项目边界，尚未交付；它们都不进入 `libliui_core`：
 
 | 目标 | 内容 | 说明 |
 |---|---|---|

@@ -4429,7 +4429,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。
   计划中的模块、首版垂直切片和边界见
-  [`docs/JING.md`](../JING.md)；景的应用目标不进入 `libliui_core`/
+  [`docs/JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。
 
 ## 历史

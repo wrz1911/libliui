@@ -514,7 +514,7 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 其它客户端请求与界面绘制照常运行。当前 `kind` 只接受 `video`，其它值返回 unsupported；没有桌面
 provider、未授权或没有帧时返回错误，不能伪造空帧。`media` 是未来原生
 视频/音频的统一描述；旧顶层字段保留兼容，详见
-[`MULTIMODAL.md`](MULTIMODAL.md)。
+[`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)。
 
 `transport` 可选 `auto`（默认）、`inline`、`artifact`。`auto` 在 base64
 不超过 2 MiB 时内联，超过时把原始帧写入本地 artifact 并返回引用：

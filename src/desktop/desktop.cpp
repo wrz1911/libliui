@@ -188,7 +188,7 @@ constexpr const char *screen_cast_interface =
     "org.freedesktop.portal.ScreenCast";
 constexpr const char *portal_registry_interface =
     "org.freedesktop.host.portal.Registry";
-constexpr const char *portal_host_app_id = "libliui-jing";
+constexpr const char *portal_host_app_id = "libliui";
 
 struct PortalResults {
     std::string session_handle;
@@ -1935,7 +1935,7 @@ bool start_eis_input(libliui_desktop_session *session,
         error = "无法创建 libei sender";
         return false;
     }
-    ei_configure_name(eis, "libliui-jing");
+    ei_configure_name(eis, "libliui");
     if (ei_setup_backend_fd(eis, fd) < 0) {
         close(fd);
         ei_unref(eis);
@@ -2057,7 +2057,7 @@ void worker_main(libliui_desktop_session *session) {
     // Register on the exact portal connection before the first request.
     // The desktop file alone is not sufficient: xdg-desktop-portal derives
     // host app ids from systemd user units, which is empty for direct or
-    // app-libliui-jing@... launches.
+    // app-libliui@... launches.
     (void)register_host_application(session);
     const bool want_capture =
         (session->requested & LIBLIUI_DESKTOP_CAPTURE) != 0;

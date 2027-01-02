@@ -41,12 +41,12 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
   [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)，研究证据在
   [`JING-RESEARCH.md`](JING-RESEARCH.md)。
 - [JING-FIRST-SLICE-ACCEPTANCE](JING-FIRST-SLICE-ACCEPTANCE.md)：景首版垂直切片的
-  早期里程碑验收流水与后续阶段原始记录；当前规范与契约在 [`../JING.md`](../JING.md)，
+  早期里程碑验收流水与后续阶段原始记录；当前规范与契约在 [`../JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)，
   当前状态摘要在 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)。
 - [JING-DEEPSEEK-TODO](JING-DEEPSEEK-TODO.md)：2026-12-31 至 2027-01-01 的景
   DeepSeek 协议/多模态适配（`DS-*`）、架构拆分与沙箱（`ARCH-*`）、前端组件化升级
   （`FE-00`–`FE-12`）详细待办与逐步验收记录；全部完成并在 `note` 终验后于
-  2027-01-01 归档，现行说明在 [`../JING.md`](../JING.md)；
+  2027-01-01 归档，现行说明在 [`../JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)；
 - [MAINTENANCE](MAINTENANCE.md)：原 `docs/MAINTENANCE.md`（B-448/B-449）维护
   目标清单；其 ABI 冻结前提已被作者推翻，现行政策见
   [`../ABI-POLICY.md`](../ABI-POLICY.md)；

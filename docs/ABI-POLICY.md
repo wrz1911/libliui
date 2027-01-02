@@ -124,8 +124,9 @@
 
 ## 6. 数据库 Schema 版本与 ABI 的边界
 
-- `libliui` 公共 C ABI 中不暴露景的 SQLite 表结构；景的 schema 属于应用内部存储格式（`session_schema_version` 与
-  `archive_schema_version`，见 [JING](JING.md)）；
-- 两者共享同一条原则：**实验期改结构直接改定义、递增版本号、版本不符删库重建，不写 SQL 迁移代码**；
-- 但已写入运行期库的数据完整性、事务原子性、`tool_calls` 配对、崩溃恢复、备份对账属于**运行时安全底线**，
-  任何时候都必须严守（详见 [PRINCIPLES](PRINCIPLES.md) 与 [JING-OBSERVABILITY](JING-OBSERVABILITY.md)）。
+- `libliui` 公共 C ABI 中不暴露任何上层应用的私有 SQLite 表结构；例如已拆分为独立仓库的景应用，其 schema
+  （`session_schema_version` 与 `archive_schema_version`）属于应用内部存储格式（见景仓 [JING](https://github.com/wrz1911/jing/blob/main/docs/JING.md)）；
+- 实验期上层应用改私有 schema 的原则是：直接改定义、递增版本号、版本不符删库重建，不写 SQL 迁移代码（具体以各应用仓库契约文档为准）；
+- 但无论 schema 如何演进，已写入运行期库的数据完整性、事务原子性与崩溃恢复属于**运行时安全底线**，
+  任何时候都必须严守（详见 [PRINCIPLES](PRINCIPLES.md)；景应用的备份/对账细则见其仓
+  [JING-OBSERVABILITY](https://github.com/wrz1911/jing/blob/main/docs/JING-OBSERVABILITY.md)）。

@@ -116,7 +116,7 @@ def main() -> int:
         nonlocal registry_registered
         unpacked = parameters.unpack()
         if interface == "org.freedesktop.host.portal.Registry" and method == "Register":
-            if unpacked[0] != "libliui-jing":
+            if unpacked[0] != "libliui":
                 invocation.return_dbus_error(
                     "org.freedesktop.DBus.Error.InvalidArgs",
                     "unexpected host app id",

@@ -54,7 +54,7 @@
 - [ ] **IMP-49（暂缓，极窄剩余尾巴）非 DeepSeek 自定义外部 `media_encoder` 端点图片联调**
   - IMP-49 主体早已闭合（2027-01-01 `DS-C1`）：图片输入已默认按模型目录 `input_modalities` 自动开启，
     DeepSeek 官方视觉（内联 base64 与 Files API `file_id`）在真实模型与目标机 `note` 均实测通过。
-    完整验收记录见 [`history/IMPROVEMENTS.md`](history/IMPROVEMENTS.md) 与 [`MULTIMODAL.md`](MULTIMODAL.md)。
+    完整验收记录见 [`history/IMPROVEMENTS.md`](history/IMPROVEMENTS.md) 与 [`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)。
   - 本条仅保留尚未验证的极窄尾巴：非 DeepSeek 的自定义 OpenAI-compatible provider 若注入外部
     `media_encoder`，在无真实消费者前不预先联调，也不把未验证外部端点写成默认支持。
 
@@ -77,7 +77,7 @@
 
 - **原生视频/音频多模态**：当前不做、不承诺；图片输入闭环已由 B-790 与 DS-C1 完成（RPC 文件/artifact、
   按 `input_modalities` 自动开启与真实模型实测），视频抽帧、音频降采样、DMA-BUF 与真实模型默认能力
-  仍不伪报；见 [`MULTIMODAL.md`](MULTIMODAL.md)；
+  仍不伪报；见 [`MULTIMODAL.md`](https://github.com/wrz1911/jing/blob/main/docs/MULTIMODAL.md)；
 - **IMP-38（桌面音频捕获源）**：与原生多模态同批评估，当前不做、不承诺；
 - MCP 客户端以后再做；MCP server / 跨平台 / X11 / 旧 GUI 框架已明确不做；
 - 景默认加密、法律告知/数据主体请求/删除工具按 B-445 不重新列为待办；

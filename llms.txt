@@ -47,13 +47,9 @@
 - [XUN-JSON.md](docs/XUN-JSON.md): 巽为风 Style 的 JSON 投影 schema 与往返规则
 - [MATERIAL.md](docs/MATERIAL.md): Material v0 能力清单与边界（暂缓项说明）
 
-## 景（jing）与可观测性
+## 景（jing）独立应用仓库（外部）
 
-- [JING.md](docs/JING.md): 景主契约：产品边界、权限/备份/数据安全、工具、会话与 JSONL/RPC 命令表
-- [JING-UI.md](docs/JING-UI.md): 景 GUI 布局、输入/消息界面与面板 World 节点映射
-- [JING-STORAGE.md](docs/JING-STORAGE.md): 景存储 Schema、备份恢复与冷归档契约
-- [JING-OBSERVABILITY.md](docs/JING-OBSERVABILITY.md): 景日志、用量台账、压测与对账核验指南
-- [MULTIMODAL.md](docs/MULTIMODAL.md): 景原生图片/多模态输入闭环
+- [景（jing）独立仓库](https://github.com/wrz1911/jing) — 景应用源码、测试、图标工具与资产已拆分为独立公开仓库；原 `JING.md`、`JING-UI.md`、`JING-STORAGE.md`、`JING-OBSERVABILITY.md`、`MULTIMODAL.md` 契约均在该仓 `docs/` 下维护
 - [TRAY.md](docs/TRAY.md): libliui_tray 托盘模块与景的后台驻留
 
 ## 系统、桌面、媒体与领域

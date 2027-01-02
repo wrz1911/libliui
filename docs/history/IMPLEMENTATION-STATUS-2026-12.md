@@ -20,7 +20,7 @@
   Agent 实现并顺手使用；框架追求让 Agent「够直接」，不规定上层用法（见 [`PRINCIPLES.md`](../PRINCIPLES.md) §9）。
 - **后端审计 R1~R12 十二批已全部完成并推送**（2027-01-01～2027-01-02），原始路线图与逐批验收实测数据已归档至
   [`history/JING-BACKEND-AUDIT.md`](JING-BACKEND-AUDIT.md)，压测与可观测性说明见
-  [`JING-OBSERVABILITY.md`](../JING-OBSERVABILITY.md)。
+  [`JING-OBSERVABILITY.md`](https://github.com/wrz1911/jing/blob/main/docs/JING-OBSERVABILITY.md)。
 - **版本基线**：CMake `project(VERSION 0.1.0)`；`SOVERSION=2` 的库为 `libliui_agency`（0.3 从 1 升 2），
   `SOVERSION=1` 的库为 `libliui_agency_host`、`libliui_net`、`libliui_unix`（其余公共库跟随 `PROJECT_VERSION_MAJOR`=0）。
 - **协议与 Schema**：Agency / LAP 为 **`libliui-agency/0.3`**（真推送、内核背压、写租约 fencing 与 `wait_ms` 队列、
@@ -522,7 +522,7 @@ IMP-44 完成记录。
 景的记忆、备份与恢复主线已经闭环：会话/事件/操作账本/FTS/artifact、
 Git/btrfs/状态备份、离线恢复、journal 查询、Agent 记忆工具、异步 jobs、
 Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实现和测试。
-细节以 [`JING.md`](../JING.md) 与 [`JING-RESEARCH.md`](JING-RESEARCH.md) 为准。
+细节以 [`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md) 与 [`JING-RESEARCH.md`](JING-RESEARCH.md) 为准。
 
 文本布局性能（B-446）：`wrap_paragraph` 先收集换行候选，再用指数探测+
 二分查找最长可容纳前缀；短段整段快速测量；长单样式段用一次整段 shaping
@@ -555,7 +555,7 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 - 冷归档目前是单归档 SQLite，不是月度分片；`archive_retention_days` 默认
   365 天，归档维护会删除超期会话及其冷库数据，设为 0 可关闭自动清理；
 - 按项目决定，不提供首次运行法律告知/同意入口，也不提供数据主体请求或
-  全链路删除工具；具体边界与部署者义务见 [`JING.md`](../JING.md) §6。
+  全链路删除工具；具体边界与部署者义务见 [`JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md) §6。
 
 验证基线仍为全量测试（排除依赖外部 Wayland 主选区预置的
 `core.primary_selection`）和文档链接检查。2026-12-23 的实测结果及 IMP-44

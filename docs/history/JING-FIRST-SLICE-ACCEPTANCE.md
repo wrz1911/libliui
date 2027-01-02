@@ -1,11 +1,11 @@
 # 景首版垂直切片验收流水（历史归档）
 
-> 归档说明：本文件收录自 [`../JING.md`](../JING.md) §4 原“当前首版状态”与“后续阶段”段落
+> 归档说明：本文件收录自 [`../JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md) §4 原“当前首版状态”与“后续阶段”段落
 > 的全部早期里程碑验收记录（含 `jing.*` 各轮验证范围与 B-xxx 过程编号），于 2027-01-01
 > 按 `ARCH-9` 第 2 点从规范正文迁出归档。
 >
 > **注意**：本文档是**历史里程碑流水账**，不是当前对外契约，也不代表全部能力的最新形态。
-> 当前契约与运行配置请参考 [`../JING.md`](../JING.md)，当前交付与边界说明请参考
+> 当前契约与运行配置请参考 [`../JING.md`](https://github.com/wrz1911/jing/blob/main/docs/JING.md)，当前交付与边界说明请参考
 > [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)。
 
 ---

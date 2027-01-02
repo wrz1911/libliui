@@ -3,7 +3,7 @@
 
 Usage:
   python3 tests/core/test_lap_agent_cli.py headless <scripts/lap>
-  python3 tests/core/test_lap_agent_cli.py display <scripts/lap> <jing> <ui-preview>
+  python3 tests/core/test_lap_agent_cli.py display <scripts/lap> <ui-preview>
 
 headless mode never needs Wayland (uses an in-process fake LAP server plus a
 fake executable app). display mode uses lap --virtual-display (private virtual
@@ -616,35 +616,6 @@ def test_state_dir_isolation_and_session_app(lap: str) -> None:
         assert not sess_state.exists(), f"session --app left temporary state behind: {sess_state}"
 
 
-def test_headless_no_real_state_touch(lap: str, jing_bin: str | None) -> None:
-    """Without outer JING_STATE_DIR, lap run on real jing never touches formal DB."""
-    if not jing_bin or not os.path.isfile(jing_bin):
-        print("note: libliui_jing binary not supplied for real-state check")
-        return
-    formal_dir = Path.home() / ".local" / "state" / "libliui" / "jing"
-    formal_db = formal_dir / "jing.sqlite3"
-    before_mtime = formal_db.stat().st_mtime_ns if formal_db.exists() else None
-
-    env = dict(os.environ)
-    env.pop("JING_STATE_DIR", None)
-    for k in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY"):
-        env.pop(k, None)
-
-    # 1) Headless without virtual display: app may fail to open a window; either way
-    #    it must never touch formal state.
-    r1 = run_cli(lap, ["run", "--app", jing_bin, "--timeout", "5"], env=env)
-    if r1.returncode == 0:
-        launched = json.loads(r1.stdout)
-        assert launched.get("state_dir") != str(formal_dir)
-        run_cli(lap, ["stop", "--pid-file", launched["pid_file"], "--cleanup-temp"], env=env)
-
-    after_mtime = formal_db.stat().st_mtime_ns if formal_db.exists() else None
-    assert after_mtime == before_mtime, (
-        f"formal jing.sqlite3 mtime changed ({before_mtime} -> {after_mtime}) "
-        "without outer JING_STATE_DIR!"
-    )
-
-
 def test_debug_partial_failure_and_no_gdb(lap: str, sock_path: str, pid: int) -> None:
     # Case A: LAP healthy but GDB binary missing -> ok=false, rc != 0, gdb_ok=False, lap_ok=True
     pa = run_cli(lap, ["debug", "--pid", str(pid), "--socket", sock_path, "--gdb", "/nonexistent/gdb-xyz"])
@@ -663,9 +634,7 @@ def test_debug_partial_failure_and_no_gdb(lap: str, sock_path: str, pid: int) ->
     assert pc.returncode != 0 and "Traceback" not in pc.stderr
 
 
-def test_display_capture_and_formal_state(lap: str, jing_bin: str, preview_bin: str) -> None:
-    formal_db = Path.home() / ".local" / "state" / "libliui" / "jing" / "jing.sqlite3"
-    before_mtime = formal_db.stat().st_mtime_ns if formal_db.exists() else None
+def test_display_capture_and_preview(lap: str, preview_bin: str) -> None:
 
     with tempfile.TemporaryDirectory(prefix="lap-f2-display-") as tmp:
         env = dict(os.environ)
@@ -673,13 +642,13 @@ def test_display_capture_and_formal_state(lap: str, jing_bin: str, preview_bin: 
         env["WAYLAND_DISPLAY"] = "wayland-1-decoy-should-be-overridden"
         env.pop("JING_STATE_DIR", None)
 
-        # A) Real Jing launched with --virtual-display: fresh frames + formal mtime untouched.
+        # A) Preview demo launched with --virtual-display: fresh frames + isolated state.
         run = run_cli(
             lap,
-            ["run", "--app", jing_bin, "--virtual-display", "--timeout", "25"],
+            ["run", "--app", preview_bin, "--virtual-display", "--timeout", "25"],
             env=env,
         )
-        assert run.returncode == 0, f"lap run jing --virtual-display failed: {run.stdout}\n{run.stderr}"
+        assert run.returncode == 0, f"lap run preview --virtual-display failed: {run.stdout}\n{run.stderr}"
         launched = json.loads(run.stdout)
         pid_file = launched["pid_file"]
         sock_path = launched["socket"]
@@ -719,11 +688,6 @@ def test_display_capture_and_formal_state(lap: str, jing_bin: str, preview_bin: 
             assert stop.returncode == 0, f"stop failed: {stop.stdout}\n{stop.stderr}"
 
         assert auto_sd and not Path(auto_sd).exists(), "auto state dir left behind after stop"
-        after_mtime = formal_db.stat().st_mtime_ns if formal_db.exists() else None
-        assert after_mtime == before_mtime, (
-            f"formal jing.sqlite3 mtime changed ({before_mtime} -> {after_mtime}) "
-            "even with default temporary JING_STATE_DIR + --virtual-display!"
-        )
 
         # B) session --app directly launches preview on virtual display and stops it at end.
         report_cap = os.path.join(tmp, "app-session-cap.png")
@@ -743,12 +707,11 @@ def test_display_capture_and_formal_state(lap: str, jing_bin: str, preview_bin: 
 
 def main() -> int:
     if len(sys.argv) < 3:
-        print("usage: test_lap_agent_cli.py <headless|display> <lap> [<jing> <preview>]", file=sys.stderr)
+        print("usage: test_lap_agent_cli.py <headless|display> <lap> [<preview>]", file=sys.stderr)
         return 2
     mode = sys.argv[1]
     lap = sys.argv[2]
     if mode == "headless":
-        jing = sys.argv[3] if len(sys.argv) > 3 else None
         lap_mod = load_lap_module(lap)
         test_client_stress_and_disconnect(lap_mod)
         print("[ok] 200 out-of-order calls + 300 push notifications: 0 misrouted, 0 dropped; timeout/disconnect clean")
@@ -756,19 +719,17 @@ def main() -> int:
         print("[ok] session expect/expect_error/error.data/lease/chain_seq/$ref/wait_for/probe compact verified")
         test_state_dir_isolation_and_session_app(lap)
         print("[ok] default temporary JING_STATE_DIR overrides outer env and cleans up; session --app clean")
-        test_headless_no_real_state_touch(lap, jing)
-        print("[ok] real jing lap run without outer JING_STATE_DIR keeps formal DB mtime unchanged")
         return 0
     if mode == "display":
-        if len(sys.argv) < 5:
-            print("display mode requires <jing> <preview>", file=sys.stderr)
+        if len(sys.argv) < 4:
+            print("display mode requires <preview>", file=sys.stderr)
             return 2
         if shutil.which("kwin_wayland") is None:
             print("SKIP: kwin_wayland not installed (needed for --virtual-display)")
             return 0
-        jing, preview = sys.argv[3], sys.argv[4]
-        test_display_capture_and_formal_state(lap, jing, preview)
-        print("[ok] capture frame_generation strictly increases; debug partial failure non-zero & --no-gdb ok; formal DB mtime untouched")
+        preview = sys.argv[3]
+        test_display_capture_and_preview(lap, preview)
+        print("[ok] capture frame_generation strictly increases; debug partial failure non-zero & --no-gdb ok")
         return 0
     print("unknown mode: " + mode, file=sys.stderr)
     return 2

@@ -66,10 +66,6 @@ if(Python3_EXECUTABLE)
         list(APPEND _libliui_world_runtime_args
             --canvas $<TARGET_FILE:libliui_agent_canvas_acceptance>)
     endif()
-    if(TARGET libliui_jing)
-        list(APPEND _libliui_world_runtime_args
-            --jing $<TARGET_FILE:libliui_jing>)
-    endif()
     libliui_add_test(NAME world.runtime_coverage
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_world_coverage_runtime.py
