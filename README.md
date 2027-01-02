@@ -71,13 +71,13 @@ libliui 是一个 **AI First** 的原生框架：它要打造的不是「以人�
 - **地天泰：哲学是思想，怎么实现、怎么实现不打架才是落地**：意图封装为显式参数/载荷下达（不靠临时读全局
   `current_id_` 猜归属）、实情与缺口如实上达（台账分毫不差、失败与断流如实报告、绝不伪造空帧或静默丢事件）、
   交接只走唯一串行窄门、能划所有权就不合租加锁、凡等待皆有 TTL/超时/泄压口。多会话「执行槽位各安其位不动、
-  视图自由切换、审批按 id 分槽」是明确的演进方向（**当前尚未全面实施**，具体现状边界见总纲）。
+  每会话单收件箱、审批按 id 分槽」已全面落地；RPC 客户端观察视图已按连接独立，宿主 GUI 显示视图的共享/多窗口边界见总纲 §10.3。
 
 上述定位的完整含义、可检验判据，以及「已实现的事实」与「未实现的演进方向」的精确边界，见
 [PRINCIPLES §9 AI First](docs/PRINCIPLES.md#9-ai-first人提供愿望框架做够直接的转换层)、
 [PRINCIPLES §10 地天泰](docs/PRINCIPLES.md#10-地天泰哲学是思想怎么实现怎么实现不打架才是落地) 与
-[LLM-native 语言层](docs/LLM-NATIVE.md)。当前代码与上述哲学的具体差距清单和下一步分批施工图
-（**项目自身先落实 Agent First，先改对 Agent 不友好的部分**）见 [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md)。
+[LLM-native 语言层](docs/LLM-NATIVE.md)。已完成的「哲学与实际统一」改进批次总表与当前生效决策见 [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md)
+（原差距清单与逐批施工实测记录已归档至 [history/](docs/history/README.md)）。
 
 ## 离为火，坎为水
 
@@ -310,7 +310,7 @@ cmake --build --preset jing -j 4
 |---|---|
 | 为什么做 libliui，“离为火”与工程公理 | [Principles](docs/PRINCIPLES.md) |
 | AI First、转换层边界与“地天泰”落地判据 | [Principles §9–§10](docs/PRINCIPLES.md) |
-| 下一阶段改进工作与哲学落地差距施工图 | [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md) |
+| 已完成改进批次总表与当前生效决策 | [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md) |
 | 当前分层、模块依赖与运行时 | [Architecture](docs/ARCHITECTURE.md)、[Modules](docs/MODULES.md) |
 | 应用如何拆分领域库、框架库与 GUI | [App Layering](docs/APP-LAYERING.md) |
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |

@@ -1,6 +1,6 @@
 # libliui Agency Protocol（LAP）
 
-> 状态：**线协议版本 libliui-agency/0.3（可运行实现，hello 强校验版本串，拒绝 0.2/0.1）；`libliui_agency` C ABI SOVERSION 2**。公共 C ABI、`Grant`、stdio/UDS 传输、
+> 状态：**线协议版本 libliui-agency/0.3（可运行实现，hello 强校验版本串，拒绝 0.2/0.1）；`libliui_agency` C ABI SOVERSION 3**（L1+L2 升 2，P3-G 升 3）**。公共 C ABI、`Grant`、stdio/UDS 传输、
 > 运行期 hello 授权审批、暂停/步进时间与 Linux AT-SPI 投影均已实现并通过
 > 测试（含真实 AT-SPI D-Bus 总线客户端测试），见下方实现状态。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
@@ -65,10 +65,9 @@
   alpha、层/clip 深度和语义对象进入同一 World；对象可携带内建
   `libliui_core_text`，自动发布测量后的 text 节点；对象动作由宿主 World action
   handler 调用 `libliui_canvas_agency_dispatch_action*` 校验并回写；
-- Time 接入：Agent 的 `time.control` pause/step/resume/set_rate 驱动 World 时间；
-  Notepad 与 UI preview 在 16ms UI 线程 poll 中按真实墙钟推进 World 时间，并用
-  World 时间作为 `Ui::begin` 的时间源；paused 时帧时钟冻结，step/resume 触发
-  重绘；公共 `libliui_agency_world_is_paused` / `world_rate` 供宿主投影；
+- Time 接入：Agent 的 `time.control` pause/step/resume/set_rate 驱动 World 逻辑时钟；
+  景宿主在 TM-step1 后由 50ms 宿主时钟定时器按真实单调钟平滑推进（无需 AT-SPI），`pause` 时零周期唤醒；
+  时钟动作发 `time.changed` 事件并推进 `seq`；公共 `libliui_agency_world_is_paused` / `world_rate` 供宿主投影；
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端 serve）、`agency.server_poll`（同一测试用 poll 步进）、
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`、`ui_agency.notepad`
@@ -116,7 +115,7 @@
   字段、策略与验收见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) §5。
 
 公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
-入口；stdio/UDS 是当前的无头与本地开发传输。当前线协议版本为 `libliui-agency/0.3`（实验期允许破坏性演进并同步升协议号），公共库 `libliui_agency` 为 `SOVERSION 2`（`libliui_agency_host` 仍为 `SOVERSION 1`）。
+入口；stdio/UDS 是当前的无头与本地开发传输。当前线协议版本为 `libliui-agency/0.3`（实验期允许破坏性演进并同步升协议号），公共库 `libliui_agency` 当前为 `SOVERSION 3`（`libliui_agency_host` 为 `SOVERSION 1`）。
 
 本地 LLM 入口使用 `scripts/lap`（Python 标准库，仅客户端、不是第二协议）：
 - **安全状态与显示默认**：`lap run` 及所有 `--app` 短会话/`session --app`
@@ -314,6 +313,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 ```
 
 ### `0.3` / `libliui_agency` `SOVERSION 2` 变更说明（2027-01-02，L1+L2 批次）
+
+> 版本提示：本节记录 L1+L2 批次从 `SOVERSION` 1 升到 2 的变更；其后 P3-G 已将该库 `SOVERSION` 从 2 升至当前 **3**（见 §0/§1 当前基线与下方 P3-G 条目）。
 
 本次为**一次性破坏性协议与 ABI 跃迁**（不保留 `0.2` 双栈或旧签名 shim）：
 
@@ -783,14 +784,13 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 
 动作：`pause`、`resume`、`step`、`set_rate`、`replay`（未知 action 一律返回 `-32602`，`data.reason="unknown_action"` 并附 `expected` 列表与 `received`）。
 `step` 当前参数为 `{"ms":16}`（必须提供有限非负 `ms`，缺 `ms` 返回 `-32602`；传 `frames` 参数明确返回 `-32602`，`data.reason="unsupported_parameter"` 并提示改用 `ms`）。
-**当前实现的真实边界（`0.2` 核实）**：`pause`/`step` 只控制 `World` 内部逻辑时钟 `time_ms_`
-与消费该时钟的少量宿主逻辑（如景的滚动动画）；`sd_event` 定时器、Wayland 帧回调、
-HTTP/模型超时与重试退避、shell 超时均使用真实单调时钟，**不会**被 `pause` 暂停；
-`step` 推进逻辑时间但不自动触发宿主重绘；`rate=0` 时当前 `step` 步进量为 0（已知缺陷）。
-这些问题与后续修复计划见 [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)（TM-01、P3-T）。
-无头实例默认从暂停状态开始；运行实例默认随事件循环运行。
-`step` 的 `ms` 与 `set_rate` 的 `rate` 必须是有限非负数，否则返回 `-32602`。
-响应包含 `time`、`paused`、`rate` 与 `seq`；`seq` 与其他请求响应一致。0.3 起 `pause`/`resume`/`step`/`set_rate` **会写入 `time.changed` 事件并推进 `seq`**（事件 `target` 为 `"clock"`，`changes` 含 `action`/`time`/`paused`/`rate`），订阅者会立即收到 `time.changed` 推送；`replay` 为只读重建不推进 `seq`。（注：`rate=0` 时 `step` 归零与逻辑钟平滑推进属后续 P3-T 项，尚未在本批修改。）
+**当前真实语义与边界（P3-T TM-step1 及 R2 修订后生效）**：
+- `step` 固定步进指定毫秒 `ms`：**不受 `rate`（含 `rate=0`）缩放**（`rate` 只作用于连续 `advance`）。`step` 的 `ms` 与 `set_rate` 的 `rate` 必须有限非负，否则 `-32602`；
+- `pause`/`step` 只控制 `World` 逻辑时钟与显式消费它的宿主逻辑（如景的滚动动画）。景在 pause 下收到 `step` 会即时结算一次滚动推进、同步 World 并请求一次底层重绘；
+- `sd_event` 定时器源、Wayland 帧回调、HTTP/socket 连接与流超时、shell 子进程超时以及租约安全 TTL（`steady_clock`）一律使用真实单调时钟，**绝不会被 `pause` 冻结**（R2 起为长期架构红线：禁止向真实 I/O 与安全 TTL 注入半虚拟时钟，详见 [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md) §4.6）；
+- 景宿主无 AT-SPI 时也能平滑推进逻辑钟：非暂停时 50ms 宿主时钟 timer 推进，`pause` 时定时器取消实现零周期唤醒，`resume` 后按真实间隔平滑恢复、不把暂停时长一次性补跳；
+- 无头实例默认从暂停状态开始；运行实例默认随事件循环运行；
+响应包含 `time`、`paused`、`rate` 与 `seq`。0.3 起 `pause`/`resume`/`step`/`set_rate` **均写入 `time.changed` 事件并推进 `seq`**（事件 `target` 为 `"clock"`，`changes` 含 `action`/`time`/`paused`/`rate`），订阅者收到 `time.changed` 推送；`replay` 为只读重建不推进 `seq`。
 
 `replay` 是对 **World 公共语义时间线**的只读确定性回放，不会回退应用的
 内部状态，也不会修改当前 World：
@@ -1086,7 +1086,7 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 > 注：转换层直接度增强（`act` 响应内嵌变更与真实同步、`since_seq` 增量、精简 `diff`、
 > `idempotency_key`、错误码细化、fencing 与 `wait_ms` 租约协调、人源输入无盲区）已在 L1+L2
-> 批次随 `libliui-agency/0.3` 与 `libliui_agency` `SOVERSION` 2 落地；下列为剩余长期项。
+> 批次随 `libliui-agency/0.3` 与 `libliui_agency` `SOVERSION` 2 落地（其后 P3-G 将 `SOVERSION` 升至 3）；下列为剩余长期项。
 
 - 大帧 artifact/blob 的压缩、长期生命周期和跨会话清理；当前只有 per-World
   有界 blob（32 个/64 MiB，最旧淘汰）与分块 `blob.read`；
@@ -1094,7 +1094,7 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
   Linux AT-SPI 字段映射见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)；
 
 这些未决项不妨碍先实现最小 World：稳定 Node、`describe`、快照/事件、
-语义动作、原始输入、用户授权、无头模式和虚拟时间。
+语义动作、原始输入、用户授权、无头模式和逻辑时间控制（非虚拟化真实 I/O 时钟）。
 
 ## 11. 与 MCP 的边界
 

@@ -235,7 +235,7 @@ Agent 或 AT 完整观察与操作。
 - 当前重心（AI First）：把 libliui 与景打造为原生支持 Agent First 的转换层与代码基座——
   让 Agent 用得够直接（少一层有损翻译）、维护得正确（少猜、少歧义、约束即真值信号）、
   问题容易复现；多会话执行隔离按第 10 节「地天泰」方向演进（未实现部分以第 10.3 节边界说明为准）。
-  具体差距清单与下一步分批施工图见 [AI-FIRST-ALIGNMENT.md](AI-FIRST-ALIGNMENT.md)（先落实项目自身 Agent First）。
+  已完成批次总表与当前生效决策见 [AI-FIRST-ALIGNMENT.md](AI-FIRST-ALIGNMENT.md)（历史差距盘点与逐批实测记录已归档至 `history/`）。
 
 ## 8. 坎水、景与基础阶段
 
@@ -380,61 +380,46 @@ Agent 或 AT 完整观察与操作。
    台账写失败放回队首重试并设上限、写队列 16MiB/4MiB 高低水位背压、订阅溢出缺口重同步），
    绝不写永不失效的锁、无 `notify` 的原子布尔死等或无界只进不出的队列。
 
-### 10.3 多会话「不打架」：目标图景、当前已实现与尚未实现的边界
+### 10.3 多会话「不打架」：已落地机制与剩余边界
 
 **为什么多会话打架是技术实现问题**：传统 UI 的状态骨架按「人类串行注意力」设计——人一次只看一个会话、
 批一张审批弹窗，于是全局 `current_id_`、全局 `running`、进程内单份审批挂起状态都很自然。但 LLM 天然可以
 **多会话并行**工作（人许愿后，几个 Agent 会话同时写代码、查资料、跑任务）。把并行 LLM 塞进「单人单焦点」骨架，
 切一次界面就把后台正在跑的执行体搬走、读一次全局变量就写串会话、两个会话共用一份审批状态互相覆盖，必然打架。
 
-**目标结构（已定演进方向；注意：下面这一整段是设计方向，当前代码尚未全部实现，具体差距见本节末尾清单）**：
-- **地是槽位，各安其位不动**：每个会话拥有固定的 `SessionRuntime` / `SessionActor` 执行槽位（自己的 `Agent`
-  实例、工作循环与回合状态），**不因 UI 切换观看会话而 detach、搬迁或重绑**；UI 切换会话只是改「正在观看哪个
-  `sid`」的视图订阅（`viewing_sid`）。每个会话的模型历史只有一个真源（该槽位的 `Agent`），存储层按显式 sid
-  持久化，不反向回读全局视图缓存覆盖运行中的 Agent。
-- **每个会话只有一个收件箱**：人输入、外部 RPC、定时器到期、后台 job 完成回报全部投递到该会话**同一个 inbox**，
-  信封上用显式字段标明意图（如 `wait_next_turn` 排队等下一回合，或 `steer_next_step` 在当前回合下一 step 前
-  被模型看到）。**不再同时维护两套互相不知情的队列**（如 RPC 层 `queued_prompts` 与 Agent 内部 `queued_messages_` 各查各的）。
-  （已定策略：人回合中插话默认 `steer_next_step`——下一 step 注入模型输入而不强杀正在执行的工具，紧急停止走
-  显式 `stop`/取消；定时器与外部 RPC 消息默认 `next_turn` 排队等本回合结束，允许信封显式 `intent` 覆盖。
-  当前未实现统一收件箱前，按各入口现有行为执行，目标规则见 `AI-FIRST-ALIGNMENT.md` §4.1。）
-- **天气携名流动，各投其门**：发给会话的消息显式带 `session_id`；会话向外发出的流式预览、审批请求、提问、
-  回合事件显式携带 `(session_id, turn_id / approval_id)`；审批与提问**按 `approval_id` 分槽**挂起和唤醒
-  （`map<approval_id, PendingModal>`，各审批有自己的状态与条件变量/等待句柄），**不用全进程共用的单槽布尔位和命令字符串**——
-  从数据结构上杜绝「用户在 B 会话界面批了 A 会话的命令」。不属于当前 `viewing_sid` 的流式 delta 不追加进当前窗口预览，
-  只在对应会话视图标记「运行中 / 待审批」。
-- **存储侧显式 sid 单向写**：后台执行只调 `append_to(sid, ...)`、`save_history_snapshot_for(sid, ...)` 等显式 sid 接口；
-  `SessionStore::current_id_` 仅服务 UI 当前查看会话的视图缓存，**不被后台执行路径读取或作为空 sid 的 fallback**。
+**已落地的目标机制（M1~M5、L1+L2、R1/R2 均已实现并推送，实测记录见 `history/` 归档）**：
+- **地是槽位，各安其位不动**：每个会话拥有固定 `SessionRuntime` 执行槽位（独立 `Agent`、工作循环与回合状态、
+  独立 `ModelRunner` 取消域），**不因 UI 切换观看会话而 detach、搬迁或重绑**（GUI 的 detach/reattach 与 `App::worker_` 已物理删除）。
+  默认最大并行回合槽位 8（`JING_MAX_PARALLEL_SESSIONS` 1~32），空闲 30 分钟无 pending 落盘回收内存、下条消息透明恢复。
+- **每个会话只有一个收件箱**：人输入、外部 RPC、定时器到期统一投递到该会话唯一 `SessionInbox`
+  （旧的 RPC `queued_prompts` 与 Agent `queued_messages_` 双队列已物理删除）；信封携带显式 `intent` 与 `session_id`。
+  当前生效策略：人回合中插话默认 `SteerNextStep`（下一 step 注入模型、不强杀工具，紧急停止走显式 `stop`），
+  定时器与外部 RPC 消息默认 `NextTurn` 排队等本回合结束，允许信封 `intent` 覆盖；`client_msg_id` 服务端 LRU+TTL 幂等（规则见 `AI-FIRST-ALIGNMENT.md` §4.1/§4.3）。
+- **审批与提问按 id 分槽**：按 `request_id` 分槽挂起与唤醒（TTL 超时泄压、`answered_by` 与 `actor` 留痕），
+  不再使用进程级单槽布尔位；流式预览与左栏徽标按 `session_id` 归属更新，非当前视图后台流式内容不串入当前窗口预览。
+- **存储侧显式 sid 单向写与编译期窄门**：后台执行只走 `SessionExecutionStore` 显式 sid 接口与
+  `append_to(sid, ...)`/`fork_session_at(...)` 等显式方法；`SessionStore::current_id_` 仅作宿主 GUI 显示视图真源，
+  不再被后台执行路径读取或作为空 sid fallback（台账空 sid 拒写+WARN）。
+- **视图按连接隔离（R1）**：每个 RPC 客户端连接持有自己的 `viewing_sid`，`session.open`/`session.new` 默认只切本连接视图；
+  想切换宿主共享视图需显式传 `target: "host_ui"`。
 - **「多会话后台并行执行」与「谁同时驱动同一窗口控件」分开**：后台多会话跑模型与工具是一层；外部自动化客户端
-  操作同一个景窗口的 UI 控件是另一层（UI 状态机仍在主线程串行执行，模态弹窗全局拦截指针，不适合按控件细粒度分锁
-  制造假并行）。UI 多写者协调用 R11 已落地的**写租约（`lease_token`）+ 可选 `expected_seq`**：
-  持租约者写零摩擦，非持有者写返回 `-32003`，`expected_seq` 不符返回 `-32009` 且零副作用；
-  **人类真实键鼠输入不入租约门禁、永远最高优先**，人操作推进 `seq` 从而让脚本下一步的 `expected_seq` 自动失效重读。
-  关于租约的时间维度安全性（「超时只代表我不再等，不代表对方已死」，老持有者醒来后可能与新持有者重叠），
-  完整的 fencing 规则已拍板为「出示租约凭证（token 或 lease_epoch）即须同时带齐并匹配当前有效 token 与 epoch，过期凭证拒写」（随 L2 落地，见 `AI-FIRST-ALIGNMENT.md` §4.7）；当前代码租约门禁仍只校验 `token` 与 TTL（`lease_epoch` 字段已存在但未强校验）。
-- **跨会话共享物理工作区的处理**：内存和账本隔离后，两个会话在同一 git 仓库同时改文件仍会在磁盘/git index 打架。
-  演进方向：代码类并行任务用 `git worktree`（独立分支 + 独立物理目录）隔离，代码产物交给 Git 自身三方合并；
-  普通文件写入用 `mtime`/`hash` 末检乐观校验防盲写覆盖。**对话历史不做 CRDT 自动合并**（`tool_calls` 与 `tool`
-  结果有强相邻配对、模型 KV cache 依赖前缀字节稳定，交错合并会破坏对话因果）；分支汇合走**显式上下文注入**
-  （把分支 B 的结论/摘要作为带 `merged_context: true` 的普通 user 参考消息 append 到分支 A 尾部，不动历史前缀，
-  语义取舍交给模型理解，存储只保证 append-only 与配对语法）。
+  操作同一个景窗口的 UI 控件是另一层（UI 状态机在主线程串行执行）。UI 多写者协调用 LAP **写租约（`lease_token`）+ 可选 `expected_seq`**：
+  持租约者写零摩擦，非持有者写 `-32003`，`expected_seq` 不符 `-32009`；**人类真实键鼠输入不入租约门禁、永远最高优先**。
+  **租约 fencing 强校验（L2 已落地）**：写请求只要携带 `lease_token`/`token`/`lease_epoch` 任一凭证，就必须同时带齐并匹配当前有效
+  token 与 epoch；少带、错值或租约已过期清空后出示旧凭证一律回 `-32003`（`reason="stale_lease"`），不带凭证走默认租约规则
+  （见 `AI-FIRST-ALIGNMENT.md` §4.7）。
+- **跨会话共享物理工作区（R1 + M5 已落地）**：内存与账本隔离后，文件副作用提供两层可选原语：
+  ① 通用非 git 与路径层：会话级 `workspace_root`（`workspace_root:<sid>` KV）与本地 shell 显式 `cd` 隔离，文件写支持
+  `expected_hash`/`expected_mtime_ns` 末检乐观校验防盲写覆盖；
+  ② git 仓库层：显式可选薄 `git worktree` 原语（`workspace_mode: "worktree"` 或 `session.workspace` 命令，默认 `shared` 不强加），
+  把槽位 cwd、`within_workspace` 与 Landlock 写根对齐到独立分支工作区，只交付状态与 patch、不自动合并，回收保护未保存工作。
+  **对话历史不做 CRDT 自动合并**（`tool_calls` 与 `tool` 结果强相邻配对、KV cache 依赖前缀稳定）；分支汇合走显式上下文注入
+  （`merged_context` 附注 append 到尾部，不动历史前缀，语义取舍交给模型理解）。
 
-**当前代码真实进度（2027-01-02 核实，供 Agent 判断现状，勿把目标方向当成已存在实现）**：
-- **已经落地**：
-  - R2/R3 归属与状态机基础：后台 `ShellJob` 创建时快照 `owner_session_id`；定时器按 sid 分桶驻留、`timer_save(sid, ...)`；
-    `QueuedPrompt` 记录 `session_id`；`turn_loop_active_` 与 `running` 分离与 `mark_turn_loop_starting`（R12 补强）
-    消除 worker 启动/收尾窗口竞态；`history_mutex_` 保护 `Agent::history_`；
-  - 存储显式 sid 写接口（`append_to`、`save_history_snapshot_for` 等）与 `usage_ledger` 显式 sid 记录；
-  - R9 事件溯源历史（`session_messages` append-only + `history_snapshots` 基线 + `repair_tool_pairing`）、
-    跨进程单写者 `jing-writer.lock`（后来者自动走 RPC relay 接入 owner）；
-  - R11 LAP 0.2 写租约（`lease_token`）、可选 `expected_seq`、真推送/背压/游标与视口窗口投影（历史再长，投影消息节点也受限）。
-- **尚未实现（属于后续演进工作）**：
-  - 完整的按 `session_id` 常驻 `SessionRuntime`/`SessionActor` 执行槽位。景 RPC 目前仍是**单一主 `worker` 线程 + 全局
-    `running`/`owner_generation` 会话锁**（并发请求排队或拒绝，`session.open`/`compact` 在他人持锁忙碌时会拒绝，无 detach）；
-    GUI 非当前会话后台回合则依赖 detach/reattach 容器搬迁 `Agent`；
-  - RPC 审批状态目前仍存在**进程级单槽**（`approval_pending`、`approval_command` 等），尚未全面改为按 `approval_id` 分槽；
-  - 会话唯一收件箱尚未统一合并 RPC 层排队队列与 Agent 内部队列；`SessionStore::current_id_` 与内存视图缓存仍保留
-    （执行路径应继续收敛到显式 sid 接口）。
+**当前仍保留的边界（如实声明，非欠账冒充）**：
+- 宿主 GUI 的显示视图仍是单一真源 `store.current_id_`：多个远端 GUI 窗口连同一服务端时默认跟随共享视图广播同步（投屏语义）；
+  外部 RPC 客户端自身的观察视图已按连接独立。
+- worktree 隔离默认不开启；自动合并代码冲突、依赖环境自动编排属于上层应用策略，框架只提供干净的原语与显式参数。
 
 ### 10.4 约束的本质与「删库」的真正含义（实验期公理）
 

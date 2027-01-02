@@ -10,8 +10,8 @@ AT-SPI 共享同一个 `World`。
   Agent 负责实现且自身用得顺手；框架本职是原生 Agent First **转换层**（让 Agent 觉得「够直接」），
   像 Qt/GTK 一样**不规定上层用户怎么用**（小白自然体验闭环与工程纪律回归闭环并存，共用同一动作原语）。
 - **地天泰（实现方法论）**：「哲学只是指导，怎么实现、怎么实现不打架才是落地」——意图带显式参数下达、
-  实情与缺口如实上达、交接只走唯一窄门、能划所有权就不合租加锁。多会话目标图景（执行槽位不动、视图
-  自由切换、审批按 id 分槽）是**演进方向，尚未全面实施**，现状边界见 [`PRINCIPLES.md`](PRINCIPLES.md) §10.3。
+  实情与缺口如实上达、交接只走唯一窄门、能划所有权就不合租加锁。多会话机制（固定执行槽位、单收件箱、
+  审批按 id 分槽、连接级视图隔离）**均已落地**；宿主 GUI 显示视图共享边界见 [`PRINCIPLES.md`](PRINCIPLES.md) §10.3。
 - Canvas 既定功能路线（P0–P4）已完成；景后端审计 **R1~R12 十二批已全部完成并推送**（2027-01-02），
   审计与交接文档已归档至 `history/`。
 - 公共 ABI/API 为**实验性，零兼容直接重构**：不设冻结目标，0.1.0 不构成二进制兼容承诺；需要时直接
@@ -27,9 +27,9 @@ AT-SPI 共享同一个 `World`。
 
 ## 1. 先读什么（哲学与核心契约）
 
-1. [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)：**AI First 对齐改进工作总图（必做批次已完成，M5 按需保留）**——
-   基于开放哲学笔记与四路代码审计的差距清单（带行号证据）与分批施工图：P0 项目自身先落实 Agent First
-   （测试门禁/`scripts/lap`/testkit 复现包）→ P1 转换层 LAP 0.3 → P2 多会话地天泰 → P3 Grant 泄压与 Time 真实化。
+1. [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)：**AI First 改进已完成批次总表（§3）与当前生效决策（§4）**——
+   全部批次（F1~P3-T 及追加 R1/R2/M5）已完成并推送；原差距盘点与逐批施工实测原件已归档至
+   [`history/AI-FIRST-ALIGNMENT-2027-01-02.md`](history/AI-FIRST-ALIGNMENT-2027-01-02.md)。
 2. [`PRINCIPLES.md`](PRINCIPLES.md)：总纲——离为火，坎为水；一个 World，
    两扇门；法由框架，形由应用；Agent 友好就是无障碍（Grant 三层审核原语与「礼」）；
    Canvas 完备性；**AI First 与转换层边界（§9）**、**地天泰落地判据与多会话现状边界（§10）**。
@@ -46,7 +46,7 @@ AT-SPI 共享同一个 `World`。
 8. [`WORLD-COVERAGE.md`](WORLD-COVERAGE.md)：参考应用的 World 投影、命令、
    输入、时间与 render 覆盖清单。
 9. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线的
-   实现范围、构建/测试入口与模块状态总览。
+   版本/协议/Schema 基线、多会话与时间已落地边界、构建与增量测试入口（旧快照已归档）。
 
 ## 2. LLM / Agent 入口
 
@@ -73,9 +73,6 @@ AT-SPI 共享同一个 `World`。
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程与增量验证入口；
 - [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：尚未决定、影响当前或未来实现的
   开放问题；
-- [`DEFERRED-ROADMAP-REVIEW.md`](DEFERRED-ROADMAP-REVIEW.md)：对路线图保留/演进决策项
-  （M5 worktree、显式 fork、客户端视图、TM-step2 时钟注入）的哲学复盘、前人踩坑调研与实施优先级建议
-  （供作者审阅拍板，不替代 §4 已拍板正文）；
 - [`IMPROVEMENTS.md`](IMPROVEMENTS.md)：当前**暂缓**的功能改善项（IMP-30/31/45
   等）与“当前不做”边界；已完成工单的完整验收流水已归档至
   [`history/IMPROVEMENTS.md`](history/IMPROVEMENTS.md)。
@@ -146,6 +143,14 @@ AT-SPI 共享同一个 `World`。
 - [`PROVENANCE.md`](PROVENANCE.md)：代码来源、Lyren 关系、作者决定与许可；
 - [`history/README.md`](history/README.md)：全部历史归档索引。
 
+2027-01-02 文档口径整理与已完成专题归档（正文保留历史原貌，相对链接已重算）：
+
+- [`history/AI-FIRST-ALIGNMENT-2027-01-02.md`](history/AI-FIRST-ALIGNMENT-2027-01-02.md)：路线图全量原件快照
+  （含差距清单、逐批施工图与实测记录；当前 §3 总表与 §4 生效决策保留在原位）；
+- [`history/DEFERRED-ROADMAP-REVIEW.md`](history/DEFERRED-ROADMAP-REVIEW.md)：保留/演进决策项复盘与建议原件
+  （其中 R1、R2 与 M5 薄 worktree 建议均已落地）；
+- [`history/IMPLEMENTATION-STATUS-2026-12.md`](history/IMPLEMENTATION-STATUS-2026-12.md)：旧《实现现状》按日期累积快照存档
+  （含 2026-12-25 盘点与历史复核记录；原位已重写为当前精炼基线）；
 2027-01-01 本轮整理新归档（完整记录保留，正文叙述保留历史原貌，相对链接已重算）：
 
 - [`history/JING-DEEPSEEK-TODO.md`](history/JING-DEEPSEEK-TODO.md)：`DS-*`/
