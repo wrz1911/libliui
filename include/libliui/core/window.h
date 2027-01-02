@@ -293,6 +293,84 @@ libliui_core_window_popup_position(libliui_core_window *window,
                                    int32_t *out_x, int32_t *out_y);
 
 /*
+ * wlr-layer-shell window role. A layer window is a libliui_core_window created
+ * from wlr-layer-shell instead of xdg-toplevel/xdg-popup; frame, input, focus,
+ * text-input and lifecycle callbacks are shared with ordinary windows.
+ */
+typedef enum libliui_core_layer_role {
+    LIBLIUI_CORE_LAYER_ROLE_BACKGROUND = 0,
+    LIBLIUI_CORE_LAYER_ROLE_BOTTOM = 1,
+    LIBLIUI_CORE_LAYER_ROLE_TOP = 2,
+    LIBLIUI_CORE_LAYER_ROLE_OVERLAY = 3
+} libliui_core_layer_role;
+
+typedef enum libliui_core_layer_anchor {
+    LIBLIUI_CORE_LAYER_ANCHOR_TOP = 1,
+    LIBLIUI_CORE_LAYER_ANCHOR_BOTTOM = 2,
+    LIBLIUI_CORE_LAYER_ANCHOR_LEFT = 4,
+    LIBLIUI_CORE_LAYER_ANCHOR_RIGHT = 8
+} libliui_core_layer_anchor;
+
+typedef enum libliui_core_layer_keyboard_interactivity {
+    LIBLIUI_CORE_LAYER_KEYBOARD_NONE = 0,
+    LIBLIUI_CORE_LAYER_KEYBOARD_EXCLUSIVE = 1,
+    LIBLIUI_CORE_LAYER_KEYBOARD_ON_DEMAND = 2
+} libliui_core_layer_keyboard_interactivity;
+
+/*
+ * Layer window placement. All sizes and margins are logical pixels.
+ * margins follow the compositor edge order (top/right/bottom/left) and negative
+ * values are passed to the compositor. anchors = 0 leaves placement to the
+ * compositor. exclusive_zone = -1 neither reserves nor avoids space.
+ * name_space is the layer-shell scope/namespace (default "libliui" when NULL).
+ * output_name is a wl_output name (for example "DP-1"); NULL or length 0 lets
+ * the compositor pick the output. Strings must not contain embedded NUL bytes
+ * and must not exceed 256 bytes. A non-empty output_name that does not match a
+ * currently known output is rejected with LIBLIUI_RESULT_INVALID_ARGUMENT.
+ */
+typedef struct libliui_core_layer_window_desc {
+    uint32_t struct_size; /* caller fills sizeof(libliui_core_layer_window_desc) */
+    uint32_t layer;       /* libliui_core_layer_role */
+    uint32_t anchors;     /* bitmask of libliui_core_layer_anchor */
+    int32_t margin_top;
+    int32_t margin_right;
+    int32_t margin_bottom;
+    int32_t margin_left;
+    int32_t exclusive_zone;
+    uint32_t keyboard_interactivity; /* libliui_core_layer_keyboard_interactivity */
+    const char *name_space;
+    uint32_t name_space_length;
+    const char *output_name;
+    uint32_t output_name_length;
+} libliui_core_layer_window_desc;
+
+LIBLIUI_API void libliui_core_layer_window_desc_init(
+    libliui_core_layer_window_desc *desc);
+
+/*
+ * Creates a wlr-layer-shell window on the application's Wayland display.
+ * Threading, ownership and lifetime rules match libliui_core_window_create.
+ * desc supplies initial content width/height (both must be > 0) and optional
+ * callbacks; desc->title is ignored because layer surfaces have no title.
+ *
+ * Returns LIBLIUI_RESULT_UNSUPPORTED when wlr-layer-shell is unavailable or
+ * LIBLIUI_CORE_LAYER_KEYBOARD_ON_DEMAND is requested on a compositor binding
+ * below version 4. Layer windows have no xdg decorations, shadow margins or
+ * title; title/app_id/min_size/shadow/minimize/maximize/move/resize/show_menu/
+ * fullscreen/activation and decoration setters return UNSUPPORTED.
+ * libliui_core_window_set_size and libliui_core_window_request_frame work and
+ * apply through layer configure. libliui_core_window_popup_position returns
+ * LIBLIUI_RESULT_INVALID_STATE for a layer window.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_create_layer(
+    libliui_core_application *application,
+    const libliui_core_layer_window_desc *layer_desc,
+    const libliui_core_window_desc *desc,
+    const libliui_core_window_callbacks *callbacks,
+    libliui_core_window **out);
+
+/*
  * Destroys a window. Must run on the event-loop thread and not inside any of
  * the window's own frame, close, or input callbacks. Passing NULL is a no-op.
  */

@@ -112,27 +112,59 @@ public:
             LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_Y;
     };
 
+    // wlr-layer-shell placement. Logical pixels; exclusive_zone = -1 neither
+    // reserves nor avoids space. Layer windows have no decorations or title;
+    // options.title is ignored. See docs/LAYER-SHELL.md.
+    struct LayerOptions {
+        std::uint32_t layer = LIBLIUI_CORE_LAYER_ROLE_TOP;
+        std::uint32_t anchors = 0;
+        std::int32_t margin_top = 0;
+        std::int32_t margin_right = 0;
+        std::int32_t margin_bottom = 0;
+        std::int32_t margin_left = 0;
+        std::int32_t exclusive_zone = 0;
+        std::uint32_t keyboard_interactivity =
+            LIBLIUI_CORE_LAYER_KEYBOARD_NONE;
+        std::string name_space;
+        std::string output_name;
+    };
+
     [[nodiscard]] static std::expected<Window, Error>
     create(const Application &application, const Options &options,
            Callbacks callbacks = {}) {
-        return create_with_callbacks(&application, nullptr, nullptr, options,
-                                     std::move(callbacks));
+        return create_with_callbacks(&application, nullptr, nullptr, nullptr,
+                                     options, std::move(callbacks));
     }
 
     [[nodiscard]] static std::expected<Window, Error>
     create_popup(const Window &parent, const PopupOptions &popup,
                  const Options &options, Callbacks callbacks = {}) {
-        return create_with_callbacks(nullptr, &parent, &popup, options,
+        return create_with_callbacks(nullptr, &parent, &popup, nullptr, options,
                                      std::move(callbacks));
+    }
+
+    [[nodiscard]] static std::expected<Window, Error>
+    create_layer(const Application &application, const LayerOptions &layer,
+                 const Options &options, Callbacks callbacks = {}) {
+        return create_with_callbacks(&application, nullptr, nullptr, &layer,
+                                     options, std::move(callbacks));
     }
 
 private:
     [[nodiscard]] static std::expected<Window, Error>
     create_with_callbacks(const Application *application,
                           const Window *parent,
-                          const PopupOptions *popup, const Options &options,
+                          const PopupOptions *popup,
+                          const LayerOptions *layer, const Options &options,
                           Callbacks callbacks) {
         if (options.title.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        if (layer != nullptr &&
+            (layer->name_space.size() >
+                 std::numeric_limits<std::uint32_t>::max() ||
+             layer->output_name.size() >
+                 std::numeric_limits<std::uint32_t>::max())) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
 
@@ -228,6 +260,30 @@ private:
             c_popup.adjustment = popup->adjustment;
             result = libliui_core_window_create_popup(
                 parent->handle_, &c_popup, &desc, &c_callbacks, &handle);
+        } else if (layer != nullptr && application != nullptr) {
+            libliui_core_layer_window_desc c_layer{};
+            libliui_core_layer_window_desc_init(&c_layer);
+            c_layer.layer = layer->layer;
+            c_layer.anchors = layer->anchors;
+            c_layer.margin_top = layer->margin_top;
+            c_layer.margin_right = layer->margin_right;
+            c_layer.margin_bottom = layer->margin_bottom;
+            c_layer.margin_left = layer->margin_left;
+            c_layer.exclusive_zone = layer->exclusive_zone;
+            c_layer.keyboard_interactivity = layer->keyboard_interactivity;
+            c_layer.name_space = layer->name_space.empty()
+                                     ? nullptr
+                                     : layer->name_space.data();
+            c_layer.name_space_length =
+                static_cast<std::uint32_t>(layer->name_space.size());
+            c_layer.output_name = layer->output_name.empty()
+                                      ? nullptr
+                                      : layer->output_name.data();
+            c_layer.output_name_length =
+                static_cast<std::uint32_t>(layer->output_name.size());
+            result = libliui_core_window_create_layer(
+                application->native_handle(), &c_layer, &desc, &c_callbacks,
+                &handle);
         } else if (application != nullptr) {
             result = libliui_core_window_create(
                 application->native_handle(), &desc, &c_callbacks, &handle);

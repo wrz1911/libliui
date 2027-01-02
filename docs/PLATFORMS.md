@@ -102,7 +102,8 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 
 可选扩展：
 
-- `wlr-layer-shell`（桌面歌词、浮层等）；
+- `wlr-layer-shell`（桌面歌词、浮层、输入法浮动工具栏等）：绑定版本上限 4，公开窗口角色
+  `libliui_core_window_create_layer` 已落地，见 [`LAYER-SHELL.md`](LAYER-SHELL.md)；
 - `ext-background-effect-v1`（staging；合成器背景模糊。仅在窗口
   `set_transparent(true)` 且合成器声明 blur capability 时请求，缺失或能力变化时
   静默退化为纯透明；能力变化会自动请求重绘）；

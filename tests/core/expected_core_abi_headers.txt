@@ -940,6 +940,20 @@ header libliui/core/window.h
   enum libliui_core_decoration_mode underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0
     LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
+  enum libliui_core_layer_anchor underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_LAYER_ANCHOR_TOP = 1
+    LIBLIUI_CORE_LAYER_ANCHOR_BOTTOM = 2
+    LIBLIUI_CORE_LAYER_ANCHOR_LEFT = 4
+    LIBLIUI_CORE_LAYER_ANCHOR_RIGHT = 8
+  enum libliui_core_layer_keyboard_interactivity underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_LAYER_KEYBOARD_NONE = 0
+    LIBLIUI_CORE_LAYER_KEYBOARD_EXCLUSIVE = 1
+    LIBLIUI_CORE_LAYER_KEYBOARD_ON_DEMAND = 2
+  enum libliui_core_layer_role underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_LAYER_ROLE_BACKGROUND = 0
+    LIBLIUI_CORE_LAYER_ROLE_BOTTOM = 1
+    LIBLIUI_CORE_LAYER_ROLE_TOP = 2
+    LIBLIUI_CORE_LAYER_ROLE_OVERLAY = 3
   enum libliui_core_window_popup_adjustment underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_WINDOW_POPUP_ADJUST_NONE = 0
     LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_X = 1
@@ -973,6 +987,20 @@ header libliui/core/window.h
     field mode : uint32_t @byte=4
     field type : uint32_t @byte=8
     field cause : uint32_t @byte=12
+  struct libliui_core_layer_window_desc size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field layer : uint32_t @byte=4
+    field anchors : uint32_t @byte=8
+    field margin_top : int32_t @byte=12
+    field margin_right : int32_t @byte=16
+    field margin_bottom : int32_t @byte=20
+    field margin_left : int32_t @byte=24
+    field exclusive_zone : int32_t @byte=28
+    field keyboard_interactivity : uint32_t @byte=32
+    field name_space : const char * @byte=40
+    field name_space_length : uint32_t @byte=48
+    field output_name : const char * @byte=56
+    field output_name_length : uint32_t @byte=64
   struct libliui_core_window incomplete
   struct libliui_core_window_callbacks size=264 align=8
     field struct_size : uint32_t @byte=0
@@ -1035,6 +1063,10 @@ header libliui/core/window.h
   typedef libliui_core_color_event_type = enum libliui_core_color_event_type
   typedef libliui_core_color_mode = enum libliui_core_color_mode
   typedef libliui_core_decoration_mode = enum libliui_core_decoration_mode
+  typedef libliui_core_layer_anchor = enum libliui_core_layer_anchor
+  typedef libliui_core_layer_keyboard_interactivity = enum libliui_core_layer_keyboard_interactivity
+  typedef libliui_core_layer_role = enum libliui_core_layer_role
+  typedef libliui_core_layer_window_desc = struct libliui_core_layer_window_desc
   typedef libliui_core_window = struct libliui_core_window
   typedef libliui_core_window_callbacks = struct libliui_core_window_callbacks
   typedef libliui_core_window_capture_fn = void (*)(void *, const uint8_t *, uint32_t, uint32_t)
@@ -1060,12 +1092,14 @@ header libliui/core/window.h
   typedef libliui_core_window_text_input_fn = void (*)(libliui_core_window *, const libliui_core_text_input_event *, void *)
   typedef libliui_core_window_text_input_language_fn = void (*)(libliui_core_window *, const char *, uint32_t, void *)
   typedef libliui_core_window_touch_fn = void (*)(libliui_core_window *, const libliui_core_touch_event *, void *)
+  function libliui_core_layer_window_desc_init : void (libliui_core_layer_window_desc *)
   function libliui_core_window_background_blur_active : _Bool (libliui_core_window *)
   function libliui_core_window_capture_next : libliui_result (libliui_core_window *, libliui_core_window_capture_fn, void *)
   function libliui_core_window_capture_next_async : libliui_result (libliui_core_window *, libliui_core_window_capture_fn, void *)
   function libliui_core_window_copy_text : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_copy_text_primary : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_create : libliui_result (libliui_core_application *, const libliui_core_window_desc *, const libliui_core_window_callbacks *, libliui_core_window **)
+  function libliui_core_window_create_layer : libliui_result (libliui_core_application *, const libliui_core_layer_window_desc *, const libliui_core_window_desc *, const libliui_core_window_callbacks *, libliui_core_window **)
   function libliui_core_window_create_popup : libliui_result (libliui_core_window *, const libliui_core_window_popup_desc *, const libliui_core_window_desc *, const libliui_core_window_callbacks *, libliui_core_window **)
   function libliui_core_window_destroy : void (libliui_core_window *)
   function libliui_core_window_get_state : libliui_result (libliui_core_window *, libliui_core_window_state *)

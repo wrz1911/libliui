@@ -1154,6 +1154,131 @@ extern "C" libliui_result libliui_core_window_popup_position(
     return LIBLIUI_RESULT_OK;
 }
 
+namespace {
+bool valid_layer_text(const char *data, std::uint32_t length) noexcept {
+    if (data == nullptr) return length == 0;
+    if (length > 256) return false;
+    return length == 0 || std::memchr(data, '\0', length) == nullptr;
+}
+} // namespace
+
+extern "C" void libliui_core_layer_window_desc_init(
+    libliui_core_layer_window_desc *desc) {
+    if (desc == nullptr) return;
+    *desc = {};
+    desc->struct_size = sizeof(*desc);
+    desc->layer = LIBLIUI_CORE_LAYER_ROLE_TOP;
+    desc->keyboard_interactivity = LIBLIUI_CORE_LAYER_KEYBOARD_NONE;
+}
+
+extern "C" libliui_result libliui_core_window_create_layer(
+    libliui_core_application *application,
+    const libliui_core_layer_window_desc *layer_desc,
+    const libliui_core_window_desc *desc,
+    const libliui_core_window_callbacks *callbacks,
+    libliui_core_window **out) {
+    if (out == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    *out = nullptr;
+    if (application == nullptr || layer_desc == nullptr || desc == nullptr ||
+        layer_desc->struct_size < sizeof(*layer_desc) ||
+        desc->struct_size < sizeof(*desc)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (application->wayland == nullptr ||
+        application->wayland->display.layer_shell == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (application->owner != std::this_thread::get_id() ||
+        application->finished.load(std::memory_order_acquire)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (desc->width == 0 || desc->height == 0 ||
+        desc->width > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+        desc->height > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (layer_desc->layer > LIBLIUI_CORE_LAYER_ROLE_OVERLAY ||
+        (layer_desc->anchors & ~(LIBLIUI_CORE_LAYER_ANCHOR_TOP |
+                                 LIBLIUI_CORE_LAYER_ANCHOR_BOTTOM |
+                                 LIBLIUI_CORE_LAYER_ANCHOR_LEFT |
+                                 LIBLIUI_CORE_LAYER_ANCHOR_RIGHT)) != 0 ||
+        layer_desc->keyboard_interactivity >
+            LIBLIUI_CORE_LAYER_KEYBOARD_ON_DEMAND ||
+        !valid_layer_text(layer_desc->name_space, layer_desc->name_space_length) ||
+        !valid_layer_text(layer_desc->output_name, layer_desc->output_name_length) ||
+        (callbacks != nullptr &&
+         callbacks->struct_size < window_callbacks_base_size)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (layer_desc->keyboard_interactivity ==
+            LIBLIUI_CORE_LAYER_KEYBOARD_ON_DEMAND &&
+        wl_proxy_get_version(reinterpret_cast<wl_proxy *>(
+            application->wayland->display.layer_shell)) < 4) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (layer_desc->output_name != nullptr &&
+        layer_desc->output_name_length != 0 &&
+        application->wayland->display.find_output(std::string_view(
+            layer_desc->output_name, layer_desc->output_name_length)) == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        auto window = std::make_unique<libliui_core_window>();
+        window->app = application;
+        window->id = application->next_window_id++;
+        copy_window_callbacks(window->callbacks, callbacks);
+        libliui_core_window *raw = window.get();
+        const std::uint64_t id = window->id;
+        application->windows.emplace(id, std::move(window));
+        try {
+            libliui::wl::Window::LayerDesc converted;
+            converted.layer = layer_desc->layer;
+            converted.anchors = layer_desc->anchors;
+            converted.margin_top = layer_desc->margin_top;
+            converted.margin_right = layer_desc->margin_right;
+            converted.margin_bottom = layer_desc->margin_bottom;
+            converted.margin_left = layer_desc->margin_left;
+            converted.exclusive_zone = layer_desc->exclusive_zone;
+            converted.keyboard_interactivity = layer_desc->keyboard_interactivity;
+            if (layer_desc->name_space != nullptr &&
+                layer_desc->name_space_length != 0) {
+                converted.name_space.assign(
+                    layer_desc->name_space, layer_desc->name_space_length);
+            }
+            if (layer_desc->output_name != nullptr &&
+                layer_desc->output_name_length != 0) {
+                converted.output_name.assign(
+                    layer_desc->output_name, layer_desc->output_name_length);
+            }
+            raw->native = std::make_unique<libliui::wl::Window>(
+                application->wayland->display, window_callbacks(application, id),
+                static_cast<int>(desc->width), static_cast<int>(desc->height),
+                converted);
+            raw->target = application->wayland->renderer.create_target(
+                application->wayland->display.display, raw->native->surface());
+            raw->ready = true;
+            schedule_window_render(application, id);
+        } catch (...) {
+            application->windows.erase(id);
+            throw;
+        }
+        *out = raw;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::invalid_argument &error) {
+        libliui::log::error("libliui_core_window_create_layer: {}", error.what());
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_window_create_layer failed: {}",
+                            error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
 extern "C" void libliui_core_window_destroy(libliui_core_window *window) {
     if (window == nullptr) {
         return;
@@ -1465,6 +1590,9 @@ libliui_core_window_set_title(libliui_core_window *window,
     }
 
     try {
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
         window->native->set_title(utf8 == nullptr ? std::string{} : std::string(utf8, utf8_length));
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
@@ -1496,6 +1624,9 @@ libliui_core_window_set_app_id(libliui_core_window *window,
     }
 
     try {
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
         window->native->set_app_id(utf8 == nullptr ? std::string{} : std::string(utf8, utf8_length));
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
@@ -1605,6 +1736,9 @@ libliui_core_window_request_activation(libliui_core_window *window,
     }
 
     try {
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
         window->native->activate(token == nullptr ? std::string{} : std::string(token, token_length));
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
@@ -1649,6 +1783,9 @@ libliui_core_window_set_min_size(libliui_core_window *window, std::uint32_t widt
     if (find_window(app, window->id) != window || window->native == nullptr) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     window->native->set_min_size(static_cast<int>(width), static_cast<int>(height));
     return LIBLIUI_RESULT_OK;
 }
@@ -1687,6 +1824,9 @@ extern "C" libliui_result libliui_core_window_minimize(libliui_core_window *wind
     if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     window->native->minimize();
     return LIBLIUI_RESULT_OK;
 }
@@ -1702,6 +1842,9 @@ extern "C" libliui_result libliui_core_window_toggle_maximize(libliui_core_windo
     if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     window->native->toggle_maximize();
     return LIBLIUI_RESULT_OK;
 }
@@ -1716,6 +1859,9 @@ extern "C" libliui_result libliui_core_window_move(libliui_core_window *window) 
     }
     if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
         return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
     }
     window->native->move();
     return LIBLIUI_RESULT_OK;
@@ -1738,6 +1884,9 @@ libliui_core_window_resize(libliui_core_window *window, std::uint32_t edges) {
     if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     window->native->resize(edges);
     return LIBLIUI_RESULT_OK;
 }
@@ -1756,6 +1905,9 @@ libliui_core_window_show_menu(libliui_core_window *window, int32_t x, int32_t y)
     }
     // Content coordinates in, surface coordinates for the compositor.
     const int margin = window->native->margin();
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     window->native->show_menu(static_cast<int>(x) + margin,
                               static_cast<int>(y) + margin);
     return LIBLIUI_RESULT_OK;
@@ -1853,6 +2005,9 @@ libliui_core_window_set_fullscreen(libliui_core_window *window, bool fullscreen)
     if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     window->native->set_fullscreen(fullscreen);
     return LIBLIUI_RESULT_OK;
 }
@@ -1895,6 +2050,9 @@ libliui_core_window_set_shadow(libliui_core_window *window,
     }
     if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
         return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->native->is_layer()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
     }
     window->native->set_shadow(static_cast<int>(margin), static_cast<int>(resize_border));
     window->dirty = true;

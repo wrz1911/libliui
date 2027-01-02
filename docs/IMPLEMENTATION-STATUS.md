@@ -44,7 +44,7 @@
 
 ## 4. 核心框架、存储与可选模块能力概览
 
-- **原生核心与 Canvas**：仅 Linux Wayland、systemd（`sd-event`）、Vulkan 1.3+（无 X11/OpenGL 回退）、Clang 23+/C++26/libstdc++；xdg-shell/toplevel 与 xdg-popup、decoration-aware 窗口、IME text-input-v3、输入/触控/快捷键；Canvas Path/Paint/Layer/Image/Text/Material、裁剪与合成模式、离屏与设备丢失恢复、宽色域/HDR 输出路径（范围见 [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md) 与 [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)）。
+- **原生核心与 Canvas**：仅 Linux Wayland、systemd（`sd-event`）、Vulkan 1.3+（无 X11/OpenGL 回退）、Clang 23+/C++26/libstdc++；xdg-shell/toplevel、xdg-popup 与 layer-shell 窗口角色（[`LAYER-SHELL.md`](LAYER-SHELL.md)）、decoration-aware 窗口、IME text-input-v3、输入/触控/快捷键；Canvas Path/Paint/Layer/Image/Text/Material、裁剪与合成模式、离屏与设备丢失恢复、宽色域/HDR 输出路径（范围见 [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md) 与 [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)）。
 - **UI 与巽为风**：即时模式 UI、`ui::TextEdit`/`TextLayout`/`DocumentFlow`、公开 behavior reducer、可选 header-only `ui::InteractionContext`、主题/主题文件、Markdown/文件选择器、弹层与菜单/对话框组件；巽为风 `xun.hpp`/`xun_json.hpp` 布局与样式求解（不持有交互状态真源）。
 - **World / Agency / 投影**：单一 `World` 语义内核（不依赖 core/ui），同时投影给外部 Agent（LAP）与 Linux AT-SPI；Grant 三层审核原语（连接准入、AT_HELLO 审批含 60s TTL 泄压与挂起回执、Session 能力位门禁）。运行期授权 UI 未推广到全部参考应用（Notepad/景已有入口）。
 - **景（jing）应用**：原生 GUI + 无头 RPC/多客户端 serve、流式模型与工具过程、会话分支/检索/合并、目标/定时器/待办/长期记忆、操作账本与自动对账、备份恢复与冷归档、异步后台 jobs、远程 unixd、桌面控制、DeepSeek 与 Kimi（含 Batch）、原生图片视觉（按模型 `input_modalities` 自动开启与 Files API 复用）、PDF/Office `document_parse` 解析问答、联网问答模式、青瓷双主题与统一布局快照（详见 [`JING.md`](JING.md)、[`JING-OBSERVABILITY.md`](JING-OBSERVABILITY.md)、[`MULTIMODAL.md`](MULTIMODAL.md)）。

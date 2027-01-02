@@ -74,6 +74,25 @@ int main(void) {
     window_desc.height = 480;
     CHECK(libliui_core_window_create(app, &window_desc, NULL, &window) == LIBLIUI_RESULT_UNSUPPORTED);
     CHECK(window == NULL);
+    {
+        libliui_core_layer_window_desc layer_desc;
+        libliui_core_layer_window_desc_init(&layer_desc);
+        CHECK(layer_desc.struct_size == sizeof(layer_desc));
+        CHECK(layer_desc.layer == LIBLIUI_CORE_LAYER_ROLE_TOP);
+        CHECK(layer_desc.keyboard_interactivity == LIBLIUI_CORE_LAYER_KEYBOARD_NONE);
+        libliui_core_layer_window_desc_init(NULL);
+        window = NULL;
+        CHECK(libliui_core_window_create_layer(app, &layer_desc, &window_desc,
+                                               NULL, &window) ==
+              LIBLIUI_RESULT_UNSUPPORTED);
+        CHECK(window == NULL);
+        CHECK(libliui_core_window_create_layer(app, NULL, &window_desc,
+                                               NULL, &window) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        CHECK(libliui_core_window_create_layer(NULL, &layer_desc, &window_desc,
+                                               NULL, NULL) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
     const libliui_rect canvas_rect = {0.0f, 0.0f, 10.0f, 10.0f};
     const libliui_color canvas_color = {1.0f, 1.0f, 1.0f, 1.0f};
     libliui_text_style canvas_style = {0};

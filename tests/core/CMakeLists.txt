@@ -297,6 +297,13 @@ target_link_libraries(libliui_core_popup_c_test PRIVATE libliui_core)
 libliui_add_test(NAME core.popup_c COMMAND libliui_core_popup_c_test)
 set_tests_properties(core.popup_c PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_core_layer_wayland_test test_layer_wayland.cpp)
+target_link_libraries(libliui_core_layer_wayland_test PRIVATE libliui_core)
+target_compile_options(libliui_core_layer_wayland_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+
 add_executable(libliui_core_window_state_test test_window_state.cpp)
 target_link_libraries(libliui_core_window_state_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_window_state_test PRIVATE
@@ -423,6 +430,12 @@ set_tests_properties(canvas_agency.abi_symbols PROPERTIES TIMEOUT 10)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    libliui_add_test(NAME core.layer_shell_wayland
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_layer_wayland.py
+            $<TARGET_FILE:libliui_core_layer_wayland_test>)
+    set_tests_properties(core.layer_shell_wayland PROPERTIES TIMEOUT 40
+        RESOURCE_LOCK libliui_gui_display)
     find_program(DBUS_RUN_SESSION dbus-run-session)
     if(DBUS_RUN_SESSION)
         libliui_add_test(NAME core.color_scheme_portal

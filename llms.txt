@@ -21,6 +21,7 @@
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): 模块拓扑、运行时模型、应用分层边界、公共 API 风格与需求驱动开发方式
 - [MODULES.md](docs/MODULES.md): 全部公共与可选 CMake 模块 target、依赖、构建开关与各模块详细边界
 - [PLATFORMS.md](docs/PLATFORMS.md): 平台硬基线（Linux/Wayland/systemd/Vulkan）与明确不支持范围
+- [LAYER-SHELL.md](docs/LAYER-SHELL.md): layer-shell 窗口角色契约（创建、参数单位、尺寸/配置语义、不支持入口与测试）
 - [PRINCIPLES.md](docs/PRINCIPLES.md): 哲学与工程总纲：离为火坎为水、AI First、转换层、地天泰、Grant 是礼
 
 ## LLM 入口与公共符号

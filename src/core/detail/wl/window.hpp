@@ -50,6 +50,16 @@ namespace libliui::wl {
             std::uint32_t adjustment = 0;
         };
 
+        struct LayerDesc {
+            std::uint32_t layer = 2;
+            std::uint32_t anchors = 0;
+            int margin_top = 0, margin_right = 0, margin_bottom = 0, margin_left = 0;
+            int exclusive_zone = 0;
+            std::uint32_t keyboard_interactivity = 0;
+            std::string name_space;
+            std::string output_name;
+        };
+
         struct Callbacks {
             std::move_only_function<void(std::optional<bool> fullscreen)> configure; // compositor state, or nullopt for a scale change
             std::move_only_function<void()> close;
@@ -75,9 +85,12 @@ namespace libliui::wl {
         Window(Display &display, Callbacks cb, int width, int height);
         Window(Display &display, Callbacks cb, int width, int height,
                Window &parent, const PopupDesc &popup);
+        Window(Display &display, Callbacks cb, int width, int height,
+               const LayerDesc &layer);
         ~Window() override;
 
         bool is_popup() const { return popup_ != nullptr; }
+        bool is_layer() const { return layer_surface_ != nullptr; }
         std::pair<int, int> popup_position() const {
             return {popup_x_, popup_y_};
         }
@@ -204,9 +217,7 @@ namespace libliui::wl {
         void move();
         void resize(uint32_t xdg_edges);
         // Takes another size, as a floating window may; the compositor follows the next commit (scripted runs).
-        void set_size(int width, int height) {
-            width_ = normal_w_ = width, height_ = normal_h_ = height, geometry_dirty_ = true;
-        }
+        void set_size(int width, int height);
         void show_menu(int x, int y);
         void minimize();
         void toggle_maximize();
@@ -278,6 +289,7 @@ namespace libliui::wl {
         // Listener plumbing.
         void toplevel_configure(int w, int h, wl_array *states);
         void popup_configure(int x, int y, int w, int h);
+        void layer_configure(uint32_t serial, uint32_t w, uint32_t h);
         void surface_configure(uint32_t serial);
         void configure_bounds(int w, int h);
         void decoration_configure(uint32_t mode);
@@ -313,6 +325,8 @@ namespace libliui::wl {
         xdg_surface *xdg_surface_ = nullptr;
         xdg_toplevel *toplevel_ = nullptr;
         xdg_popup *popup_ = nullptr;
+        zwlr_layer_surface_v1 *layer_surface_ = nullptr;
+        bool layer_configured_ = false;
         int popup_x_ = 0, popup_y_ = 0;
         zxdg_toplevel_decoration_v1 *decoration_ = nullptr;
         xdg_activation_token_v1 *activation_token_ = nullptr;

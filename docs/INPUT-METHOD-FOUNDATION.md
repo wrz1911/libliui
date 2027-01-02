@@ -1,14 +1,15 @@
 # 输入法接入地基：缺口与实现边界
 
-> 状态：需求卡（2027-01-02），不是现行实现契约。能力落地后再迁入相应的正式契约。
+> 状态：部分已落地。P0 layer-shell 窗口角色已实现，正式契约见 [`LAYER-SHELL.md`](LAYER-SHELL.md)；其余按本文推进，落地后迁入相应正式契约。
 >
 > 首个验证消费者：第三方输入法。其窗口由 libliui 承担，Fcitx5 继续承担输入核心、候选窗和输入法协议服务；Fcitx5 自身的 Qt 配置工具、Qt 前端与候选窗不在本文范围内。
 
 ## 0. 结论
 
-输入法接入 libliui 需要补的**公共平台能力只有一项**：
+输入法接入 libliui 需要补的**公共平台能力只有一项（现已实现）**：
 
-- **layer-shell 窗口角色**：当前 libliui 只 bind 了 `zwlr_layer_shell_v1` 协议，没有公开的窗口创建入口，不能把“贴边、置顶、无键盘交互的浮动工具栏”作为公共窗口创建出来。
+- **layer-shell 窗口角色**：原状 libliui 只 bind 了 `zwlr_layer_shell_v1` 协议，没有公开的窗口创建入口；
+  现已通过 `libliui_core_window_create_layer` / `Window::create_layer` 提供公共窗口角色，契约见 [`LAYER-SHELL.md`](LAYER-SHELL.md)。
 
 其余输入法窗口所需的能力已经可以从现有公共接口组合，或者属于输入法应用自己的业务层：
 
@@ -38,7 +39,12 @@
 
 当前 GUI 资产只使用 PNG 与 SVG；传输窗口需要的二维码由输入法主机的业务服务返回 PNG 数据，**不需要 libliui 生成二维码**。`libliui_image` 的 PNG-only 边界已足以支撑当前迁移；JPEG/WebP/GIF 仍属于暂缓项，不作为这次地基的阻塞。
 
-## 2. P0 缺口：layer-shell 窗口角色
+## 2. P0 缺口：layer-shell 窗口角色（已落地）
+
+> 落地状态（2027-01-02）：`libliui_core` 已提供 `libliui_core_layer_window_desc`、`libliui_core_layer_window_desc_init`
+> 和 `libliui_core_window_create_layer`（C++26 封装 `Window::LayerOptions` / `Window::create_layer`），
+> 支持层角色、锚点、边距、独占区、键盘交互模式、namespace 与按显示器名称选择输出；测试 `core.layer_shell_wayland`
+> 与 `core.c_abi` 通过。完整参数、尺寸配置、不支持操作与错误码以 [`LAYER-SHELL.md`](LAYER-SHELL.md) 为准，下面保留当初的需求分析。
 
 ### 2.1 现状
 
@@ -79,12 +85,13 @@
 - **系统服务与 D-Bus**：Fcitx5 控制、systemd 服务状态等通过 sd-bus/systemd 接口完成；libliui 当前不提供通用 D-Bus 公共模块，本文不要求为单个消费者增加通用封装。
 - **输入法辅助进程**：同步、账户、输入后端等进程去 Qt 后，使用 libliui 事件循环、`libliui_unix`、`libliui_image` 和现有系统库；不改造成 Qt 的进程/网络 API。
 - **编译基线**：输入法适配层跟随 libliui 的 C++26 + Clang 23+ 基线，不再把 GCC 双构建作为接入前提。
+- **输入法界面重新设计（简洁优先，不照搬原输入法界面）**：设置、传输与 V 模式等窗口在迁移时，不逐页复刻原 Qt 界面，也不翻译原 QWidget 对象树、嵌套弹窗或布局公式。按业务的用户目标重新组织信息层级与操作流程，使用 libliui 的即时模式原语与单一帧渲染路径设计更简洁、清晰、少步骤的界面。框架只提供法，视觉风格与取舍属于输入法应用层。
 
 ## 4. 实施顺序
 
-1. 在 `libliui_core` 实现公共 layer-shell 窗口角色；完成协议缺失、configure/ack、锚点/边距、输入、缩放与销毁测试；同步 ABI 快照、文档与索引。
-2. 用输入法的 V 模式作为第一个真实消费者，验证在 KWin 下的 overlay、无键盘交互与多输出/缩放行为。
-3. 将设置与传输窗口按 libliui 的即时模式 UI 迁移；只在出现真实重复需求时，把新的通用能力抽象回 ui，不把输入法业务放进框架。
+1. ✅ 已在 `libliui_core` 实现公共 layer-shell 窗口角色并完成 Wayland 测试、ABI 快照与索引同步（见 [`LAYER-SHELL.md`](LAYER-SHELL.md)）。
+2. 用输入法的 V 模式作为第一个真实消费者（工具栏本身按简洁交互重新设计），验证在 KWin 下的 overlay、无键盘交互与多输出/缩放行为。
+3. 按业务目标重新设计并迁移设置与传输窗口（不复刻原 Qt 页面）；只在出现真实重复需求时，把新的通用能力抽象回 ui，不把输入法业务放进框架。
 4. 迁移辅助进程并删除输入法自己的 Qt 依赖；删除 Fcitx5 配置工具中的 Qt 配置页插件。Fcitx5 自身的 Qt 依赖不在本项目处理范围。
 
 ## 5. 验收与 LAP 自动化

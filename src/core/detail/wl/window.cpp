@@ -57,6 +57,17 @@ namespace libliui::wl {
         },
         .repositioned = [](void *, xdg_popup *, uint32_t) {},
     };
+    static const zwlr_layer_surface_v1_listener layer_surface_listener_{
+        .configure =
+            [](void *d, zwlr_layer_surface_v1 *, uint32_t serial,
+               uint32_t width, uint32_t height) {
+                self(d)->layer_configure(serial, width, height);
+            },
+        .closed =
+            [](void *d, zwlr_layer_surface_v1 *) {
+                self(d)->close_requested();
+            },
+    };
     static const zxdg_toplevel_decoration_v1_listener decoration_listener{
         .configure =
             [](void *d, zxdg_toplevel_decoration_v1 *, uint32_t mode) {
@@ -189,6 +200,65 @@ namespace libliui::wl {
         }
     }
 
+    Window::Window(Display &display, Callbacks cb, int width, int height,
+                   const LayerDesc &layer)
+    : Surface(display),
+      cb_(std::move(cb)),
+      width_(width),
+      height_(height),
+      normal_w_(width),
+      normal_h_(height) {
+        if (display_.layer_shell == nullptr) {
+            throw std::runtime_error(
+                "libliui: wlr-layer-shell is not available on this compositor");
+        }
+        if (width <= 0 || height <= 0) {
+            throw std::invalid_argument(
+                "libliui: layer window size must be positive");
+        }
+        wl_output *output = nullptr;
+        if (!layer.output_name.empty()) {
+            output = display_.find_output(layer.output_name);
+            if (output == nullptr) {
+                throw std::invalid_argument(
+                    "libliui: layer window output is not known");
+            }
+        }
+        const std::string name_space =
+            layer.name_space.empty() ? std::string{"libliui"} : layer.name_space;
+        layer_surface_ = zwlr_layer_shell_v1_get_layer_surface(
+            display_.layer_shell, surface_, output, layer.layer,
+            name_space.c_str());
+        if (layer_surface_ == nullptr) {
+            throw std::runtime_error("libliui: failed to create layer surface");
+        }
+        zwlr_layer_surface_v1_add_listener(layer_surface_,
+                                           &layer_surface_listener_, this);
+        csd_ = false;
+        shadow_ = 0;
+        margin_ = 0;
+        if (layer.anchors != 0) {
+            zwlr_layer_surface_v1_set_anchor(layer_surface_, layer.anchors);
+        }
+        zwlr_layer_surface_v1_set_margin(
+            layer_surface_, layer.margin_top, layer.margin_right,
+            layer.margin_bottom, layer.margin_left);
+        zwlr_layer_surface_v1_set_exclusive_zone(layer_surface_,
+                                                 layer.exclusive_zone);
+        zwlr_layer_surface_v1_set_keyboard_interactivity(
+            layer_surface_, layer.keyboard_interactivity);
+        zwlr_layer_surface_v1_set_size(layer_surface_,
+                                       static_cast<std::uint32_t>(width),
+                                       static_cast<std::uint32_t>(height));
+        wl_surface_commit(surface_);
+        while (!layer_configured_) {
+            if (wl_display_dispatch(display_.display) < 0) {
+                throw std::runtime_error(
+                    "libliui: Wayland connection lost while creating layer window");
+            }
+        }
+    }
+
     Window::~Window() {
         for (auto &pending : presentation_feedback_) {
             if (pending.feedback != nullptr) {
@@ -196,6 +266,10 @@ namespace libliui::wl {
             }
         }
         presentation_feedback_.clear();
+        if (layer_surface_ != nullptr) {
+            zwlr_layer_surface_v1_destroy(layer_surface_);
+            layer_surface_ = nullptr;
+        }
         clear_pointer_constraint();
         clear_pending_color();
         if (background_effect_ != nullptr) {
@@ -223,7 +297,9 @@ namespace libliui::wl {
         if (popup_ != nullptr) {
             xdg_popup_destroy(popup_);
         }
-        xdg_surface_destroy(xdg_surface_);
+        if (xdg_surface_ != nullptr) {
+            xdg_surface_destroy(xdg_surface_);
+        }
     }
 
     void Window::set_title(const std::string &title) {
@@ -632,12 +708,33 @@ namespace libliui::wl {
     }
 
     void Window::set_min_size(int width, int height) {
-        xdg_toplevel_set_min_size(toplevel_, std::max(0, width), std::max(0, height));
+        if (toplevel_ != nullptr) {
+            xdg_toplevel_set_min_size(toplevel_, std::max(0, width), std::max(0, height));
+        }
     }
 
     void Window::set_shadow(int margin, int resize_border) {
+        if (layer_surface_ != nullptr) {
+            return;
+        }
         shadow_ = margin, resize_border_ = resize_border;
         update_margin();
+    }
+
+    void Window::set_size(int width, int height) {
+        if (layer_surface_ != nullptr) {
+            // Keep width_/height_ at the last configured size until the
+            // compositor's layer configure arrives; never commit a buffer of
+            // an unconfigured size.
+            normal_w_ = width;
+            normal_h_ = height;
+            zwlr_layer_surface_v1_set_size(layer_surface_,
+                                           static_cast<std::uint32_t>(width),
+                                           static_cast<std::uint32_t>(height));
+            wl_surface_commit(surface_);
+            return;
+        }
+        width_ = normal_w_ = width, height_ = normal_h_ = height, geometry_dirty_ = true;
     }
 
     void Window::set_background_blur(bool enabled) {
@@ -793,18 +890,29 @@ namespace libliui::wl {
     }
 
     void Window::move() {
-        xdg_toplevel_move(toplevel_, display_.seat, display_.input->serial());
+        if (toplevel_ != nullptr) {
+            xdg_toplevel_move(toplevel_, display_.seat, display_.input->serial());
+        }
     }
     void Window::resize(uint32_t edges) {
-        xdg_toplevel_resize(toplevel_, display_.seat, display_.input->serial(), edges);
+        if (toplevel_ != nullptr) {
+            xdg_toplevel_resize(toplevel_, display_.seat, display_.input->serial(), edges);
+        }
     }
     void Window::show_menu(int x, int y) {
-        xdg_toplevel_show_window_menu(toplevel_, display_.seat, display_.input->serial(), x - margin_, y - margin_);
+        if (toplevel_ != nullptr) {
+            xdg_toplevel_show_window_menu(toplevel_, display_.seat, display_.input->serial(), x - margin_, y - margin_);
+        }
     }
     void Window::minimize() {
-        xdg_toplevel_set_minimized(toplevel_);
+        if (toplevel_ != nullptr) {
+            xdg_toplevel_set_minimized(toplevel_);
+        }
     }
     void Window::toggle_maximize() {
+        if (toplevel_ == nullptr) {
+            return;
+        }
         if (maximized_) {
             xdg_toplevel_unset_maximized(toplevel_);
         } else {
@@ -812,6 +920,9 @@ namespace libliui::wl {
         }
     }
     void Window::set_fullscreen(bool on) {
+        if (toplevel_ == nullptr) {
+            return;
+        }
         if (on) {
             xdg_toplevel_set_fullscreen(toplevel_, nullptr);
         } else {
@@ -869,6 +980,30 @@ namespace libliui::wl {
         if (h > 0) pending_h_ = h;
     }
 
+    void Window::layer_configure(uint32_t serial, uint32_t w, uint32_t h) {
+        if (layer_surface_ == nullptr) {
+            return;
+        }
+        // wlr-layer-shell asks for ack_configure before the next surface commit.
+        zwlr_layer_surface_v1_ack_configure(layer_surface_, serial);
+        layer_configured_ = true;
+        configured_ = true;
+        needs_ack_ = false;
+        if (w != 0) normal_w_ = static_cast<int>(w);
+        if (h != 0) normal_h_ = static_cast<int>(h);
+        if (normal_w_ > 0 && normal_h_ > 0) {
+            width_ = normal_w_;
+            height_ = normal_h_;
+        }
+        pending_w_ = 0, pending_h_ = 0;
+        maximized_ = fullscreen_ = activated_ = tiled_ = false;
+        update_margin();
+        geometry_dirty_ = true;
+        if (cb_.configure) {
+            cb_.configure(std::nullopt);
+        }
+    }
+
     void Window::surface_configure(uint32_t serial) {
         const bool normal = !pending_max_ && !pending_full_ && !pending_tiled_;
         width_ = pending_w_ > 0 ? pending_w_ : normal ? normal_w_ : width_;
@@ -894,6 +1029,13 @@ namespace libliui::wl {
     }
 
     void Window::update_margin() {
+        if (layer_surface_ != nullptr) {
+            if (margin_ != 0) {
+                margin_ = 0;
+                geometry_dirty_ = true;
+            }
+            return;
+        }
         int m = csd_ && !maximized_ && !fullscreen_ && !tiled_ ? shadow_ : 0;
         if (m != margin_) {
             margin_ = m, geometry_dirty_ = true;
@@ -907,6 +1049,17 @@ namespace libliui::wl {
     }
 
     void Window::prepare_present() {
+        if (layer_surface_ != nullptr) {
+            if (geometry_dirty_) {
+                geometry_dirty_ = false;
+                set_viewport(surface_width(), surface_height());
+                set_input_region(0, 0, width_, height_);
+            }
+            update_background_blur();
+            request_presentation_feedback();
+            request_frame();
+            return;
+        }
         if (needs_ack_) {
             xdg_surface_ack_configure(xdg_surface_, ack_serial_);
             needs_ack_ = false;
