@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "agent.hpp"
 #include "landlock_sandbox.hpp"
 #include "message_invariants.hpp"
@@ -1514,7 +1515,13 @@ nlohmann::json build_tools_description() {
          {"replace_all",
           {{"type", "boolean"},
            {"description",
-            "Replace every occurrence (default false)."}}}},
+            "Replace every occurrence (default false)."}}},
+         {"expected_hash",
+          {{"type", "string"},
+           {"description", "Optional CAS guard: expected full-file hash (hash field from fs_open/fs_edit/fs_write). Fails with file_changed_since_read if file changed."}}},
+         {"expected_mtime_ns",
+          {{"type", "integer"},
+           {"description", "Optional CAS guard: expected mtime_ns from stat. Fails with file_changed_since_read if file changed."}}}},
         nlohmann::json::array({"path", "old_string", "new_string"}));
     nlohmann::json fs_read_tool = function_tool(
         "fs_read",
@@ -1545,7 +1552,13 @@ nlohmann::json build_tools_description() {
            {"description", "UTF-8 text."}}},
          {"data_base64",
           {{"type", "string"},
-           {"description", "Base64 bytes."}}}},
+           {"description", "Base64 bytes."}}},
+         {"expected_hash",
+          {{"type", "string"},
+           {"description", "Optional CAS guard: expected full-file hash (hash from fs_open/previous fs_write). Fails with file_changed_since_read and nothing written if file changed."}}},
+         {"expected_mtime_ns",
+          {{"type", "integer"},
+           {"description", "Optional CAS guard: expected mtime_ns from stat. Fails with file_changed_since_read if file changed."}}}},
         nlohmann::json::array({"handle"}));
     nlohmann::json fs_truncate_tool = function_tool(
         "fs_truncate",
@@ -2753,6 +2766,51 @@ std::uint64_t content_hash(std::string_view data) {
         hash *= 1099511628211ull;
     }
     return hash;
+}
+
+std::string content_hash_hex(std::string_view data) {
+    char buf[17];
+    std::snprintf(buf, sizeof(buf), "%016llx",
+                  static_cast<unsigned long long>(content_hash(data)));
+    return std::string(buf);
+}
+
+std::optional<std::string>
+read_handle_hash_hex(const std::shared_ptr<FileHandle> &h, std::string &err) {
+    err.clear();
+    constexpr std::size_t max_cas_bytes = 16u * 1024u * 1024u;
+    std::string content;
+    std::uint64_t offset = 0;
+    for (;;) {
+        const auto chunk = h->read(offset, 1u << 20);
+        if (!chunk) {
+            err = chunk.error().message;
+            return std::nullopt;
+        }
+        content.append(chunk->data);
+        offset += chunk->data.size();
+        if (content.size() > max_cas_bytes) {
+            err = "文件超过 16 MiB，请使用 expected_mtime_ns 做末检";
+            return std::nullopt;
+        }
+        if (chunk->eof || chunk->data.empty()) break;
+    }
+    return content_hash_hex(content);
+}
+
+std::string fs_cas_conflict_json(std::string_view expected_hash,
+                                 std::string_view current_hash,
+                                 const libliui::native::FileStat *st) {
+    nlohmann::json out = {
+        {"ok", false},
+        {"error", "file_changed_since_read"},
+        {"code", "file_changed_since_read"},
+        {"message", "文件自上次读取后已被其他写入修改，本次未写入；请重新 fs_open/fs_read 获取最新 hash 或 stat.mtime_ns 后再写"},
+    };
+    if (!expected_hash.empty()) out["expected_hash"] = std::string(expected_hash);
+    if (!current_hash.empty()) out["current_hash"] = std::string(current_hash);
+    if (st != nullptr) out["stat"] = file_stat_json(*st);
+    return out.dump();
 }
 
 std::string shell_quote(std::string_view value) {
@@ -5218,10 +5276,11 @@ std::string Agent::run_shell(std::string_view arguments) {
             j->pid = pid;
         }
     };
+    const std::string session_ws_root_str = settings_.workspace_root.string();
     job->worker = std::jthread(
         [this, raw = job.get(), stdin_read, tty,
          control = job->control, use_stdin, tty_rows, tty_cols,
-         effective_timeout_ms, sb_mode]() {
+         effective_timeout_ms, sb_mode, session_ws_root_str]() {
         ShellJob *job = raw;
         const std::filesystem::path cgroup =
             shell_ ? std::filesystem::path{}
@@ -5287,9 +5346,15 @@ std::string Agent::run_shell(std::string_view arguments) {
             }
         };
         std::expected<libliui::native::RunResult, std::string> result;
+        // 会话级工作目录隔离：本地子进程显式 cd 到本会话 workspace_root（不依赖进程全局 cwd）。
+        std::string local_exec_cmd = job->command;
+        if (!shell_ && !session_ws_root_str.empty()) {
+            local_exec_cmd = "cd " + shell_quote(session_ws_root_str) +
+                             " && (\n" + job->command + "\n)";
+        }
         if (sb_mode != ShellSandboxMode::none && !shell_ && !tty) {
             auto sb = jing::run_shell_sandboxed(
-                job->command, effective_timeout_ms, sb_mode,
+                local_exec_cmd, effective_timeout_ms, sb_mode,
                 settings_.workspace_root.string(), stream, continue_run, started);
             if (!sb) {
                 result = std::unexpected(sb.error());
@@ -5298,7 +5363,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             }
         } else if (tty && !shell_) {
             auto pty = libliui::native::shell_run_pty(
-                job->command, effective_timeout_ms, tty_rows,
+                local_exec_cmd, effective_timeout_ms, tty_rows,
                 tty_cols, stream, continue_run, pty_started);
             if (!pty) {
                 result = std::unexpected(
@@ -5317,7 +5382,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             result = shell_(request, stream, continue_run, *control);
         } else {
             auto local = libliui::native::shell_run_stream(
-                job->command, effective_timeout_ms, stream,
+                local_exec_cmd, effective_timeout_ms, stream,
                 continue_run, stdin_read, started);
             if (!local) {
                 result = std::unexpected(
@@ -5763,6 +5828,21 @@ std::string Agent::shell_signal(std::string_view arguments) {
     return result.dump();
 }
 
+void Agent::set_workspace_root(std::filesystem::path root) {
+    if (root.empty()) return;
+    settings_.workspace_root = std::move(root);
+    const std::string prefix = "\n\n当前工作区：";
+    const std::size_t p0 = settings_.system_prompt.find(prefix);
+    if (p0 != std::string::npos) {
+        const std::size_t p1 = settings_.system_prompt.find("。\n", p0 + prefix.size());
+        if (p1 != std::string::npos) {
+            settings_.system_prompt.replace(
+                p0, p1 - p0, "\n\n当前工作区：" + settings_.workspace_root.string());
+            return;
+        }
+    }
+}
+
 std::string Agent::fs_open(std::string_view arguments) {
     nlohmann::json parsed;
     try {
@@ -5859,14 +5939,21 @@ std::string Agent::fs_open(std::string_view arguments) {
         return std::string("file-") + std::to_string(next_file_id_++);
     }();
     const auto info = (*file)->stat();
+    auto handle_ptr = std::shared_ptr<FileHandle>(std::move(*file));
     {
         std::lock_guard<std::mutex> flock(files_mutex_);
-        files_.emplace(handle,
-                       std::shared_ptr<FileHandle>(std::move(*file)));
+        files_.emplace(handle, handle_ptr);
+        file_handle_paths_[handle] = effective_path;
     }
     nlohmann::json result = nlohmann::json::object();
     result["handle"] = handle;
     result["path"] = path;
+    {
+        std::string herr;
+        if (const auto h = read_handle_hash_hex(handle_ptr, herr); h) {
+            result["hash"] = *h;
+        }
+    }
     if (info) {
         result["stat"] = file_stat_json(*info);
     }
@@ -6156,6 +6243,28 @@ std::string Agent::fs_edit(std::string_view arguments) {
         within_workspace(effective_path) ? workspace_anchor_root()
                                          : std::nullopt;
     const std::uint64_t original_hash = content_hash(content);
+    if (parsed.contains("expected_mtime_ns")) {
+        if (!parsed["expected_mtime_ns"].is_number_integer() ||
+            parsed["expected_mtime_ns"].get<std::int64_t>() < 0) {
+            return "expected_mtime_ns 必须是非负整数";
+        }
+        const auto exp_m = parsed["expected_mtime_ns"].get<std::uint64_t>();
+        if (static_cast<std::uint64_t>(before.mtime_ns) != exp_m) {
+            return fs_cas_conflict_json("", "", &before);
+        }
+    }
+    if (parsed.contains("expected_hash")) {
+        if (!parsed["expected_hash"].is_string()) {
+            return "expected_hash 必须是字符串";
+        }
+        const std::string exp_h = parsed["expected_hash"].get<std::string>();
+        if (!exp_h.empty()) {
+            const std::string cur_h = content_hash_hex(content);
+            if (cur_h != exp_h) {
+                return fs_cas_conflict_json(exp_h, cur_h, &before);
+            }
+        }
+    }
     const auto replaced =
         anchor_root
             ? file_provider_->replace_beneath_checked(
@@ -6174,6 +6283,7 @@ std::string Agent::fs_edit(std::string_view arguments) {
                 std::count(content.begin(), content.begin() + first,
                            '\n'));
     result["bytes"] = edited.size();
+    result["hash"] = content_hash_hex(edited);
     result["atomic"] = true;
     result["context"] =
         edit_context_snippet(edited, result["line"].get<std::size_t>());
@@ -6295,6 +6405,55 @@ std::string Agent::fs_write(std::string_view arguments) {
     if (!handle_ptr) {
         return "未知文件句柄: " + handle;
     }
+    std::optional<std::uint64_t> expected_mtime_ns;
+    if (parsed.contains("expected_mtime_ns")) {
+        if (!parsed["expected_mtime_ns"].is_number_integer() ||
+            parsed["expected_mtime_ns"].get<std::int64_t>() < 0) {
+            return "expected_mtime_ns 必须是非负整数";
+        }
+        expected_mtime_ns = parsed["expected_mtime_ns"].get<std::uint64_t>();
+    }
+    std::string expected_hash;
+    if (parsed.contains("expected_hash")) {
+        if (!parsed["expected_hash"].is_string()) {
+            return "expected_hash 必须是字符串（fs_open/fs_write 返回的 hash 字段）";
+        }
+        expected_hash = parsed["expected_hash"].get<std::string>();
+        if (expected_hash.empty()) expected_hash.clear();
+    }
+    std::string handle_path;
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        const auto it = file_handle_paths_.find(handle);
+        if (it != file_handle_paths_.end()) handle_path = it->second;
+    }
+    // 跨进程写锁内执行「CAS 校验 + pwrite」，与 fs_edit 的 lock_path 互斥：
+    std::unique_ptr<FileEditLock> cas_lock;
+    if (!handle_path.empty() && file_provider_ &&
+        (expected_mtime_ns.has_value() || !expected_hash.empty())) {
+        auto lk = file_provider_->lock_path(handle_path);
+        if (lk) cas_lock = std::move(*lk);
+    }
+    if (expected_mtime_ns.has_value() || !expected_hash.empty()) {
+        const auto st = handle_ptr->stat();
+        if (!st) {
+            return "文件状态读取失败，未执行 CAS 写入: " + st.error().message;
+        }
+        if (expected_mtime_ns.has_value() &&
+            static_cast<std::uint64_t>(st->mtime_ns) != *expected_mtime_ns) {
+            return fs_cas_conflict_json(expected_hash, "", &*st);
+        }
+        if (!expected_hash.empty()) {
+            std::string herr;
+            const auto cur_hash = read_handle_hash_hex(handle_ptr, herr);
+            if (!cur_hash) {
+                return "CAS 读取文件内容计算 hash 失败: " + herr;
+            }
+            if (*cur_hash != expected_hash) {
+                return fs_cas_conflict_json(expected_hash, *cur_hash, &*st);
+            }
+        }
+    }
     if (!parsed.contains("offset")) {
         if (const auto st = handle_ptr->stat(); st && st->size > 0) {
             return "目标文件非空且未显式指定 offset：为避免误覆盖文件开头，请显式传入 offset（如 offset=0 覆盖开头）或先 fs_truncate";
@@ -6305,7 +6464,11 @@ std::string Agent::fs_write(std::string_view arguments) {
         bytes->size());
     const auto written = handle_ptr->write(offset, view);
     if (!written) {
-        return "文件写入失败: " + written.error().message;
+        std::string msg = written.error().message;
+        if (msg.find("Bad file descriptor") != std::string::npos) {
+            msg += "（当前句柄未以写权限打开，请重新 fs_open 并传 write=true 后再写）";
+        }
+        return "文件写入失败: " + msg;
     }
     nlohmann::json result = nlohmann::json::object();
     result["handle"] = handle;
@@ -6313,6 +6476,12 @@ std::string Agent::fs_write(std::string_view arguments) {
     result["written"] = *written;
     if (const auto info = handle_ptr->stat()) {
         result["stat"] = file_stat_json(*info);
+    }
+    {
+        std::string herr;
+        if (const auto h = read_handle_hash_hex(handle_ptr, herr); h) {
+            result["hash"] = *h;
+        }
     }
     return result.dump();
 }
@@ -6408,6 +6577,7 @@ std::string Agent::fs_close(std::string_view arguments) {
     {
         std::lock_guard<std::mutex> flock(files_mutex_);
         removed = files_.erase(handle);
+        file_handle_paths_.erase(handle);
     }
     if (removed == 0) {
         return "未知文件句柄: " + handle;
@@ -7607,6 +7777,7 @@ void Agent::flush_usage_ledger() {
 void Agent::cleanup_files() {
     std::lock_guard<std::mutex> flock(files_mutex_);
     files_.clear();
+    file_handle_paths_.clear();
 }
 
 void Agent::cleanup_watches() {

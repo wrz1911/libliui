@@ -2428,6 +2428,58 @@ bool apply_workspace_root(jing::AgentSettings &settings, jing::SessionStore &sto
     return true;
 }
 
+std::string replace_workspace_guidance_line(std::string system_prompt,
+                                              const std::string &new_root) {
+    const std::string prefix = "\n\n当前工作区：";
+    const std::size_t p0 = system_prompt.find(prefix);
+    if (p0 != std::string::npos) {
+        const std::size_t p1 = system_prompt.find("。\n", p0 + prefix.size());
+        if (p1 != std::string::npos) {
+            system_prompt.replace(p0, p1 - p0, "\n\n当前工作区：" + new_root);
+            return system_prompt;
+        }
+    }
+    if (!system_prompt.empty() && system_prompt.back() != '\n') {
+        system_prompt += '\n';
+    }
+    system_prompt += "\n当前工作区：" + new_root + "。\n";
+    return system_prompt;
+}
+
+bool apply_workspace_root_for_sid(jing::AgentSettings &settings,
+                                  std::string_view workspace_root_value,
+                                  std::string *error) {
+    if (workspace_root_value.empty()) {
+        return true;
+    }
+    std::filesystem::path path{std::string(workspace_root_value)};
+    std::error_code ec;
+    if (path.is_relative()) {
+        const auto base = std::filesystem::current_path(ec);
+        if (ec) {
+            if (error) *error = "无法解析会话工作区相对路径";
+            return false;
+        }
+        path = base / path;
+    }
+    path = path.lexically_normal();
+    std::filesystem::create_directories(path, ec);
+    if (ec) {
+        if (error) *error = "无法创建会话工作区目录: " + ec.message();
+        return false;
+    }
+    const auto absolute = std::filesystem::absolute(path, ec).lexically_normal();
+    if (ec) {
+        if (error) *error = "无法解析会话工作区绝对路径: " + ec.message();
+        return false;
+    }
+    settings.workspace_root = absolute;
+    settings.system_prompt = replace_workspace_guidance_line(
+        settings.system_prompt, absolute.string());
+    return true;
+}
+
+
 jing::BackupAgentConfig make_backup_agent_config(const jing::SessionStore &store, const std::filesystem::path &fallback_workspace) {
     jing::BackupAgentConfig config;
     if (const auto source = store.app_setting("backup_source");

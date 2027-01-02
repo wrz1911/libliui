@@ -988,6 +988,16 @@ bool apply_workspace_root(jing::AgentSettings &settings,
                           jing::SessionStore &store,
                           std::string *error = nullptr);
 
+// 会话级工作目录覆盖：仅改传入 settings 的 workspace_root 与 prompt 工作区描述，
+// 绝不调用 std::filesystem::current_path 改进程 cwd，也绝不写全局 app_setting。
+// 若该 sid 无 workspace_root:<sid> 覆盖设置，保持 settings.workspace_root 不变并返回 true。
+std::string replace_workspace_guidance_line(std::string system_prompt,
+                                              const std::string &new_root);
+
+bool apply_workspace_root_for_sid(jing::AgentSettings &settings,
+                                  std::string_view workspace_root_value,
+                                  std::string *error = nullptr);
+
 jing::BackupAgentConfig make_backup_agent_config(
     const jing::SessionStore &store,
     const std::filesystem::path &fallback_workspace);

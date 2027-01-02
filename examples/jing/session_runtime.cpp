@@ -167,6 +167,21 @@ bool SessionRuntime::update_model_settings(const std::string &model,
     return true;
 }
 
+bool SessionRuntime::update_workspace_root(const std::string &workspace_root) {
+    if (workspace_root.empty() || is_running()) return false;
+    std::filesystem::path path(workspace_root);
+    std::error_code ec;
+    path = path.lexically_normal();
+    std::filesystem::create_directories(path, ec);
+    if (ec) return false;
+    path = std::filesystem::absolute(path, ec).lexically_normal();
+    if (ec) return false;
+    std::lock_guard<std::mutex> lock(state_mu_);
+    settings_.workspace_root = path;
+    if (agent_) agent_->set_workspace_root(path);
+    return true;
+}
+
 bool SessionRuntime::update_permission_mode(const std::string &permission_mode) {
     std::lock_guard<std::mutex> lock(state_mu_);
     if (auto pm = parse_permission_mode(permission_mode)) {

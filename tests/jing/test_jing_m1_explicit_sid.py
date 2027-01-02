@@ -112,11 +112,13 @@ def main() -> int:
                 # 1. hello protocol handshake strong validation
                 bad_hello = call({"type": "hello", "protocol": "libliui-jing-rpc/0.1"})
                 assert bad_hello.get("ok") is False, f"bad hello accepted: {bad_hello}"
-                assert bad_hello.get("expected_protocol") == "libliui-jing-rpc/1", bad_hello
+                assert bad_hello.get("expected_protocol") == "libliui-jing-rpc/2", bad_hello
+                old_hello = call({"type": "hello", "protocol": "libliui-jing-rpc/1"})
+                assert old_hello.get("ok") is False and old_hello.get("expected_protocol") == "libliui-jing-rpc/2", old_hello
                 no_proto_hello = call({"type": "hello"})
                 assert no_proto_hello.get("ok") is False, f"hello without protocol accepted: {no_proto_hello}"
-                ok_hello = call({"type": "hello", "protocol": "libliui-jing-rpc/1"})
-                assert ok_hello.get("ok") is True and ok_hello["data"]["protocol"] == "libliui-jing-rpc/1", ok_hello
+                ok_hello = call({"type": "hello", "protocol": "libliui-jing-rpc/2"})
+                assert ok_hello.get("ok") is True and ok_hello["data"]["protocol"] == "libliui-jing-rpc/2", ok_hello
 
                 # Bad protocol on arbitrary command must be rejected without executing:
                 bad_cmd = call({"type": "session.new", "protocol": "wrong"})

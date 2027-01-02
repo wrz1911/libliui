@@ -1485,8 +1485,10 @@ bool App::new_conversation() {
                 request_frame();
                 return false;
             }
+            nlohmann::json new_cmd = rpcmsg::make_command(rpcmsg::kCmdSessionNew);
+            new_cmd["target"] = "host_ui";
             auto reply =
-                remote_link_->request(rpcmsg::make_command(rpcmsg::kCmdSessionNew), 15000);
+                remote_link_->request(std::move(new_cmd), 15000);
             if (!reply || !reply->value("ok", false)) {
                 status = "远端无法新建会话";
                 request_frame();
@@ -1580,89 +1582,80 @@ bool App::new_conversation() {
         return true;
     }
 
-bool App::fork_conversation() {
-        if (busy_ || !session_store || !agent) {
-            status = busy_ ? "当前任务运行中，完成后再创建分支"
-                           : "会话存储不可用";
-            request_frame();
-            return false;
-        }
-        if (session_store->newest_entry_id() == 0) {
-            status = "当前会话还没有内容可分支";
-            request_frame();
-            return false;
-        }
-        join_view_worker_if_done();
-        persist_agent_history();
-        clear_published_messages();
-        if (!session_store->fork_current()) {
-            status = "无法创建会话分支";
-            request_frame();
-            return false;
-        }
-        (void)agent->set_history(session_store->agent_history());
-        apply_session_settings();
-        model_menu_open_ = false;
-        permission_menu_open_ = false;
-        input_clear_state();
-        approval_command_.reset();
-        conversation_scroll_ = 0.0f;
-        conversation_scroll_to_bottom_ = true;
-        system_scroll_ = 0.0f;
-        sidebar_scroll_ = 0.0f;
-        trajectory_scroll_ = 0.0f;
-        trajectory_scroll_to_bottom_ = false;
-        settle_scroll_animation();
-        conversation_follow_live_ = false;
-        context_usage_valid_ = false;
-        context_tokens_ = 0;
-        context_window_tokens_ = 0;
-        status = "已创建分支";
-        set_input_focus(true);
-        return true;
+bool App::fork_session_command(std::string_view source_sid,
+                               std::optional<std::uint64_t> entry_seq,
+                               bool open_view, std::string &out_new_id,
+                               std::string &out_prefill) {
+    if (!session_store || !agent) {
+        return false;
     }
+    const std::string src = source_sid.empty() ? session_store->current_id()
+                                               : std::string(source_sid);
+    if (!open_view) {
+        return session_store->fork_session_at(src, entry_seq, false,
+                                             out_new_id, out_prefill);
+    }
+    if (busy_ && src == session_store->current_id()) {
+        status = "当前任务运行中，完成后再创建分支";
+        request_frame();
+        return false;
+    }
+    if (!entry_seq.has_value() && src == session_store->current_id() &&
+        session_store->newest_entry_id() == 0) {
+        status = "当前会话还没有内容可分支";
+        request_frame();
+        return false;
+    }
+    join_view_worker_if_done();
+    persist_agent_history();
+    clear_published_messages();
+    std::string new_id;
+    std::string prefill;
+    if (!session_store->fork_session_at(src, entry_seq, true, new_id, prefill)) {
+        status = "无法创建会话分支";
+        request_frame();
+        return false;
+    }
+    (void)agent->set_history(session_store->agent_history());
+    apply_session_settings();
+    model_menu_open_ = false;
+    permission_menu_open_ = false;
+    input_clear_state();
+    approval_command_.reset();
+    conversation_scroll_ = 0.0f;
+    conversation_scroll_to_bottom_ = true;
+    system_scroll_ = 0.0f;
+    sidebar_scroll_ = 0.0f;
+    trajectory_scroll_ = 0.0f;
+    trajectory_scroll_to_bottom_ = false;
+    settle_scroll_animation();
+    conversation_follow_live_ = false;
+    context_usage_valid_ = false;
+    context_tokens_ = 0;
+    context_window_tokens_ = 0;
+    turn_cancelled_ = false;
+    if (!prefill.empty()) {
+        set_input_text(prefill);
+        out_prefill = std::string(input_text());
+    } else {
+        out_prefill.clear();
+    }
+    set_input_focus(true);
+    status = entry_seq.has_value() ? "已从消息创建分支；可编辑后发送" : "已创建分支";
+    request_frame();
+    out_new_id = std::move(new_id);
+    return true;
+}
+
+bool App::fork_conversation() {
+    std::string new_id, prefill;
+    return fork_session_command(session_store ? session_store->current_id() : std::string(), std::nullopt, true, new_id, prefill);
+}
 
 bool App::fork_conversation_from_entry(std::uint64_t entry_seq, std::string &prefill) {
-        if (busy_ || !session_store || !agent) {
-            status = busy_ ? "当前任务运行中，完成后再创建分支"
-                           : "会话存储不可用";
-            request_frame();
-            return false;
-        }
-        join_view_worker_if_done();
-        persist_agent_history();
-        clear_published_messages();
-        std::string selected_text;
-        if (!session_store->fork_from_entry(entry_seq, selected_text)) {
-            status = "这条消息没有可用的分支快照";
-            request_frame();
-            return false;
-        }
-        (void)agent->set_history(session_store->agent_history());
-        apply_session_settings();
-        model_menu_open_ = false;
-        permission_menu_open_ = false;
-        input_clear_state();
-        approval_command_.reset();
-        conversation_scroll_ = 0.0f;
-        conversation_scroll_to_bottom_ = true;
-        system_scroll_ = 0.0f;
-        sidebar_scroll_ = 0.0f;
-        trajectory_scroll_ = 0.0f;
-        trajectory_scroll_to_bottom_ = false;
-        settle_scroll_animation();
-        conversation_follow_live_ = false;
-        context_usage_valid_ = false;
-        context_tokens_ = 0;
-        context_window_tokens_ = 0;
-        turn_cancelled_ = false;
-        set_input_text(std::move(selected_text));
-        set_input_focus(true);
-        prefill = std::string(input_text());
-        status = "已从消息创建分支；可编辑后发送";
-        request_frame();
-        return true;
-    }
+    std::string new_id;
+    return fork_session_command(session_store ? session_store->current_id() : std::string(), entry_seq, true, new_id, prefill);
+}
 
 bool App::begin_edit_resend(std::uint64_t entry_seq) {
         if (busy_ || !session_store || !agent) {
@@ -1936,9 +1929,9 @@ bool App::open_conversation(std::string_view id) {
                     return false;
                 }
             }
-            auto reply = remote_link_->request(
-                rpcmsg::encode_session_open(wanted),
-                15000);
+            nlohmann::json open_cmd = rpcmsg::encode_session_open(wanted);
+            open_cmd["target"] = "host_ui";
+            auto reply = remote_link_->request(std::move(open_cmd), 15000);
             if (!reply || !reply->value("ok", false)) {
                 status = "远端无法打开会话";
                 request_frame();

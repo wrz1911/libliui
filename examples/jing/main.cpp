@@ -1188,6 +1188,20 @@ int run_rpc_mode(jing::AgentSettings settings,
                 }
             }
             if (st) sqlite3_finalize(st);
+            // 会话级工作目录覆盖（存 app_settings KV，避免抢 SessionStore 写锁在 slots_mu_ 下调用）：
+            sqlite3_stmt *wst = nullptr;
+            if (sqlite3_prepare_v2(rdb, "SELECT value FROM app_settings WHERE key = ? LIMIT 1", -1, &wst, nullptr) == SQLITE_OK && wst) {
+                const std::string key = "workspace_root:" + sid;
+                sqlite3_bind_text(wst, 1, key.c_str(), -1, SQLITE_TRANSIENT);
+                if (sqlite3_step(wst) == SQLITE_ROW) {
+                    const unsigned char *v = sqlite3_column_text(wst, 0);
+                    if (v && *v) {
+                        (void)jing::app::apply_workspace_root_for_sid(
+                            s, reinterpret_cast<const char *>(v));
+                    }
+                }
+            }
+            if (wst) sqlite3_finalize(wst);
             sqlite3_close(rdb);
         }
         s.native_title = [&store, sid](std::string_view title) {
@@ -1252,6 +1266,10 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     auto reap_if_turn_loop_finished = [&]() {};
 
+    auto view_sid_of = [&store](const std::shared_ptr<RpcClientConn> &c) -> std::string {
+        if (c && !c->viewing_sid.empty()) return c->viewing_sid;
+        return store.current_id();
+    };
     auto session_snapshot_json = [&]() -> nlohmann::json {
         nlohmann::json sessions = nlohmann::json::array();
         for (const auto &summary : store.sessions()) {
@@ -1601,9 +1619,12 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
         }
         if (type == rpcmsg::kCmdHello) {
+            if (current_client && current_client->viewing_sid.empty()) {
+                current_client->viewing_sid = store.current_id();
+            }
             response(id, true,
                      nlohmann::json{{"protocol", rpcmsg::kRpcProtocol},
-                                    {"session_id", store.current_id()},
+                                    {"session_id", view_sid_of(current_client)},
                                     {"name", "景"}});
             continue;
         }
@@ -1635,6 +1656,8 @@ int run_rpc_mode(jing::AgentSettings settings,
             type != "prompt" &&
             type != "shutdown" && type != "get_state" &&
             type != "session.list" && type != "session.entries" &&
+            type != "session.open" && type != "session.fork" &&
+            type != "session.fork_from" &&
             type != "artifact.read" && type != "host.list" &&
             type != "usage.summary" && type != "usage.export" && type != "storage.reconcile") {
             // 会话被客户端 A 锁定：其它客户端的写操作一律拒绝
@@ -1682,7 +1705,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             const std::string req_session_id = rpcmsg::read_string(command, "session_id");
             const bool explicit_session_id = !req_session_id.empty();
             const std::string target_session_id =
-                explicit_session_id ? req_session_id : store.current_id();
+                explicit_session_id ? req_session_id : view_sid_of(current_client);
             if (explicit_session_id) {
                 bool target_exists = false;
                 for (const auto &s : store.sessions()) {
@@ -1710,7 +1733,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             // M4：按 session_id 真并行路由到 SessionRuntimeManager（各会话固定槽位、独立 Agent、独立 SessionInbox）。
             const bool cross_session_target =
-                explicit_session_id && target_session_id != store.current_id();
+                target_session_id != view_sid_of(current_client);
             const std::string intent_param = rpcmsg::read_string(command, "intent");
             jing::PromptIntent intent;
             if (!intent_param.empty()) {
@@ -1800,7 +1823,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         if (type == rpcmsg::kCmdAbort) {
             const std::string ab_sid_param = rpcmsg::read_string(command, "session_id");
-            const std::string ab_sid = !ab_sid_param.empty() ? ab_sid_param : store.current_id();
+            const std::string ab_sid = !ab_sid_param.empty() ? ab_sid_param : view_sid_of(current_client);
             if (!rt_manager->is_running(ab_sid) && rt_manager->queued_count(ab_sid) == 0) {
                 response(id, false, nlohmann::json::object(),
                          "当前没有运行中的回合");
@@ -1908,7 +1931,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         if (type == rpcmsg::kCmdCompact) {
             const std::string compact_param = rpcmsg::read_string(command, "session_id");
-            const std::string compact_sid = compact_param.empty() ? store.current_id() : compact_param;
+            const std::string compact_sid = compact_param.empty() ? view_sid_of(current_client) : compact_param;
             if (rt_manager->is_running(compact_sid) || rt_manager->queued_count(compact_sid) > 0) {
                 response(id, false, nlohmann::json::object(),
                          "当前任务运行中，完成后再压缩上下文");
@@ -1957,7 +1980,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         if (type == rpcmsg::kCmdGetState) {
             const std::string q_param = rpcmsg::read_string(command, "session_id");
-            const std::string q_sid = q_param.empty() ? store.current_id() : q_param;
+            const std::string q_sid = q_param.empty() ? view_sid_of(current_client) : q_param;
             const auto active_modals = modal_registry.active_items();
             std::string state_approval_command;
             bool state_approval_pending = false;
@@ -1977,17 +2000,32 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             auto rt = rt_manager->find_slot(q_sid);
             const bool is_busy = rt && rt->is_running();
+            std::string q_title = store.current_title();
+            std::string q_model = settings.model;
+            std::string q_effort = settings.reasoning_effort;
+            std::string q_perm = std::string(jing::permission_mode_key(settings.permission_mode));
+            if (q_sid != store.current_id()) {
+                for (const auto &s : store.sessions()) {
+                    if (s.id == q_sid) { q_title = s.title; break; }
+                }
+                std::string m0, e0, p0;
+                if (store.read_session_settings_for(q_sid, m0, e0, p0)) {
+                    if (!m0.empty()) q_model = m0;
+                    if (!e0.empty()) q_effort = e0;
+                    if (!p0.empty()) q_perm = p0;
+                }
+            }
             response(id, true,
                      {{"session_id", q_sid},
-                      {"title", store.current_title()},
+                      {"title", q_title},
                       {"busy", is_busy},
                       {"client", requester_label},
                       {"lock_owner", is_busy ? owner_snapshot() : std::string()},
                       {"mine", is_busy && owner_generation_now != 0 && requester_generation == owner_generation_now},
                       {"queued", rt ? rt->queued_count() : 0},
-                      {"model", settings.model},
-                      {"reasoning_effort", settings.reasoning_effort},
-                      {"permission_mode", std::string(jing::permission_mode_key(settings.permission_mode))},
+                      {"model", q_model},
+                      {"reasoning_effort", q_effort},
+                      {"permission_mode", q_perm},
                       {"approval_pending", state_approval_pending},
                       {"approval_command", state_approval_command},
                       {"question_pending", state_question_pending},
@@ -1998,49 +2036,56 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         if (type == rpcmsg::kCmdSettingsSet) {
             const std::string set_param = rpcmsg::read_string(command, "session_id");
-            const std::string set_sid = set_param.empty() ? store.current_id() : set_param;
+            const std::string set_sid = set_param.empty() ? view_sid_of(current_client) : set_param;
+            bool set_sid_exists = false;
+            for (const auto &s : store.sessions()) {
+                if (s.id == set_sid) { set_sid_exists = true; break; }
+            }
+            if (!set_sid_exists) {
+                response(id, false, nlohmann::json{{"session_id", set_sid}}, "目标会话不存在: " + set_sid);
+                continue;
+            }
             if (rt_manager->is_running(set_sid)) {
                 response(id, false, nlohmann::json::object(),
                          "当前任务运行中，完成后再修改设置");
                 continue;
             }
-            const std::string before_perm_key_ss = std::string(jing::permission_mode_key(settings.permission_mode));
-            const std::string before_model_ss = settings.model;
-            const std::string before_effort_ss = settings.reasoning_effort;
-            std::string next_model = settings.model;
-            std::string next_effort = settings.reasoning_effort;
-            jing::PermissionMode next_permission =
-                settings.permission_mode;
+            std::string cur_model, cur_effort, cur_perm_key;
+            (void)store.read_session_settings_for(set_sid, cur_model, cur_effort, cur_perm_key);
+            if (cur_model.empty()) cur_model = settings.model;
+            if (cur_effort.empty()) cur_effort = settings.reasoning_effort;
+            if (cur_perm_key.empty()) cur_perm_key = std::string(jing::permission_mode_key(settings.permission_mode));
+            const std::string before_perm_key_ss = cur_perm_key;
+            const std::string before_model_ss = cur_model;
+            const std::string before_effort_ss = cur_effort;
+            const std::string before_ws_root = store.app_setting("workspace_root:" + set_sid).value_or("");
+            std::string next_model = cur_model;
+            std::string next_effort = cur_effort;
+            std::string next_perm_key = cur_perm_key;
             bool changed = false;
-            bool model_changed = false;
             if (command.contains("model")) {
                 if (!command["model"].is_string() ||
-                    !jing::is_valid_model_id(
-                        command["model"].get<std::string>())) {
+                    !jing::is_valid_model_id(command["model"].get<std::string>())) {
                     response(id, false, nlohmann::json::object(),
                              "model 必须是合法模型 id（非空、最多 128 字节，仅含字母数字及 _ - . / :）");
                     continue;
                 }
                 next_model = command["model"].get<std::string>();
                 changed = true;
-                model_changed = true;
             }
             if (command.contains("reasoning_effort")) {
                 if (!command["reasoning_effort"].is_string() ||
                     command["reasoning_effort"].get<std::string>().empty() ||
-                    command["reasoning_effort"].get<std::string>().size() >
-                        64) {
+                    command["reasoning_effort"].get<std::string>().size() > 64) {
                     response(id, false, nlohmann::json::object(),
                              "reasoning_effort 必须是非空字符串（最多 64 字节）");
                     continue;
                 }
-                next_effort =
-                    command["reasoning_effort"].get<std::string>();
+                next_effort = command["reasoning_effort"].get<std::string>();
                 changed = true;
-                model_changed = true;
             }
-            bool web_chat_changed = false;
             bool next_web_chat = settings.web_chat_mode;
+            bool web_chat_changed = false;
             if (command.contains("web_chat_mode")) {
                 if (command["web_chat_mode"].is_boolean()) {
                     next_web_chat = command["web_chat_mode"].get<bool>();
@@ -2048,76 +2093,95 @@ int run_rpc_mode(jing::AgentSettings settings,
                     const std::string s = command["web_chat_mode"].get<std::string>();
                     next_web_chat = (s == "on" || s == "true" || s == "1");
                 } else {
-                    response(id, false, nlohmann::json::object(),
-                             "web_chat_mode 必须是布尔值或 on/off");
+                    response(id, false, nlohmann::json::object(), "web_chat_mode 必须是布尔值或 on/off");
                     continue;
                 }
-                changed = true;
                 web_chat_changed = true;
+                changed = true;
             }
-            bool permission_changed = false;
             if (command.contains("permission_mode")) {
                 if (!command["permission_mode"].is_string()) {
-                    response(id, false, nlohmann::json::object(),
-                             "permission_mode 必须是字符串");
+                    response(id, false, nlohmann::json::object(), "permission_mode 必须是字符串");
                     continue;
                 }
-                const auto parsed = jing::parse_permission_mode(
-                    command["permission_mode"].get<std::string>());
+                const auto parsed = jing::parse_permission_mode(command["permission_mode"].get<std::string>());
                 if (!parsed) {
                     response(id, false, nlohmann::json::object(),
-                             "未知权限模式（read_only/workspace_write/"
-                             "full_access）");
+                             "未知权限模式（read_only/workspace_write/full_access）");
                     continue;
                 }
-                next_permission = *parsed;
+                next_perm_key = std::string(jing::permission_mode_key(*parsed));
                 changed = true;
-                permission_changed = true;
+            }
+            std::string next_ws_root = before_ws_root;
+            bool ws_root_changed = false;
+            if (command.contains("workspace_root")) {
+                if (!command["workspace_root"].is_string() ||
+                    command["workspace_root"].get<std::string>().empty() ||
+                    command["workspace_root"].get<std::string>().size() > 4096) {
+                    response(id, false, nlohmann::json::object(),
+                             "workspace_root 必须是非空路径字符串（最多 4096 字节）");
+                    continue;
+                }
+                std::error_code ws_ec;
+                auto ws_path = std::filesystem::absolute(
+                    std::filesystem::path(command["workspace_root"].get<std::string>())).lexically_normal();
+                next_ws_root = ws_path.string();
+                ws_root_changed = (next_ws_root != before_ws_root);
+                changed = true;
             }
             if (!changed) {
                 response(id, false, nlohmann::json::object(),
-                         "settings.set 需要 permission_mode、model、"
-                         "reasoning_effort 或 web_chat_mode");
+                         "settings.set 需要 permission_mode、model、reasoning_effort、web_chat_mode 或 workspace_root");
                 continue;
             }
-            (void)model_changed;
-            (void)permission_changed;
-            (void)web_chat_changed;
-            const bool ok = store.set_session_settings(
-                next_model, next_effort,
-                std::string(jing::permission_mode_key(next_permission)));
-            if (!ok) {
-                response(id, false, nlohmann::json::object(),
-                         "无法保存设置");
+            const bool is_host_view = (set_sid == store.current_id());
+            if (!store.set_session_settings_for(set_sid, next_model, next_effort, next_perm_key)) {
+                response(id, false, nlohmann::json::object(), "无法保存设置");
                 continue;
             }
             if (web_chat_changed) {
-                (void)store.set_app_setting("web_chat_mode",
-                                            next_web_chat ? "on" : "off");
+                (void)store.set_app_setting("web_chat_mode", next_web_chat ? "on" : "off");
             }
-            apply_session_settings();
-            settings.web_chat_mode = next_web_chat;
+            if (ws_root_changed) {
+                if (!store.set_app_setting("workspace_root:" + set_sid, next_ws_root)) {
+                    response(id, false, nlohmann::json::object(), "无法保存会话 workspace_root");
+                    continue;
+                }
+            }
+            if (is_host_view) {
+                apply_session_settings();
+                settings.web_chat_mode = next_web_chat;
+            }
             if (auto rt = rt_manager->find_slot(set_sid)) {
-                (void)rt->update_model_settings(settings.model, settings.reasoning_effort, settings.provider);
-                (void)rt->update_permission_mode(std::string(jing::permission_mode_key(settings.permission_mode)));
+                (void)rt->update_model_settings(next_model, next_effort,
+                    is_kimi_model(next_model) ? "kimi" : "deepseek");
+                (void)rt->update_permission_mode(next_perm_key);
+                if (!next_ws_root.empty()) {
+                    (void)rt->update_workspace_root(next_ws_root);
+                }
             }
             const std::string rpc_actor = "rpc_client:" + client_key_of(current_client);
+            std::string audit_text =
+                "session_id=" + set_sid + " permission_mode: " + before_perm_key_ss + " -> " + next_perm_key +
+                ", model: " + before_model_ss + " -> " + next_model +
+                ", reasoning_effort: " + before_effort_ss + " -> " + next_effort;
+            if (ws_root_changed) {
+                audit_text += ", workspace_root: " + (before_ws_root.empty() ? std::string("(default)") : before_ws_root) + " -> " + next_ws_root;
+            }
             (void)exec_store.append_to(
                 set_sid, jing::Entry::Channel::system, jing::Entry::Kind::process,
-                "设置 · 变更留痕",
-                "permission_mode: " + before_perm_key_ss + " -> " +
-                    std::string(jing::permission_mode_key(next_permission)) +
-                    ", model: " + before_model_ss + " -> " + next_model +
-                    ", reasoning_effort: " + before_effort_ss + " -> " + next_effort +
-                    " | actor=" + rpc_actor);
-            broadcast_state();
+                "设置 · 变更留痕", audit_text + " | actor=" + rpc_actor);
+            if (is_host_view) {
+                broadcast_state();
+            }
             response(id, true,
-                     {{"model", settings.model},
-                      {"reasoning_effort", settings.reasoning_effort},
-                      {"web_chat_mode", settings.web_chat_mode},
-                      {"permission_mode",
-                       std::string(jing::permission_mode_key(
-                           settings.permission_mode))},
+                     {{"session_id", set_sid},
+                      {"model", next_model},
+                      {"reasoning_effort", next_effort},
+                      {"web_chat_mode", web_chat_changed ? next_web_chat : settings.web_chat_mode},
+                      {"permission_mode", next_perm_key},
+                      {"workspace_root", next_ws_root},
                       {"actor", rpc_actor}});
             continue;
         }
@@ -2133,19 +2197,19 @@ int run_rpc_mode(jing::AgentSettings settings,
             const std::string wanted = entries_query.session_id;
             const std::uint64_t after_seq = entries_query.after_seq;
             const std::size_t limit = entries_query.limit;
+            const std::string target_sid =
+                wanted.empty() ? view_sid_of(current_client) : wanted;
             const auto entries_client = current_client;
             const nlohmann::json entries_reply_id = id;
-            if (!spawn_background([&, entries_client, entries_reply_id, wanted,
+            if (!spawn_background([&, target_sid, entries_client, entries_reply_id,
                               after_seq, limit]() {
                 std::string error;
                 nlohmann::json data;
                 {
-                    const std::string target =
-                        wanted.empty() ? store.current_id() : wanted;
                     try {
                         data = nlohmann::json::parse(
                             jing::session_read_json(
-                                store, target, after_seq, limit));
+                                store, target_sid, after_seq, limit));
                     } catch (...) {
                         error = "读取会话条目失败";
                     }
@@ -2476,17 +2540,94 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (type == rpcmsg::kCmdSessionNew || type == rpcmsg::kCmdSessionOpen ||
             type == rpcmsg::kCmdSessionFork ||
             type == rpcmsg::kCmdSessionForkFrom) {
-            const bool is_fork_op =
-                type == rpcmsg::kCmdSessionFork || type == rpcmsg::kCmdSessionForkFrom;
-            const std::string view_sid_now = store.current_id();
-            if (is_fork_op && (rt_manager->is_running(view_sid_now) ||
-                               rt_manager->queued_count(view_sid_now) > 0)) {
+            std::string target_mode = rpcmsg::read_string(command, "target", "self");
+            if (target_mode.empty()) target_mode = "self";
+            if (target_mode != "self" && target_mode != "host_ui") {
                 response(id, false, nlohmann::json::object(),
-                         "当前会话有任务运行或排队中，请完成后再分叉");
+                         "target 必须是 self（仅本客户端视图，默认）或 host_ui（宿主 GUI 共享视图）");
                 continue;
             }
-            std::int64_t entry_seq = 0;
-            std::string open_session;
+            if (type == rpcmsg::kCmdSessionOpen) {
+                std::string open_session = rpcmsg::read_string(command, "session_id");
+                if (open_session.empty()) open_session = rpcmsg::read_string(command, "id");
+                if (open_session.empty()) {
+                    response(id, false, nlohmann::json::object(), "session.open 需要字符串 session_id");
+                    continue;
+                }
+                std::string open_title;
+                bool exists = false;
+                for (const auto &s : store.sessions()) {
+                    if (s.id == open_session) { exists = true; open_title = s.title; break; }
+                }
+                if (!exists) {
+                    response(id, false, nlohmann::json::object(), "目标会话不存在: " + open_session);
+                    continue;
+                }
+                if (target_mode == "host_ui") {
+                    if (!store.switch_to(open_session)) {
+                        response(id, false, nlohmann::json::object(), "会话打开失败");
+                        continue;
+                    }
+                    apply_session_settings();
+                    (void)store.set_app_setting("last_active_session", open_session);
+                }
+                current_client->viewing_sid = open_session;
+                (void)rt_manager->ensure_slot(open_session);
+                nlohmann::json data = {{"id", open_session}, {"title", open_title},
+                                       {"session_id", open_session},
+                                       {"viewing_sid", view_sid_of(current_client)},
+                                       {"target", target_mode}};
+                response(id, true, std::move(data));
+                if (target_mode == "host_ui") {
+                    broadcast_sessions();
+                    broadcast_state();
+                }
+                continue;
+            }
+            if (type == rpcmsg::kCmdSessionNew) {
+                std::string new_sid;
+                if (target_mode == "host_ui") {
+                    if (!store.create_new()) {
+                        response(id, false, nlohmann::json::object(), "会话创建失败");
+                        continue;
+                    }
+                    new_sid = store.current_id();
+                    apply_session_settings();
+                } else {
+                    if (!store.create_new_for(new_sid)) {
+                        response(id, false, nlohmann::json::object(), "会话创建失败");
+                        continue;
+                    }
+                }
+                current_client->viewing_sid = new_sid;
+                (void)rt_manager->ensure_slot(new_sid);
+                nlohmann::json data = {{"id", new_sid}, {"title", std::string("新对话")},
+                                       {"session_id", new_sid},
+                                       {"viewing_sid", view_sid_of(current_client)},
+                                       {"target", target_mode}};
+                response(id, true, std::move(data));
+                if (target_mode == "host_ui") {
+                    broadcast_sessions();
+                    broadcast_state();
+                }
+                continue;
+            }
+            // session.fork / session.fork_from：源会话显式指定（source_session_id 或 session_id），
+            // 缺省取本连接 viewing_sid；默认 open=false 只返回新会话 id，绝不劫持宿主或其它客户端视图。
+            std::string source_sid = rpcmsg::read_string(command, "source_session_id");
+            if (source_sid.empty()) source_sid = rpcmsg::read_string(command, "session_id");
+            if (source_sid.empty()) source_sid = view_sid_of(current_client);
+            bool source_exists = false;
+            for (const auto &s : store.sessions()) {
+                if (s.id == source_sid) { source_exists = true; break; }
+            }
+            if (!source_exists) {
+                response(id, false, nlohmann::json{{"source_session_id", source_sid}},
+                         "源会话不存在: " + source_sid);
+                continue;
+            }
+            const bool open_new = rpcmsg::read_bool(command, "open", false);
+            std::optional<std::uint64_t> entry_seq_opt;
             if (type == rpcmsg::kCmdSessionForkFrom) {
                 if (!command.contains("entry_seq") ||
                     !command["entry_seq"].is_number_integer() ||
@@ -2495,63 +2636,53 @@ int run_rpc_mode(jing::AgentSettings settings,
                              "session.fork_from 需要正整数 entry_seq");
                     continue;
                 }
-                entry_seq =
-                    command["entry_seq"].get<std::int64_t>();
-            } else if (type == rpcmsg::kCmdSessionOpen) {
-                if (command.contains("session_id") &&
-                    command["session_id"].is_string()) {
-                    open_session =
-                        command["session_id"].get<std::string>();
-                } else if (command.contains("id") &&
-                           command["id"].is_string()) {
-                    open_session =
-                        command["id"].get<std::string>();
-                }
-                if (open_session.empty()) {
-                    response(id, false, nlohmann::json::object(),
-                             "session.open 需要字符串 session_id");
-                    continue;
-                }
+                entry_seq_opt = static_cast<std::uint64_t>(
+                    command["entry_seq"].get<std::int64_t>());
             }
-            bool ok = false;
-            std::string prefill;
-            {
-                if (type == rpcmsg::kCmdSessionNew) {
-                    ok = store.create_new();
-                } else if (type == rpcmsg::kCmdSessionFork) {
-                    ok = store.fork_current();
-                } else if (type == rpcmsg::kCmdSessionForkFrom) {
-                    ok = store.fork_from_entry(
-                        static_cast<std::uint64_t>(entry_seq), prefill);
-                } else if (type == rpcmsg::kCmdSessionOpen) {
-                    ok = store.switch_to(open_session);
-                }
-                if (ok) {
-                    apply_session_settings();
-                    (void)rt_manager->ensure_slot(store.current_id());
-                }
-            }
-            if (!ok) {
-                response(id, false, nlohmann::json::object(),
-                         "会话操作失败");
+            std::string new_id, prefill;
+            if (!store.fork_session_at(source_sid, entry_seq_opt, false, new_id, prefill)) {
+                response(id, false, nlohmann::json{{"source_session_id", source_sid}},
+                         type == rpcmsg::kCmdSessionForkFrom
+                             ? "这条消息没有可用的分支快照或创建分支失败"
+                             : "会话分叉失败");
                 continue;
             }
-            nlohmann::json data = {{"id", store.current_id()},
-                                   {"title", store.current_title()}};
-            if (type == rpcmsg::kCmdSessionForkFrom) {
-                data["prefill"] = prefill;
+            std::string new_title = "分支";
+            for (const auto &s : store.sessions()) {
+                if (s.id == new_id) { new_title = s.title; break; }
             }
+            if (open_new) {
+                current_client->viewing_sid = new_id;
+                if (target_mode == "host_ui") {
+                    if (store.switch_to(new_id)) {
+                        apply_session_settings();
+                    }
+                }
+                (void)rt_manager->ensure_slot(new_id);
+            }
+            nlohmann::json data = {{"id", new_id}, {"title", new_title},
+                                   {"source_session_id", source_sid},
+                                   {"parent_id", source_sid},
+                                   {"session_id", view_sid_of(current_client)},
+                                   {"viewing_sid", view_sid_of(current_client)},
+                                   {"opened", open_new}};
+            if (type == rpcmsg::kCmdSessionForkFrom) data["prefill"] = prefill;
             response(id, true, std::move(data));
-            broadcast_sessions();
-            broadcast_state();
+            if (open_new && target_mode == "host_ui") {
+                broadcast_sessions();
+                broadcast_state();
+            }
             continue;
         }
         if (type == rpcmsg::kCmdSessionExport) {
             // 会话导出 + 写盘放到后台线程：大会话导出时其它客户端
             // 的命令照常响应。
+            const std::string export_req_sid = rpcmsg::read_string(command, "session_id");
+            const std::string export_target_sid =
+                export_req_sid.empty() ? view_sid_of(current_client) : export_req_sid;
             const auto export_client = current_client;
             const nlohmann::json export_reply_id = id;
-            if (!spawn_background([&, export_client, export_reply_id]() {
+            if (!spawn_background([&, export_target_sid, export_client, export_reply_id]() {
                 auto finish = [&](bool ok, nlohmann::json data,
                                   std::string error) {
                     post_to_main_loop([&, export_client, export_reply_id, ok,
@@ -2565,7 +2696,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                 std::string html_text;
                 std::string current;
                 {
-                    current = store.current_id();
+                    current = export_target_sid;
                     const auto jsonl = store.export_jsonl(current);
                     const auto html = store.export_html(current);
                     if (!jsonl || !html) {

@@ -879,7 +879,7 @@ artifact 读取失败或格式不支持时自动降级为文本占位，不会�
 可只填 `text`，旧客户端仍可只发 `selected`）；RPC
 （含 `--headless` 服务端）和远程会话客户端都支持 `ask_user_question`。
 命令响应使用 `type=response`、`id`、`ok`、`data`/`error`（协议版本
-`libliui-jing-rpc/1`，`hello` 强校验 `protocol`）。
+`libliui-jing-rpc/2`，`hello` 强校验 `protocol`）。
 **M4 起 RPC 执行改为按 `session_id` 固定槽位真并行路由**（`SessionRuntimeManager`，
 独立于 UI/视图订阅）：每个会话拥有固定 `SessionRuntime` 槽位（不可变 `session_id`、独占
 `Agent`、独占 `SessionInbox` 收件箱、常驻循环线程与独立设置副本），切视图绝不搬迁或改绑
@@ -2536,11 +2536,17 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 **修改协议命令、事件名或载荷字段时必须同步修改 `rpc_messages.hpp` 与本表。**
 常量集中在 `jing::rpcmsg` 命名空间，值与下表线上字符串逐字节一致。
 
-**RPC 线协议版本与强校验（M1 起）**：景 RPC 协议版本串为 `libliui-jing-rpc/1`（常量 `kRpcProtocol`）。
-`make_command` 与 `encode_prompt` 自动在请求帧携带 `"protocol": "libliui-jing-rpc/1"`。
-服务端对**显式携带** `protocol` 字段的命令一律强校验：不是字符串或不等于 `libliui-jing-rpc/1` 时，
-**在执行任何命令前拒绝**，返回 `{"type":"response","id":...,"ok":false,"code":"protocol_mismatch","error":...,"expected_protocol":"libliui-jing-rpc/1"}`。
+**RPC 线协议版本与强校验**：景 RPC 当前协议版本串为 **`libliui-jing-rpc/2`**（常量 `kRpcProtocol`）。
+`make_command` 与 `encode_prompt` 自动在请求帧携带 `"protocol": "libliui-jing-rpc/2"`。
+服务端对**显式携带** `protocol` 字段的命令一律强校验：不是字符串或不等于 `libliui-jing-rpc/2` 时（含旧 `/1` 或 `/0.1`），
+**在执行任何命令前拒绝**，返回 `{"type":"response","id":...,"ok":false,"code":"protocol_mismatch","error":...,"expected_protocol":"libliui-jing-rpc/2"}`。
 `hello` 命令额外强制要求必须携带 `protocol` 且匹配。未显式携带 `protocol` 的其它旧式命令帧按当前唯一协议处理。
+
+**`/2` 相对 `/1` 的破坏性语义变更（R1 显式归属窄门收口）**：
+- **每连接独立视图 `viewing_sid`**：每个 RPC 连接（含 `hello` 初始化为当时默认会话）持有自己的 `viewing_sid`；`prompt`/`get_state`/`abort`/`compact`/`settings.set`/`session.entries`/`session.export` 省略 `session_id` 时回退到**本连接的 `viewing_sid`** 而非全局 `store.current_id_`（`session.entries`/`session.export` 在主线程先捕获固定目标 sid 再进后台线程，消除跨连接 TOCTOU）。
+- **`session.open` / `session.new` 新增可选 `target`**：默认 `"self"` 只切换**本连接**的 `viewing_sid`，不修改共享 `store.current_id_`、不广播 `"session"` 帧劫持其它客户端或宿主 GUI；显式 `"host_ui"` 才切宿主共享视图并广播 `"session"`（供远端 GUI 窗口 `mirror_store` 同步；景远端 GUI 窗口自身发 RPC 时内部已显式传 `"host_ui"`）。
+- **`session.fork` / `session.fork_from` 显式源与 `open`**：源会话取可选 `source_session_id`（或 `session_id`），缺省取本连接 `viewing_sid`；`open` 在 RPC 默认 `false`（纯创建分支，不改本连接 `viewing_sid` 也不改共享视图），`open:true` 时默认只切本连接视图（`target:"host_ui"` 才同步切共享视图）。底层走纯显式 `SessionStore::fork_session_at`，`parent_id` 恒为真实源 sid，忙闲与 checkpoint 均按源会话判定。
+- **`settings.set` 显式 sid 写入修复**：写入 `set_session_settings_for(set_sid, ...)` 指定目标会话行，不再串写全局 `current_id_`；新增可选 `workspace_root`（存 `app_settings` KV 键 `workspace_root:<sid>`，schema 保持 5）。
 
 信封帧类型（`type` 字段，`kType*` 常量）：
 
@@ -2558,22 +2564,27 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 
 | 命令 `type` | `rpc_messages.hpp` 常量 | 关键字段（必填 / 可选与默认） | 编码 / 解码辅助 |
 |---|---|---|---|
-| `hello` | `kCmdHello` | `protocol`（**必填** string，必须等于 `libliui-jing-rpc/1`）。成功回 `{protocol, session_id, name}`；缺失或版本不符回 `ok:false`（`code:"protocol_mismatch"`、顶层 `expected_protocol`） | `make_command(kCmdHello)` |
+| `hello` | `kCmdHello` | `protocol`（**必填** string，必须等于 `libliui-jing-rpc/2`）。成功回 `{protocol, session_id, name}`（`session_id` 为本连接初始 `viewing_sid`）；缺失或版本不符回 `ok:false`（`code:"protocol_mismatch"`、顶层 `expected_protocol`） | `make_command(kCmdHello)` |
 | `prompt` | `kCmdPrompt` | `text`（必填 string）；`client_msg_id`（可选 string，**M3 起服务端按 SessionInbox 幂等去重：TTL 内同 client_msg_id 重发返回首次回执并带 deduplicated:true，绝不重复入队**）；`session_id`（M1 起可选 string：显式指定目标归属会话，必须已存在，否则 `ok:false` 不执行）；`protocol`（可选，携带即强校验）；`intent`（M3 可选：`steer` 或 `next_turn`，未传时 owner 回合中插话默认 steer、其它外部消息默认 next_turn）；图片附件 `images`/`file_path` 等由宿主处理。直接执行成功回 `{accepted:true, session_id}`；显式指定非当前视图 sid 且服务端空闲时**记入该 sid 的待执行队列**回 `{accepted:true, queued:true, session_id, position}`（不偷用视图 `current_id()`）；并发锁定排队保持原有回执 | `encode_prompt` / `decode_prompt`（后两者均支持可选 `session_id` 参数） |
-| `abort` | `kCmdAbort` | 无必填字段 | `make_command` |
+| `abort` | `kCmdAbort` | 无必填字段；`session_id`（可选，`/2` 起省略时取本连接 `viewing_sid`） | `make_command` |
 | `approval` | `kCmdApproval` | `allow`（可选 bool，默认 `false`）；`request_id`（M2：**非 owner 代答或存在多条 pending 时必填**，须对应真实未决的审批项） | `encode_approval` / `decode_approval_allow` |
 | `question` | `kCmdQuestion` | `skipped`（默认 `false`）、`selected`、`text`（可选 string）；`request_id`（M2：非 owner 或多条 pending 时必填） | `encode_question` / `decode_question` |
-| `compact` | `kCmdCompact` | 无必填字段 | `make_command` |
-| `get_state` | `kCmdGetState` | 无必填字段，回 `data` 状态快照（含 `approval_pending`/`question_pending` 与 M2 新增 `pending_modals` 全部未决项列表） | `make_command` |
-| `settings.set` | `kCmdSettingsSet` | `model` / `reasoning_effort` / `permission_mode` 等设置键 | 常量直构（未知字段回 `ok:false`） |
-| `session.new` / `session.open` | `kCmdSessionNew` / `kCmdSessionOpen` | `session.open` 需 `session_id`；`session.new` 无必填 | `make_command` / `encode_session_open` |
-| `session.fork` / `session.fork_from` | `kCmdSessionFork` / `kCmdSessionForkFrom` | 分支会话 id 与分支起点参数 | 常量直构 |
-| `session.export` | `kCmdSessionExport` | 导出路径等参数 | 常量直构 |
+| `compact` | `kCmdCompact` | 无必填字段；`session_id`（可选，`/2` 起省略时取本连接 `viewing_sid`） | `make_command` |
+| `get_state` | `kCmdGetState` | 无必填字段（`session_id` 可选，缺省取本连接 `viewing_sid`），回 `data` 状态快照（含目标会话 `title`/`model`/`permission_mode`、`approval_pending`/`question_pending` 与 `pending_modals`） | `make_command` |
+| `settings.set` | `kCmdSettingsSet` | `model` / `reasoning_effort` / `permission_mode` / `web_chat_mode` / `workspace_root`（可选）；`session_id`（可选，缺省取本连接 `viewing_sid`）：按目标 sid 显式读写 `session_settings`；`workspace_root` 写 `app_settings` 键 `workspace_root:<sid>` 并热更新该会话槽位 cwd（不改进程 cwd），响应含 `session_id` 与 `workspace_root` | 常量直构 |
+| `session.new` / `session.open` | `kCmdSessionNew` / `kCmdSessionOpen` | `session.open` 需 `session_id`；`session.new` 无必填；两者可选 `target`（`/2` 起默认 `"self"` 只切本连接 `viewing_sid` 不广播，`"host_ui"` 切共享视图并广播 `"session"`），回 `{id, title, session_id, viewing_sid, target}` | `make_command` / `encode_session_open` |
+| `session.fork` / `session.fork_from` | `kCmdSessionFork` / `kCmdSessionForkFrom` | `fork_from` 需 `entry_seq`；可选 `source_session_id`（或 `session_id` 作源，缺省取本连接 `viewing_sid`）与可选 `open`（RPC 默认 `false` 不切换视图；`true` 打开，`target:"host_ui"` 同步切共享视图），回 `{id, title, source_session_id, parent_id, session_id, viewing_sid, opened}`（`fork_from` 带 `prefill`）。**LAP `command` `session.fork`/`fork_from`**：`args` 可选 `session_id`（源）与 `open`（LAP 默认 `true` 在本窗口打开并预填输入框，`false` 纯后台分叉不动 UI），`describe` 已声明对应 `arguments_json` | 常量直构 |
+| `session.export` | `kCmdSessionExport` | 可选 `session_id`（缺省取本连接 `viewing_sid`，主线程固定目标后后台导出），回 `{jsonl, html}` | 常量直构 |
 | `session.list` | `kCmdSessionList` | 无必填字段，回会话摘要列表 | `make_command` |
-| `session.entries` | `kCmdSessionEntries` | `session_id`（可选 string）、`after_seq`（默认 0）、`limit`（默认 2000；0 或 >10000 统一归一化为 2000） | `encode_session_entries` / `decode_session_entries`（共用 `normalize_session_entries_limit`） |
+| `session.entries` | `kCmdSessionEntries` | `session_id`（可选 string，省略时取本连接 `viewing_sid` 并在主线程捕获固定目标后后台读取）、`after_seq`（默认 0）、`limit`（默认 2000；0 或 >10000 统一归一化为 2000） | `encode_session_entries` / `decode_session_entries`（共用 `normalize_session_entries_limit`） |
 | `artifact.read` | `kCmdArtifactRead` | `artifact_id`（必填）、`offset`（默认 0）、`max_bytes`（默认 1 MiB；0 或 >16 MiB 统一钳制到 16 MiB） | `encode_artifact_read` / `decode_artifact_read`（共用 `normalize_artifact_read_bytes`） |
 | `host.list` / `host.add` / `host.remove` / `host.default` / `host.select` | `kCmdHostList` / `kCmdHostAdd` / `kCmdHostRemove` / `kCmdHostDefault` / `kCmdHostSelect` | 远端主机管理参数（名称、地址、默认标记等） | 常量直构 |
 | `shutdown` | `kCmdShutdown` | 无必填字段 | `make_command` |
+
+**R1 存储与工作目录/文件写并发原语（零 schema/零公共 C ABI 变更）**：
+- `SessionStore::create_new_for` 与 `fork_session_at(source_sid, entry_seq_opt, switch_view, out_id, out_prefill)` 为纯显式 sid 接口：内部仅写目标新会话行的 SQL / `append_to_seq` / `save_user_checkpoint_for` / `save_agent_history_for` / `session_settings`，不触碰 `current_id_` 内存；`switch_view=true` 时才在末尾调 `switch_to`。
+- 会话级工作目录存 `app_settings` KV `workspace_root:<sid>`，`settings_factory` 建槽时从只读连接读取；本地 `shell` 子进程统一以 `cd '<会话workspace_root>' && (...)` 锚定执行（不再依赖进程全局 cwd），台账 `job->command` 保留原始命令文本不变。
+- `fs_open` 响应新增 `hash`（全文件内容 hash 的 16 位 hex）；`fs_write` 与 `fs_edit` 新增可选 `expected_hash`（同一全文件 hash）与 `expected_mtime_ns`（`stat.mtime_ns`）乐观并发末检：不符时拒绝写入并返回 JSON `{"ok":false,"code":"file_changed_since_read","current_hash":...,"stat":{...}}`，`fs_write` 的 CAS 校验与 `pwrite` 在 `lock_path` 跨进程锁内执行；写成功响应返回新 `hash` 与 `stat`，可直接链式回传。
 
 常用 `type == "event"` 事件的 `event` 字段名常量：`kEventError`（`"error"`）、
 `kEventTurnFinished`（`"turn_finished"`）、`kEventTimerFired`（`"timer_fired"`）、

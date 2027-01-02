@@ -34,6 +34,9 @@ struct RpcClientConn {
     // recycled when a client leaves).
     std::uint64_t generation = 0;
     std::string label;
+    // 本连接独立的视图会话 id（仅主循环线程读写）：非空时省略 session_id 的读操作回退到它，
+    // 不再随其它客户端 session.open 漂移；空表示未初始化（回退初始默认视图）。
+    std::string viewing_sid;
     std::atomic<bool> alive{true};
     std::mutex write_mutex;
     std::condition_variable write_cv;

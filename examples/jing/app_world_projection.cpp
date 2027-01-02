@@ -86,6 +86,16 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested, bool ask_
         static constexpr char kEntryArgs[] =
             "{\"type\":\"object\",\"properties\":{\"entry_seq\":"
             "{\"type\":\"integer\"}},\"required\":[\"entry_seq\"]}";
+        static constexpr char kSessionForkArgs[] =
+            "{\"type\":\"object\",\"properties\":{"
+            "\"session_id\":{\"type\":\"string\",\"description\":\"源会话 id（可选，缺省当前会话）\"},"
+            "\"open\":{\"type\":\"boolean\",\"description\":\"是否在本窗口打开新分支（默认 true；后台静默分叉传 false）\"}}}";
+        static constexpr char kSessionForkFromArgs[] =
+            "{\"type\":\"object\",\"properties\":{"
+            "\"entry_seq\":{\"type\":\"integer\"},"
+            "\"session_id\":{\"type\":\"string\",\"description\":\"源会话 id（可选，缺省当前会话）\"},"
+            "\"open\":{\"type\":\"boolean\",\"description\":\"是否在本窗口打开并预填输入框（默认 true；后台分叉传 false）\"}},"
+            "\"required\":[\"entry_seq\"]}";
         static constexpr char kSearchArgs[] =
             "{\"type\":\"object\",\"properties\":{\"query\":"
             "{\"type\":\"string\"},\"session_id\":{\"type\":\"string\"},"
@@ -167,17 +177,17 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested, bool ask_
                     static_cast<std::uint32_t>(
                         sizeof(libliui_agency_command_desc)),
                 .name = "session.fork",
-                .description = "Create a branch of the current conversation",
-                .arguments_json = kNoArgs,
-                .example_json = kNoArgs},
+                .description = "Create a branch of a conversation (session_id optional; open=false branches in background without changing GUI view)",
+                .arguments_json = kSessionForkArgs,
+                .example_json = "{\"open\":false}"},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
                         sizeof(libliui_agency_command_desc)),
                 .name = "session.fork_from",
-                .description = "Branch before a historical user message",
-                .arguments_json = kEntryArgs,
-                .example_json = "{\"entry_seq\":3}"},
+                .description = "Branch before a historical user message (session_id selects source; open=false branches without changing GUI view or prefill)",
+                .arguments_json = kSessionForkFromArgs,
+                .example_json = "{\"entry_seq\":3,\"open\":false}"},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -623,36 +633,59 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                 }
                 result["sessions"] = std::move(sessions);
                 result["current"] = app->session_store->current_id();
-            } else if (std::strcmp(name, "session.fork") == 0) {
-                if (!app->fork_conversation()) {
+            } else if (std::strcmp(name, "session.fork") == 0 ||
+                       std::strcmp(name, "session.fork_from") == 0) {
+                const bool is_from = (std::strcmp(name, "session.fork_from") == 0);
+                if (!app->session_store) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
-                result["id"] = app->session_store->current_id();
-                result["title"] = app->session_store->current_title();
-            } else if (std::strcmp(name, "session.fork_from") == 0) {
-                const nlohmann::json args =
-                    nlohmann::json::parse(args_json != nullptr
-                                              ? args_json
-                                              : "{}");
-                if (!args.is_object() || !args.contains("entry_seq") ||
-                    !args["entry_seq"].is_number_integer()) {
-                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                nlohmann::json args = nlohmann::json::object();
+                if (args_json != nullptr && *args_json != '\0') {
+                    try { args = nlohmann::json::parse(args_json); }
+                    catch (...) { return LIBLIUI_RESULT_INVALID_ARGUMENT; }
                 }
-                const std::int64_t entry_seq =
-                    args["entry_seq"].get<std::int64_t>();
-                if (entry_seq <= 0) {
-                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                if (!args.is_object()) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                std::string src_sid = app->session_store->current_id();
+                if (args.contains("session_id")) {
+                    if (!args["session_id"].is_string() ||
+                        args["session_id"].get<std::string>().empty()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    src_sid = args["session_id"].get<std::string>();
                 }
-                std::string prefill;
-                if (!app->fork_conversation_from_entry(
-                        static_cast<std::uint64_t>(entry_seq),
-                        prefill)) {
+                // LAP 驱动本窗口：默认保持原行为打开分支并预填 prefill；Agent 后台分叉可显式传 open:false。
+                bool open_new = true;
+                if (args.contains("open")) {
+                    if (!args["open"].is_boolean()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    open_new = args["open"].get<bool>();
+                }
+                std::optional<std::uint64_t> entry_seq_opt;
+                if (is_from) {
+                    if (!args.contains("entry_seq") ||
+                        !args["entry_seq"].is_number_integer() ||
+                        args["entry_seq"].get<std::int64_t>() <= 0) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    entry_seq_opt = static_cast<std::uint64_t>(
+                        args["entry_seq"].get<std::int64_t>());
+                }
+                std::string new_id, prefill;
+                if (!app->fork_session_command(src_sid, entry_seq_opt, open_new,
+                                               new_id, prefill)) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
-                result["id"] = app->session_store->current_id();
-                result["title"] = app->session_store->current_title();
-                result["prefill"] = prefill;
-            } else if (std::strcmp(name, "session.export") == 0) {
+                std::string new_title = app->session_store->current_title();
+                for (const auto &s : app->session_store->sessions()) {
+                    if (s.id == new_id) { new_title = s.title; break; }
+                }
+                result["id"] = new_id;
+                result["title"] = new_title;
+                result["source_session_id"] = src_sid;
+                result["open"] = open_new;
+                if (is_from) result["prefill"] = prefill;
+                        } else if (std::strcmp(name, "session.export") == 0) {
                 std::string jsonl_path;
                 std::string html_path;
                 if (!app->export_conversation(&jsonl_path,

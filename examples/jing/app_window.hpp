@@ -312,6 +312,10 @@ bool submit_wish(std::string_view text);
 bool new_conversation();
 
 bool fork_conversation();
+bool fork_session_command(std::string_view source_sid,
+                          std::optional<std::uint64_t> entry_seq,
+                          bool open_view, std::string &out_new_id,
+                          std::string &out_prefill);
 
 bool fork_conversation_from_entry(std::uint64_t entry_seq,
                                       std::string &prefill);

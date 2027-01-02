@@ -680,11 +680,7 @@ public:
     void set_permission_mode(PermissionMode mode) {
         settings_.permission_mode = mode;
     }
-    void set_workspace_root(std::filesystem::path root) {
-        if (!root.empty()) {
-            settings_.workspace_root = std::move(root);
-        }
-    }
+    void set_workspace_root(std::filesystem::path root);
     void set_account_token(std::string token) {
         settings_.account_token = std::move(token);
     }
@@ -1007,6 +1003,7 @@ private:
     std::uint64_t sum_cached_inc_ = 0;
     mutable std::mutex files_mutex_;
     std::map<std::string, std::shared_ptr<FileHandle>> files_;
+    std::map<std::string, std::string> file_handle_paths_;
     std::uint64_t next_file_id_ = 1;
     mutable std::mutex session_id_mutex_;
     std::string session_id_;

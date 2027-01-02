@@ -23,7 +23,7 @@ namespace jing::rpcmsg {
 
 // ===================== 命令名（客户端 → 服务端 type） =====================
 // 景 RPC 线协议版本串（M1 起支持显式 protocol 字段强校验与 hello 握手强校验）。
-inline constexpr char kRpcProtocol[] = "libliui-jing-rpc/1";
+inline constexpr char kRpcProtocol[] = "libliui-jing-rpc/2";
 inline constexpr char kFieldProtocol[] = "protocol";
 inline constexpr char kFieldSessionId[] = "session_id";
 inline constexpr char kCmdHello[] = "hello";

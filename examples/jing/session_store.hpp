@@ -343,6 +343,13 @@ public:
     bool create_new();
     bool fork_current();
     bool fork_from_entry(std::uint64_t entry_seq, std::string &prefill);
+    // 纯显式 sid 创建会话行（不修改 current_id_ / 视图内存缓存）。
+    bool create_new_for(std::string &out_new_id, std::string_view title = "新对话");
+    // 纯显式源 fork：switch_view=false 时不触碰 current_id_ 与当前视图内存。
+    bool fork_session_at(std::string_view source_sid,
+                         std::optional<std::uint64_t> entry_seq,
+                         bool switch_view, std::string &out_new_id,
+                         std::string &out_prefill);
     // Rename one session (updates the sessions row, in-memory summary and
     // current_title_ when it is the current session).
     bool rename_session(std::string_view id, std::string_view title);
@@ -354,6 +361,8 @@ public:
                               const nlohmann::json &history);
     [[nodiscard]] std::optional<nlohmann::json>
     user_checkpoint(std::uint64_t entry_seq) const;
+    [[nodiscard]] std::optional<nlohmann::json>
+    user_checkpoint_for(std::string_view session_id, std::uint64_t entry_seq) const;
     bool set_archived(std::string_view id, bool archived);
     // Creates (or refreshes the title/updated_at/archived of) a session row
     // with an explicit id. Used by the remote-session client to mirror the
@@ -616,6 +625,10 @@ public:
     bool set_permission_mode(std::string permission_mode);
     // One upsert for all three session settings (model + effort +
     // permission): no half-applied state if a caller changes them together.
+    bool set_session_settings_for(std::string_view session_id, std::string model,
+                                  std::string reasoning_effort, std::string permission_mode);
+    bool read_session_settings_for(std::string_view session_id, std::string &model,
+                                   std::string &reasoning_effort, std::string &permission_mode) const;
     bool set_session_settings(std::string model,
                               std::string reasoning_effort,
                               std::string permission_mode);

@@ -433,7 +433,7 @@
   1. **尚无真实物理工作区并行写冲突场景**：M4 刚解决「多会话执行回合并行与视图解耦」，本轮全部压测（8 会话并行 10s、SQL 对账、GUI 并行）验证的是对话历史、台账、收件箱与事件归属不打架；DT-05 所述「多个会话同时用写文件/git 工具改同一个仓库工作树并发生覆盖」的真实使用场景尚未出现，属按需项而非当前已发生故障。
   2. **`git worktree` 隔离若强推会改变默认工作区契约（违背施工图自己的约束）**：一旦默认把会话工作目录切到独立 worktree，相对路径、`cwd` 工具、Landlock 工作区沙箱根、`JING_WORKSPACE` 与 GUI 文件预览路径全部随之改变；施工图明确写「提供 `git worktree` 隔离选项（**不强制改默认工作区契约**）」，在没有真实并行写仓库需求时预建一套隔离生命周期管理属过度工程（§0.2 不提前做护栏）。
   3. **非 git 文件 mtime/hash 末检与 `merged_context` 自动汇合依赖真实冲突样本定义语义**：非 git 文件的并发覆盖检测（哈希冲突时是拒绝、合并还是提示人）和分支汇合语义必须在真实使用反馈中定规则，提前闭门造车容易写出与宿主工具链不合的规则。
-  4. **显式分叉接口现状已记录（DT-05 附项）**：现有 `session.fork`/`session.fork_from`（RPC）与 `fork_from_entry`（`SessionStore`）已实现对话分支，但其源会话目前取 `store.current_id()`（未接受独立源 `session_id` 参数）；它不影响对话历史并发安全与归属一致性，归入后续真正触发 M5 或做显式接口收口时一并补 `fork_session_at(sid, entry_seq)`。
+  4. **显式分叉接口欠账已于 R1 收口（2027-01-02）**：原 `session.fork`/`fork_from_entry` 隐式取 `store.current_id()` 的问题已在 R1 修复——新增纯显式 `SessionStore::fork_session_at`/`create_new_for`（支持显式源 `source_sid` 与 `switch_view=false` 不动视图），RPC 升 `libliui-jing-rpc/2` 并支持 `source_session_id` 与 `open`，LAP `session.fork*` 支持 `session_id` 与 `open`；M5 剩余范围收窄为纯 `git worktree` 物理隔离主体。
 - **明确触发条件（满足任一即把 M5 重新置为「待实施」并按本节要点与验收实施）**：
   1. 真实使用中出现 ≥2 个并行活跃会话在同一 git 仓库工作树内并发执行写文件/shell/git 写操作，并造成文件互相覆盖、git index 冲突或工作区脏状态不可预期（可附事件日志/操作台账证据）；
   2. 人或外部 Agent 明确提出需要多个会话在相互隔离的工作副本（worktree）中并行修改同一仓库、或在指定源会话 `session_id`（非当前视图会话）的指定历史位置显式分叉的需求。

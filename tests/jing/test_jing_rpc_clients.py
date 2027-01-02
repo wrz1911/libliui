@@ -286,10 +286,10 @@ def main() -> int:
         if state_a["data"].get("busy"):
             raise RuntimeError(f"server still busy: {state_a!r}")
 
-        # With the server idle, B creates a session; the new session
+        # With the server idle, B creates a session in host_ui (shared) mode; the new session
         # snapshot streams to the other client too.
         created = client_b.response_for(
-            client_b.send({"type": "session.new"}))
+            client_b.send({"type": "session.new", "target": "host_ui"}))
         if not created.get("ok"):
             raise RuntimeError(f"B session.new failed: {created!r}")
         new_session = created["data"].get("id")

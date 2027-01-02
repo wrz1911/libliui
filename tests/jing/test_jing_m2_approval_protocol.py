@@ -199,8 +199,8 @@ def main() -> int:
             try:
                 ca = RpcSockClient(sock_path)
                 cb = RpcSockClient(sock_path)
-                assert ca.call({"type": "hello", "protocol": "libliui-jing-rpc/1"}).get("ok") is True
-                assert cb.call({"type": "hello", "protocol": "libliui-jing-rpc/1"}).get("ok") is True
+                assert ca.call({"type": "hello", "protocol": "libliui-jing-rpc/2"}).get("ok") is True
+                assert cb.call({"type": "hello", "protocol": "libliui-jing-rpc/2"}).get("ok") is True
 
                 # A submits prompt needing shell approval.
                 rp = ca.call({"type": "prompt", "text": "need-approval-A"})
@@ -288,7 +288,7 @@ def main() -> int:
             ca = None
             try:
                 ca = RpcSockClient(sock_path)
-                assert ca.call({"type": "hello", "protocol": "libliui-jing-rpc/1"}).get("ok") is True
+                assert ca.call({"type": "hello", "protocol": "libliui-jing-rpc/2"}).get("ok") is True
 
                 # 2a. Approval TTL timeout (never answered) -> approval_timeout event + command NOT executed + turn finishes.
                 rp = ca.call({"type": "prompt", "text": "need-timeout-A"})

@@ -80,6 +80,7 @@ public:
     bool update_model_settings(const std::string &model, const std::string &effort,
                                const std::string &provider);
     bool update_permission_mode(const std::string &permission_mode);
+    bool update_workspace_root(const std::string &workspace_root);
 
     void stop_and_join();
     [[nodiscard]] bool has_pending_job_work() const;

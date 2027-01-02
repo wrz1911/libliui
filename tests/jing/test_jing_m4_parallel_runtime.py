@@ -298,8 +298,8 @@ def main() -> int:
             try:
                 c1 = RpcSockClient(sock_path)
                 c2 = RpcSockClient(sock_path)
-                assert c1.call({"type": "hello", "protocol": "libliui-jing-rpc/1"}).get("ok") is True
-                assert c2.call({"type": "hello", "protocol": "libliui-jing-rpc/1"}).get("ok") is True
+                assert c1.call({"type": "hello", "protocol": "libliui-jing-rpc/2"}).get("ok") is True
+                assert c2.call({"type": "hello", "protocol": "libliui-jing-rpc/2"}).get("ok") is True
 
                 sids = []
                 for _ in range(8):

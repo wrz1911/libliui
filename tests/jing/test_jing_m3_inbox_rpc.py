@@ -126,7 +126,7 @@ def main() -> int:
                 c1 = Client(sock_path)
                 c2 = Client(sock_path)
                 c3 = Client(sock_path)
-                assert c1.call({"type": "hello", "protocol": "libliui-jing-rpc/1"})["ok"] is True
+                assert c1.call({"type": "hello", "protocol": "libliui-jing-rpc/2"})["ok"] is True
 
                 # 1. Idempotency AFTER completion: send once, wait turn complete, resend 10x.
                 r1 = c1.call({"type": "prompt", "text": "unique-idem-body-M3", "client_msg_id": "dup-key-after-done"})
