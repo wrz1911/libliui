@@ -12,17 +12,17 @@
 
 ## 看见：同一个 World 长出的真实窗口
 
-这两个正在真实使用的原生应用，都建立在 libliui 之上。它们长得完全不同——因为**法由框架，形由应用**；但人、读屏器与 Agent 进入的，是各自同一个语义世界。
+以下两个建立在 libliui 之上的原生应用，都遵循同一个框架法则。它们长得完全不同——因为**法由框架，形由应用**；但人、读屏器与 Agent 进入的，是各自同一个语义世界。
 
 <p align="center"><img src="docs/images/litty-hero.png" alt="litty：基于 libliui 的原生终端，fish 提示符与 fastfetch，底栏显示 Agent 正在操作" width="100%"></p>
 
 <p align="center"><sub><b><a href="https://github.com/wrz1911/litty">litty</a></b>（主页图）· 基于 libliui 的原生终端：深色玻璃圆角、fish 提示符、底栏「Agent 正在操作…」。Agent 与你共用同一块屏幕，读屏器听到的也是同一个世界。</sub></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/wrz1911/jing/main/docs/docs/images/jing-ui-three-pane.png" alt="景（jing）新版组件化三栏界面：用户卡片、思考折叠卡片、代码块头部栏、表格与右栏终端卡片" width="100%"></p>
+<p align="center"><a href="https://github.com/wrz1911/jing"><img src="https://raw.githubusercontent.com/wrz1911/jing/main/docs/assets/jing-hero.png" alt="景（jing）浅色青瓷主题界面：浅色三栏窗口、真实对话与代码卡片（新仓默认主视觉）" width="100%"></a></p>
 
-<p align="center"><sub><b>景（jing）</b> · libliui 离火烧出的第一块真实投影（现已拆分为独立仓库 <a href="https://github.com/wrz1911/jing">wrz1911/jing</a>）：原生组件化三栏界面，只依赖 libliui 公开 API，不依赖 Qt 或外部 UI 框架。</sub></p>
+<p align="center"><sub><b><a href="https://github.com/wrz1911/jing">景（jing）</a></b> · 浅色青瓷主题界面（新仓默认主视觉）· libliui 离火烧出的第一块真实投影，现已拆分到独立公开仓库 <a href="https://github.com/wrz1911/jing">wrz1911/jing</a> 持续维护，只链接 libliui 公开 API 与共享库，不依赖 Qt 或外部 UI 框架。</sub></p>
 
-> **景应用使用前须知（法律与安全边界）：** 下方独立应用「景」是本地机器记忆工具，不是保密或合规产品。它会把对话、命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分内容会发送给你配置的模型、搜索或远端服务。删除工作区或会话不等于删除历史备份。若用它处理他人的个人信息、秘密、员工数据或受监管数据，请先按适用法律完成告知、同意、权利响应和留存/删除评估。详见 [景的“用户须知：数据、法律与安全边界”](https://github.com/wrz1911/jing/blob/main/docs/JING.md) §6（默认以中国法为主要参照）。
+> **景应用使用前须知（法律与安全边界）：** 独立应用「景」是本地机器记忆工具，不是保密或合规产品。它会把对话、命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分内容会发送给你配置的模型、搜索或远端服务。删除工作区或会话不等于删除历史备份。若用它处理他人的个人信息、秘密、员工数据或受监管数据，请先按适用法律完成告知、同意、权利响应和留存/删除评估。详见 [景的“用户须知：数据、法律与安全边界”](https://github.com/wrz1911/jing/blob/main/docs/JING.md) §6（默认以中国法为主要参照）。
 
 ## 一个更早的问题
 
@@ -140,7 +140,7 @@ libliui 预设的是**法**，不预设**形**。
 
 框架投资集中在两个内核：**Agency Core**（让 Agent 与无障碍使用同一个原生 World）与 **Canvas Core**（把可扩展的绘图能力做到真正完备）。
 
-Notepad、奇门、UI preview 是仓库内的参考应用，用于验证同一组公共机制如何被使用；通用能力进入内核后，再在这些应用中验证。景则是那条更长的真实应用段。
+Notepad、奇门、UI preview 是本仓库内的参考应用，用于验证同一组公共机制如何被使用；通用能力进入内核后，再在这些应用中验证。已拆分独立的景（wrz1911/jing）则是外部那条更长的真实应用段。
 
 ## Agent 友好就是无障碍
 
@@ -210,9 +210,9 @@ libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字�
 
 ## 景：离火烧出的真实投影
 
-景（jing）是 libliui 目前最真实的一扇窗，也是这个项目“落在地上的窗口”。在奇门里，景门属离宫；在 libliui 里，“景”让这个意象第一次有了一个持续运行、持续被使用的窗口。
+景（jing）最初在 libliui 仓库内孵化，是“景”这个意象在离火之下长出的第一扇真实窗口（现已作为独立公开仓库 [wrz1911/jing](https://github.com/wrz1911/jing) 持续演进）。在奇门里，景门属离宫；在 libliui 的方法论里，它验证了“许愿即编程”如何在真实桌面上闭环。
 
-它不是为展示 API 而存在的空壳，也不是一个随时可以被删掉的示例。景是一个持续维护、持续使用、持续被验证的真实应用段：用户在愿望输入框里说出愿望，模型理解它，Agent 通过真实的文件、进程、shell、会话和网络工具去执行；输入、IME、滚动、焦点、权限、审批、会话恢复、流式过程、工具结果，全部在原生 Linux 桌面上发生。
+景从诞生起就不是为展示 API 而存在的空壳，而是一个持续使用、持续被验证的真实应用：用户在愿望输入框里说出愿望，模型理解它，Agent 通过真实的文件、进程、shell、会话和网络工具去执行；输入、IME、滚动、焦点、权限、审批、会话恢复、流式过程、工具结果，全部在原生 Linux 桌面上发生。
 
 它把 libliui 的法连成了一条真实回路：
 
@@ -223,13 +223,9 @@ libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字�
 
 景不是 libliui 之外的第二个产品线，也不是把框架能力反向塞进 core 的理由。景的需求先回到公共法则，经过抽象与验证，再以通用能力回到框架；景专属的界面、业务和视觉留在景的应用层。
 
-景继续作为 libliui 可验证的真实应用段被使用和维护；它不再以新增功能为进度，也不把自身业务扩张当作框架目标。景不是最终产品边界，也不替 libliui 决定目标。
+拆分之后，景在独立仓库按应用自身的节奏继续演进，而 libliui 专注把公共能力做成干净的框架与公开 ABI——应用可以独立生长，法仍出自同一个框架。
 
 **景是离火烧出的真实投影；坎水是投影下面看不见的地基。**
-
-<p align="center"><img src="https://raw.githubusercontent.com/wrz1911/jing/main/docs/docs/images/jing-ui-dark.png" alt="景的深色主题界面" width="92%"></p>
-
-<p align="center"><sub>景的深色主题（「墨渊 · 青瓷」与浅色「清纸 · 青瓷」双主题，支持跟随系统亮暗）——像可以由应用生成，法仍出自同一个框架。</sub></p>
 
 **仓库拆分说明（现状）**：景的应用源码、测试、存储 schema、图标生成工具（`tools/jing-icon`）、图标资产（`assets/jing-icon`）、打包脚本与产品契约文档现已全部迁移到独立公开仓库 **[`wrz1911/jing`](https://github.com/wrz1911/jing)** 持续维护，本仓库不再构建或打包景应用，也不再保留 `LIBLIUI_BUILD_JING` 开关、`examples/jing` 或 `tests/jing`。
 
