@@ -91,54 +91,81 @@ def main() -> int:
     if not os.environ.get("WAYLAND_DISPLAY"):
         print("SKIP: no Wayland session")
         return 0
+
     with tempfile.TemporaryDirectory(prefix="libliui-jing-icon-") as folder:
-        output = os.path.join(folder, "jing-64.png")
-        completed = subprocess.run(
-            [sys.argv[1], "--size", "64", "--out", output,
-             "--quit-after-ms", "8000"],
-            timeout=30,
-            check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if completed.returncode != 0:
-            print(completed.stdout, file=sys.stderr)
-            print(completed.stderr, file=sys.stderr)
+        cases = [
+            ("app", 64, os.path.join(folder, "app-64.png")),
+            ("tray", 64, os.path.join(folder, "tray-64.png")),
+            ("app", 16, os.path.join(folder, "app-16.png")),
+        ]
+        for kind, size, path in cases:
+            completed = subprocess.run(
+                [sys.argv[1], "--kind", kind, "--size", str(size),
+                 "--out", path, ],
+                timeout=30,
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            if completed.returncode != 0 or not os.path.exists(path):
+                print(f"icon generator failed for {kind} {size}: {completed.stdout} {completed.stderr}", file=sys.stderr)
+                return 1
+
+        failures = []
+
+        def expect(cond, message):
+            if not cond:
+                failures.append(message)
+
+        # --- App icon 64x64: tiled ink base + celadon ring + warm sky + jade ridge ---
+        w, h, px = decode_rgba_png(open(cases[0][2], "rb").read())
+        expect((w, h) == (64, 64), f"app size {w}x{h}")
+        expect(pixel(px, w, 0, 0)[3] == 0, "app rounded corner must be transparent")
+        base = pixel(px, w, 32, 2)
+        expect(base[3] == 255 and base[2] > base[0] + 15 and base[0] < 40,
+               f"app top base should be dark ink-blue: {base}")
+        ring_top = pixel(px, w, 32, 12)
+        expect(ring_top[3] == 255 and ring_top[1] > ring_top[0] + 50,
+               f"top celadon ring expected: {ring_top}")
+        sky = pixel(px, w, 32, 20)
+        expect(sky[3] == 255 and sky[0] > 230 and sky[0] > sky[2] + 50,
+               f"inner upper sky should be warm gold: {sky}")
+        ridge = pixel(px, w, 32, 44)
+        expect(ridge[3] == 255 and ridge[1] > ridge[0] + 40 and ridge[1] < 160,
+               f"inner lower ridge should be deep jade: {ridge}")
+        ring_bottom = pixel(px, w, 32, 54)
+        expect(ring_bottom[3] == 255 and ring_bottom[1] > ring_bottom[0] + 60,
+               f"bottom celadon ring expected: {ring_bottom}")
+
+        # --- Tray icon 64x64: borderless ring (top center outside circle is transparent) ---
+        tw, th, tpx = decode_rgba_png(open(cases[1][2], "rb").read())
+        expect((tw, th) == (64, 64), f"tray size {tw}x{th}")
+        expect(pixel(tpx, tw, 0, 0)[3] == 0 and pixel(tpx, tw, 32, 0)[3] == 0,
+               "tray icon has no tile background outside emblem")
+        t_ring = pixel(tpx, tw, 32, 6)
+        expect(t_ring[3] == 255 and t_ring[1] > t_ring[0] + 50,
+               f"tray top celadon ring expected: {t_ring}")
+        t_sky = pixel(tpx, tw, 32, 20)
+        expect(t_sky[3] == 255 and t_sky[0] > 230 and t_sky[0] > t_sky[2] + 40,
+               f"tray sky expected warm: {t_sky}")
+        t_ridge = pixel(tpx, tw, 32, 48)
+        expect(t_ridge[3] == 255 and t_ridge[1] > t_ridge[0] + 40 and t_ridge[1] < 160,
+               f"tray ridge expected jade: {t_ridge}")
+
+        # --- Small app 16x16: must still keep warm inner and jade outer ring ---
+        sw, sh, spx = decode_rgba_png(open(cases[2][2], "rb").read())
+        expect((sw, sh) == (16, 16), f"small app size {sw}x{sh}")
+        expect(pixel(spx, sw, 0, 0)[3] == 0, "16px app corner transparent")
+        s_sky = pixel(spx, sw, 8, 5)
+        expect(s_sky[0] > s_sky[2] + 40, f"16px sky warm: {s_sky}")
+
+        if failures:
+            for message in failures:
+                print("FAIL:", message, file=sys.stderr)
             return 1
-        if not os.path.exists(output):
-            print("icon generator wrote no PNG", file=sys.stderr)
-            return 1
-        with open(output, "rb") as stream:
-            data = stream.read()
-    width, height, pixels = decode_rgba_png(data)
-    if (width, height) != (64, 64):
-        print(f"unexpected icon size {width}x{height}", file=sys.stderr)
-        return 1
-    # Transparent rounded corner.
-    if pixel(pixels, width, 0, 0)[3] != 0:
-        print("icon corner is not transparent", file=sys.stderr)
-        return 1
-    # Opaque interior with the fire trigram: top bar is warm gold.
-    top = pixel(pixels, width, 32, 17)
-    if top[3] != 255 or top[0] < top[2] + 60:
-        print(f"top trigram bar is not warm: {top}", file=sys.stderr)
-        return 1
-    # The broken middle bar keeps a dark gap at the center (离中虚).
-    gap = pixel(pixels, width, 32, 29)
-    left_middle = pixel(pixels, width, 20, 29)
-    if gap[0] > 200 or left_middle[0] < left_middle[2] + 40:
-        print(
-            f"middle broken bar layout wrong: gap={gap} left={left_middle}",
-            file=sys.stderr,
-        )
-        return 1
-    # 坎水 line at the bottom is cool blue.
-    water = pixel(pixels, width, 32, 53)
-    if water[3] != 255 or water[2] < water[0] + 20:
-        print(f"bottom water line is not blue: {water}", file=sys.stderr)
-        return 1
-    return 0
+        print("jing.icon: new framed-landscape app and borderless tray icons verified")
+        return 0
 
 
 if __name__ == "__main__":

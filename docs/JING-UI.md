@@ -25,15 +25,18 @@
 - 窗口请求服务端装饰（`DecorationMode::server_side`），由合成器显示标题栏；
   窗口以 `set_app_id("libliui-jing")` 与 `set_icon_name("libliui-jing")`
   进入桌面，与 `.desktop` 的 `Icon=libliui-jing` 共用同一套图标；
-- 应用图标：`examples/jing-icon` 用公开 Canvas API 在真实 Wayland 窗口帧里
-  画“离卦之窗”图标（夜水色圆角窗形底、暖色火光径向晕、细窗框、离卦 ☲
-  火色渐变与柔光、底部坎水线），`Window::capture_next` 回读，
-  `libliui_desktop_encode_bgra8` 导出 `assets/jing-icon/libliui-jing-<N>.png`
-  （16/22/24/32/48/64/96/128/256/512）；`scripts/render-jing-icons.sh`
-  重新生成，`scripts/install-jing-icon.sh` 安装到
+- 应用图标与托盘图标：由 `tools/jing-icon/main.cpp`（目标 `libliui_jing_icon`）
+  用公开 Canvas API（Path、多色标渐变、裁剪与 EVEN_ODD 填充）在透明 Wayland
+  窗口里矢量绘制，`Window::capture_next` 回读真实预乘 alpha 后，在预乘空间做
+  面积加权降采样并用 `libliui_desktop_encode_bgra8` 导出 straight-alpha PNG。
+  设计语言为「墨渊 · 青瓷 · 框景成象」：青瓷圆环（器 / 世界 / 外明中虚）框住
+  暖金霞光与青绿远山弧线（框中之景、日光成象，与景「墨渊 · 青瓷」主题同源）。
+  应用图标带墨渊圆角底座，导出 `assets/jing-icon/libliui-jing-<N>.png`
+  （16/22/24/32/48/64/96/128/256/512）；托盘使用同一图案的无底砖专用图标
+  `libliui-jing-tray-<N>.png`（22/32/64，内嵌到景二进制作为 `IconPixmap`
+  回退，避免深色底砖在托盘面板上糊成暗块）；`scripts/render-jing-icons.sh`
+  重新生成，`scripts/install-jing-icon.sh` 安装应用图标到
   `$XDG_DATA_HOME/icons/hicolor/<N>x<N>/apps/libliui-jing.png`；
-  托盘的 64/32/22 `IconPixmap` 回退直接解码内嵌的同一套 PNG，桌面入口、
-  窗口图标与托盘不再依赖临时绘制的占位图；
 - 三栏占满整个窗口，不再使用外圈卡片和栏间空隙；栏间用 1px 细线隔离，
   标题区也用同一条水平细线与内容分开；
 - 三栏之间支持 `Splitter` 拖拽调宽（双击把手恢复默认宽度，宽度偏好持久化到 `app_settings`，窗口拉窄时临时收缩不覆盖偏好）；右栏支持标题行 `chevron` 按钮或 World 节点 `jing.right.collapse` **一键折叠/展开**（折叠后右栏宽度归零、中栏自动占满空间，窗口右上角显示带底色 `chevron-left` 展开按钮；折叠状态存 `app_settings.right_collapsed`）；

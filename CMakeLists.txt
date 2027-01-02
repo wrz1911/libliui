@@ -2511,7 +2511,7 @@ if(LIBLIUI_BUILD_JING)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/libliui/jing)
 
     add_executable(libliui_jing_icon
-        examples/jing-icon/main.cpp)
+        tools/jing-icon/main.cpp)
     target_link_libraries(libliui_jing_icon PRIVATE
         libliui_core libliui_desktop)
     target_compile_options(libliui_jing_icon PRIVATE

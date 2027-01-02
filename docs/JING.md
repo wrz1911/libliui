@@ -480,7 +480,9 @@ Arch 打包：`packaging/arch/PKGBUILD` 是 split PKGBUILD，从仓库提交状�
 `~/.local/share/applications/libliui-jing.desktop`（`--autostart` 时同时写
 `~/.config/autostart/libliui-jing.desktop`）。`--autostart`（别名
 `--hidden`）启动后直接最小化到托盘且不发前台通知；桌面入口的
-`Icon=libliui-jing` 与窗口/托盘图标同源（见 `assets/jing-icon/`）。
+`Icon=libliui-jing` 与窗口图标同源（青瓷框景底砖图标，见 `assets/jing-icon/`）；
+托盘使用同一「框景」图案的无底砖专用 `IconPixmap`（22/32/64 内嵌 PNG）与
+`IconName=libliui-jing`。
 
 模型配置：
 

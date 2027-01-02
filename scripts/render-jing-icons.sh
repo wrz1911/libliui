@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Regenerate Jing's application icon PNGs with the public libliui Canvas path.
+# Regenerate Jing's application and tray icon PNGs with libliui_jing_icon.
 # Usage: scripts/render-jing-icons.sh [icon-binary] [output-dir]
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-binary=${1:-"$root/build/libliui_jing_icon"}
+binary=${1:-}
 out=${2:-"$root/assets/jing-icon"}
-sizes=(16 22 24 32 48 64 96 128 256 512)
 
-if [[ ! -x "$binary" ]]; then
-    echo "render-jing-icons: missing $binary (build libliui_jing_icon first)" >&2
+if [[ -z "$binary" ]]; then
+    for candidate in "$root/build/libliui_jing_icon" \
+                     "$root/build-jing-release/libliui_jing_icon" \
+                     "$root/build-jing-image/libliui_jing_icon"; do
+        if [[ -x "$candidate" ]]; then
+            binary="$candidate"
+            break
+        fi
+    done
+fi
+
+if [[ -z "$binary" || ! -x "$binary" ]]; then
+    echo "render-jing-icons: libliui_jing_icon not found; build target libliui_jing_icon first" >&2
     exit 1
 fi
-mkdir -p "$out"
-for size in "${sizes[@]}"; do
-    "$binary" --size "$size" --out "$out/libliui-jing-$size.png"
-done
+
+exec "$binary" --all --out-dir "$out"

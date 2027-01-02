@@ -1711,15 +1711,15 @@ std::string compact_token_count(std::uint64_t value) {
 }
 
 static const unsigned char jing_icon_22_png[] = {
-#embed "jing-icon/libliui-jing-22.png"
+#embed "jing-icon/libliui-jing-tray-22.png"
 };
 
 static const unsigned char jing_icon_32_png[] = {
-#embed "jing-icon/libliui-jing-32.png"
+#embed "jing-icon/libliui-jing-tray-32.png"
 };
 
 static const unsigned char jing_icon_64_png[] = {
-#embed "jing-icon/libliui-jing-64.png"
+#embed "jing-icon/libliui-jing-tray-64.png"
 };
 
 std::vector<std::uint8_t> decode_jing_icon_png(const unsigned char *png, std::size_t size) {
