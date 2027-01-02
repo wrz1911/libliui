@@ -312,6 +312,30 @@ libliui_core_application_output_name(libliui_core_application *app,
 }
 
 extern "C" libliui_result
+libliui_core_application_get_output_info(
+    libliui_core_application *app, std::uint32_t index,
+    libliui_core_output_info *out_info) {
+    if (app == nullptr || out_info == nullptr ||
+        out_info->struct_size < sizeof(*out_info)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (app->wayland == nullptr ||
+        index >= app->wayland->display.outputs().size()) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto &output = app->wayland->display.outputs()[index];
+    out_info->x = output.x;
+    out_info->y = output.y;
+    out_info->width = output.logical_width();
+    out_info->height = output.logical_height();
+    out_info->scale = output.scale;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_core_application_query_output_color(
     libliui_core_application *app, std::uint32_t index,
     libliui_core_output_color_fn callback, void *userdata) {

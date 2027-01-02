@@ -269,6 +269,39 @@ int main(int argc, char **argv) {
               last_press_y == 40.0f,
           "pointer injection reaches layer window callback");
 
+    // Output geometry enumeration + explicit output_name placement.
+    const auto output_count = application->output_count();
+    check(output_count.has_value() && *output_count >= 1,
+          "application reports at least one Wayland output");
+    if (output_count && *output_count >= 1) {
+        const auto geo = application->output_geometry(0);
+        check(geo.has_value() && geo->width > 0 && geo->height > 0 &&
+                  geo->scale >= 1,
+              "output_geometry returns logical dimensions and scale");
+        const auto name0 = application->output_name(0);
+        check(name0.has_value() && !name0->empty(),
+              "output_name returns non-empty wl_output name");
+        if (name0 && !name0->empty()) {
+            Window::LayerOptions explicit_output;
+            explicit_output.layer = LIBLIUI_CORE_LAYER_ROLE_TOP;
+            explicit_output.anchors = LIBLIUI_CORE_LAYER_ANCHOR_TOP |
+                                      LIBLIUI_CORE_LAYER_ANCHOR_LEFT;
+            explicit_output.margin_left = 16;
+            explicit_output.margin_top = 16;
+            explicit_output.output_name = std::string(*name0);
+            auto placed = Window::create_layer(
+                *application, explicit_output,
+                Window::Options{.width = 120, .height = 60, .title = ""});
+            check(placed.has_value(),
+                  "layer window accepts explicit output_name from enumeration");
+            if (placed) {
+                std::optional<Window> placed_window;
+                placed_window.emplace(std::move(*placed));
+                placed_window.reset();
+            }
+        }
+    }
+
     // Stage rendering/size verification on the event loop.
     std::vector<libliui::core::EventSource> timers;
     CaptureResult capture1;

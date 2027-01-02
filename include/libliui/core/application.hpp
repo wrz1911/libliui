@@ -219,6 +219,27 @@ public:
         return to_expected(libliui_core_application_stop(handle_));
     }
 
+    struct OutputGeometry {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t scale = 1;
+    };
+
+    [[nodiscard]] std::expected<OutputGeometry, Error>
+    output_geometry(std::uint32_t index) const {
+        libliui_core_output_info info{};
+        info.struct_size = sizeof(info);
+        const libliui_result r =
+            libliui_core_application_get_output_info(handle_, index, &info);
+        if (r != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(r));
+        }
+        return OutputGeometry{info.x, info.y, info.width, info.height,
+                              info.scale};
+    }
+
     [[nodiscard]] std::expected<void, Error>
     set_fonts(const libliui_core_font_desc &fonts) {
         return to_expected(

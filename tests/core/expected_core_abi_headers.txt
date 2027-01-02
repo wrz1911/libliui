@@ -35,6 +35,13 @@ header libliui/core/application.h
     field struct_size : uint32_t @byte=0
     field backend : uint32_t @byte=4
   struct libliui_core_event_source incomplete
+  struct libliui_core_output_info size=24 align=4
+    field struct_size : uint32_t @byte=0
+    field x : int32_t @byte=4
+    field y : int32_t @byte=8
+    field width : uint32_t @byte=12
+    field height : uint32_t @byte=16
+    field scale : uint32_t @byte=20
   typedef libliui_core_application = struct libliui_core_application
   typedef libliui_core_application_desc = struct libliui_core_application_desc
   typedef libliui_core_backend = enum libliui_core_backend
@@ -43,11 +50,13 @@ header libliui/core/application.h
   typedef libliui_core_event_flags = enum libliui_core_event_flags
   typedef libliui_core_event_source = struct libliui_core_event_source
   typedef libliui_core_fd_event_fn = void (*)(void *, uint32_t)
+  typedef libliui_core_output_info = struct libliui_core_output_info
   typedef libliui_core_task_fn = void (*)(void *)
   typedef libliui_core_timer_fn = void (*)(void *)
   function libliui_core_application_add_timer : libliui_result (libliui_core_application *, uint64_t, uint64_t, libliui_core_timer_fn, void *, libliui_core_event_source **)
   function libliui_core_application_create : libliui_result (const libliui_core_application_desc *, libliui_core_application **)
   function libliui_core_application_destroy : void (libliui_core_application *)
+  function libliui_core_application_get_output_info : libliui_result (libliui_core_application *, uint32_t, libliui_core_output_info *)
   function libliui_core_application_post : libliui_result (libliui_core_application *, libliui_core_task_fn, void *)
   function libliui_core_application_run : libliui_result (libliui_core_application *)
   function libliui_core_application_set_fonts : libliui_result (libliui_core_application *, const libliui_core_font_desc *)

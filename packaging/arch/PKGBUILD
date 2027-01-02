@@ -71,6 +71,9 @@ build() {
         -DCMAKE_C_COMPILER=clang \
         -DCMAKE_CXX_COMPILER=clang++ \
         -DBUILD_TESTING=OFF \
+        -DLIBLIUI_BUILD_IMAGE=ON \
+        -DLIBLIUI_BUILD_ICONS=ON \
+        -DLIBLIUI_BUILD_UI_FILE_PICKER=ON \
         -DLIBLIUI_BUILD_NET=ON \
         -DLIBLIUI_BUILD_UNIX=ON \
         -DLIBLIUI_BUILD_UNIXD=ON \

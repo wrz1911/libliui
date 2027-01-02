@@ -12,6 +12,12 @@
 - 协议由 `Application` 在 Wayland 显示初始化时绑定（版本上限 4）；不创建 Qt/GTK 或 X11 回退窗口。
 - 窗口内部无 xdg_surface / xdg_toplevel / xdg_popup 角色对象，无 CSD 装饰与阴影边距（`margin() == 0`）。
 - 应用拥有的状态负责决定窗口语义；框架不自动创建 layer 窗口、不猜测输入法或桌面组件配置。
+- 显示器枚举与几何：`libliui_core_application_output_count`、`output_name`（原声明于 `color.h`）
+  与 `libliui_core_application_get_output_info`（`application.h`）提供公开输出列表、名称与逻辑几何
+  （`x`/`y` 为全局逻辑坐标，`width`/`height` 为逻辑宽高）；C++ 封装对应 `Application::output_count()`、
+  `output_name(index)`、`output_geometry(index)`。调用方可按 `output_geometry` 选择包含全局锚点的输出，
+  把 `output_name` 与该输出的局部边距（全局坐标减去该输出 `x`/`y`）一起传给 layer 窗口，实现多显示器下的精确定位。
+  layer margin 是相对于所属输出的逻辑像素坐标，不是全局桌面坐标。
 
 ## 2. 公共入口
 

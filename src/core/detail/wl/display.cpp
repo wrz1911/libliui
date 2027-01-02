@@ -24,15 +24,20 @@ namespace libliui::wl {
 
     static const wl_output_listener output_listener{
         .geometry =
-            [](void *data, wl_output *out, int32_t, int32_t, int32_t, int32_t, int32_t, const char *make, const char *model, int32_t) {
-                static_cast<Display *>(data)->output_geometry(out, make, model);
+            [](void *data, wl_output *out, int32_t x, int32_t y, int32_t, int32_t, int32_t, const char *make, const char *model, int32_t transform) {
+                static_cast<Display *>(data)->output_geometry(
+                    out, x, y, transform, make, model);
             },
-        .mode = [](void *, wl_output *, uint32_t, int32_t, int32_t, int32_t) {},
+        .mode = [](void *data, wl_output *out, uint32_t flags, int32_t width, int32_t height, int32_t) {
+            static_cast<Display *>(data)->output_mode(out, flags, width, height);
+        },
         .done =
             [](void *data, wl_output *out) {
                 static_cast<Display *>(data)->output_done(out);
             },
-        .scale = [](void *, wl_output *, int32_t) {},
+        .scale = [](void *data, wl_output *out, int32_t scale) {
+            static_cast<Display *>(data)->output_scale(out, scale);
+        },
         .name =
             [](void *data, wl_output *out, const char *name) {
                 static_cast<Display *>(data)->output_name(out, name);
@@ -254,8 +259,15 @@ namespace libliui::wl {
         return it == outputs_.end() ? nullptr : &*it;
     }
 
-    void Display::output_geometry(wl_output *out, const char *make, const char *model) {
+    void Display::output_geometry(wl_output *out, int32_t x, int32_t y,
+                                  int32_t transform, const char *make,
+                                  const char *model) {
         auto *info = find_output_mut(out);
+        if (info) {
+            info->x = x;
+            info->y = y;
+            info->transform = transform >= 0 ? static_cast<uint32_t>(transform) : 0u;
+        }
         if (!info || !info->description.empty()) {
             return;
         }
@@ -270,6 +282,26 @@ namespace libliui::wl {
         }
         if (info->name.empty() && !info->description.empty()) {
             info->name = info->description;
+        }
+    }
+
+    void Display::output_mode(wl_output *out, uint32_t flags, int32_t width,
+                              int32_t height) {
+        if ((flags & WL_OUTPUT_MODE_CURRENT) == 0) {
+            return;
+        }
+        if (auto *info = find_output_mut(out)) {
+            info->mode_width = width > 0 ? static_cast<uint32_t>(width) : 0u;
+            info->mode_height = height > 0 ? static_cast<uint32_t>(height) : 0u;
+        }
+    }
+
+    void Display::output_scale(wl_output *out, int32_t scale) {
+        if (scale <= 0) {
+            return;
+        }
+        if (auto *info = find_output_mut(out)) {
+            info->scale = static_cast<uint32_t>(scale);
         }
     }
 

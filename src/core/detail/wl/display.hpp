@@ -28,6 +28,25 @@ namespace libliui::wl {
         wl_output *output = nullptr;
         std::string name;
         std::string description;
+        int32_t x = 0, y = 0;
+        uint32_t mode_width = 0, mode_height = 0;
+        uint32_t scale = 1;
+        uint32_t transform = 0;
+
+        bool swapped_axes() const {
+            return transform == WL_OUTPUT_TRANSFORM_90 ||
+                   transform == WL_OUTPUT_TRANSFORM_270 ||
+                   transform == WL_OUTPUT_TRANSFORM_FLIPPED_90 ||
+                   transform == WL_OUTPUT_TRANSFORM_FLIPPED_270;
+        }
+        uint32_t logical_width() const {
+            const uint32_t px = swapped_axes() ? mode_height : mode_width;
+            return scale ? px / scale : px;
+        }
+        uint32_t logical_height() const {
+            const uint32_t py = swapped_axes() ? mode_width : mode_height;
+            return scale ? py / scale : py;
+        }
     };
 
     // Connection, globals and the seat. Integrates the display fd into the loop.
@@ -92,7 +111,12 @@ namespace libliui::wl {
         // Registry plumbing.
         void add_output(uint32_t global_name, uint32_t ver);
         void remove_output(uint32_t global_name);
-        void output_geometry(wl_output *out, const char *make, const char *model);
+        void output_geometry(wl_output *out, int32_t x, int32_t y,
+                             int32_t transform, const char *make,
+                             const char *model);
+        void output_mode(wl_output *out, uint32_t flags, int32_t width,
+                         int32_t height);
+        void output_scale(wl_output *out, int32_t scale);
         void output_name(wl_output *out, const char *name);
         void output_description(wl_output *out, const char *desc);
         void output_done(wl_output *out);

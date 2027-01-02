@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、822 个 C 符号、252 个公开头文件。
+共 32 个共享库、823 个 C 符号、252 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -142,6 +142,7 @@ libliui_canvas_agency_sync
 libliui_core_application_add_timer
 libliui_core_application_create
 libliui_core_application_destroy
+libliui_core_application_get_output_info
 libliui_core_application_output_count
 libliui_core_application_output_name
 libliui_core_application_post

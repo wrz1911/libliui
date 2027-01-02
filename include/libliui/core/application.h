@@ -184,6 +184,34 @@ libliui_core_application_watch_color_scheme(libliui_core_application *app,
 LIBLIUI_API libliui_result
 libliui_core_event_source_cancel(libliui_core_event_source *source);
 
+/*
+ * Logical geometry of a compositor output. x/y are global logical pixels
+ * (the coordinate space used by Wayland output positions); width/height are
+ * logical content pixels derived from the current mode, scale and transform.
+ * On compositors using fractional scale without integer wl_output.scale,
+ * width/height are integer approximations; x/y remain exact.
+ */
+typedef struct libliui_core_output_info {
+    uint32_t struct_size; /* caller fills sizeof(libliui_core_output_info) */
+    int32_t x;
+    int32_t y;
+    uint32_t width;
+    uint32_t height;
+    uint32_t scale; /* integer buffer scale reported by wl_output (>= 1) */
+} libliui_core_output_info;
+
+/*
+ * Queries output `index` from the same output list as
+ * libliui_core_application_output_count / output_name. Must run on the
+ * application's event-loop thread. Returns INVALID_ARGUMENT for NULL args or
+ * out-of-range index, INVALID_STATE off the owner thread or for headless
+ * applications (with out_info left untouched).
+ */
+LIBLIUI_API libliui_result
+libliui_core_application_get_output_info(
+    libliui_core_application *application, uint32_t index,
+    libliui_core_output_info *out_info);
+
 #ifdef __cplusplus
 }
 #endif
