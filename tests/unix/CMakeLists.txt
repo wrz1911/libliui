@@ -22,3 +22,8 @@ if(Python3_Interpreter_FOUND)
             --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_unix_abi_headers.txt)
     set_tests_properties(unix.abi_headers PROPERTIES TIMEOUT 20)
 endif()
+
+add_executable(libliui_unix_public_proc_journal_test public_process_journal_test.cpp)
+target_link_libraries(libliui_unix_public_proc_journal_test PRIVATE libliui_unix)
+libliui_add_test(NAME unix.process_journal_public COMMAND libliui_unix_public_proc_journal_test)
+set_tests_properties(unix.process_journal_public PROPERTIES TIMEOUT 20)

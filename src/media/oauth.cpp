@@ -1,5 +1,5 @@
 #include "libliui/media/oauth.h"
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 
 #include <algorithm>
 #include <array>

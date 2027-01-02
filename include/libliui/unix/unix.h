@@ -309,6 +309,10 @@ libliui_unix_client_set_timeout_ms(libliui_unix_client *client,
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_client_reconnect(libliui_unix_client *client);
 
+/* Disable libliui_unix's built-in default cgroup when the caller manages
+ * cgroups itself (pass 1 to re-enable). */
+LIBLIUI_UNIX_API void libliui_unix_shell_set_builtin_cgroup_enabled(int enabled);
+
 #ifdef __cplusplus
 }
 #endif

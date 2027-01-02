@@ -1,0 +1,9 @@
+libliui_log_async_stats_get
+libliui_log_configure_async_for_test
+libliui_log_context_enter
+libliui_log_context_leave
+libliui_log_flush
+libliui_log_min_level_get
+libliui_log_min_level_set
+libliui_log_shutdown
+libliui_log_write_message

@@ -288,7 +288,6 @@ set_property(TARGET libliui_core APPEND PROPERTY
 # shared wrapper and the optional self-contained static core archive.
 set(LIBLIUI_CORE_INTERNAL_SOURCES
     src/core/detail/core/loop.cpp
-    src/core/detail/core/log.cpp
     src/core/detail/core/system_appearance.cpp
     src/core/detail/core/utf8.cpp
     src/core/detail/gfx/context.cpp
@@ -321,6 +320,7 @@ set_target_properties(libliui_core_internal_objects PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON)
 target_include_directories(libliui_core_internal_objects PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+target_include_directories(libliui_core_internal_objects PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(libliui_core_internal_objects PUBLIC cxx_std_26)
 target_compile_options(libliui_core_internal_objects PRIVATE
     -Wno-missing-field-initializers
@@ -374,6 +374,7 @@ set_target_properties(libliui_agency_internal PROPERTIES POSITION_INDEPENDENT_CO
 target_include_directories(libliui_agency_internal PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(libliui_agency_internal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(libliui_agency_internal PUBLIC cxx_std_26)
 target_compile_options(libliui_agency_internal PRIVATE
     -Wno-missing-field-initializers
@@ -434,15 +435,51 @@ if(LIBLIUI_BUILD_STATIC)
         PUBLIC nlohmann_json::nlohmann_json)
 endif()
 
-# Internal static archive used by the shared core and by the in-tree UI layer.
-# R12（NT-09）：自包含异步日志内部支持（把 log.cpp 编进消费目标自身，避免依赖 libliui_core.so 内的 hidden C++ 符号）。
-add_library(libliui_log_internal INTERFACE)
-target_sources(libliui_log_internal INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail/core/log.cpp)
-target_include_directories(libliui_log_internal INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
-target_link_libraries(libliui_log_internal INTERFACE
-    PkgConfig::SYSTEMD Threads::Threads)
+# Public structured asynchronous logging shared library (one queue/context per process).
+add_library(libliui_log SHARED
+    src/core/log.cpp)
+add_library(libliui::log ALIAS libliui_log)
+set_target_properties(libliui_log PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+    EXPORT_NAME log
+    OUTPUT_NAME libliui_log
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+target_compile_features(libliui_log PUBLIC cxx_std_26)
+target_compile_definitions(libliui_log PRIVATE LIBLIUI_CORE_BUILD=1)
+target_include_directories(libliui_log
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+target_link_libraries(libliui_log PUBLIC Threads::Threads PRIVATE PkgConfig::SYSTEMD)
+target_link_options(libliui_log PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/core/libliui_log.map")
+set_property(TARGET libliui_log APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/libliui_log.map")
+
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_log_static STATIC
+        src/core/log.cpp)
+    add_library(libliui::log_static ALIAS libliui_log_static)
+    set_target_properties(libliui_log_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME log_static
+        OUTPUT_NAME libliui_log
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(libliui_log_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_log_static PRIVATE LIBLIUI_CORE_BUILD=1)
+    target_include_directories(libliui_log_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+    target_link_libraries(libliui_log_static PUBLIC Threads::Threads PRIVATE PkgConfig::SYSTEMD)
+endif()
 
 add_library(libliui_core_internal STATIC
     $<TARGET_OBJECTS:libliui_core_internal_objects>)
@@ -452,7 +489,7 @@ target_include_directories(libliui_core_internal PUBLIC
     ${PROTOCOL_OUT})
 target_compile_features(libliui_core_internal PUBLIC cxx_std_26)
 target_link_libraries(libliui_core_internal
-    PUBLIC
+    PUBLIC libliui_log
         PkgConfig::SYSTEMD
         PkgConfig::WAYLAND_CLIENT
         PkgConfig::XKBCOMMON
@@ -483,7 +520,7 @@ target_sources(libliui_core PRIVATE
     src/core/font.cpp)
 target_include_directories(libliui_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
-target_link_libraries(libliui_core PRIVATE libliui_core_internal)
+target_link_libraries(libliui_core PUBLIC libliui_log PRIVATE libliui_core_internal)
 target_compile_options(libliui_core PRIVATE
     -Wno-missing-field-initializers
     -Wno-keyword-macro
@@ -533,6 +570,7 @@ if(LIBLIUI_BUILD_STATIC)
         -Wno-keyword-macro
         -Wno-c23-extensions)
     target_link_libraries(libliui_core_static
+        PUBLIC libliui_log_static
         PRIVATE
             PkgConfig::SYSTEMD
             PkgConfig::WAYLAND_CLIENT
@@ -775,7 +813,8 @@ endif()
 # Optional application composition root: owns a World, optional server and
 # optional AT-SPI projection, and drives their UI-thread tick.
 add_library(libliui_agency_host SHARED
-    src/agency_host/host.cpp)
+    src/agency_host/host.cpp
+    src/agency_host/frame_snapshot.cpp)
 add_library(libliui::agency_host ALIAS libliui_agency_host)
 set_target_properties(libliui_agency_host PROPERTIES
     CXX_VISIBILITY_PRESET hidden
@@ -793,6 +832,10 @@ target_include_directories(libliui_agency_host
 target_link_libraries(libliui_agency_host
     PUBLIC libliui_agency
     PRIVATE libliui_agency_atspi)
+if(LIBLIUI_BUILD_IMAGE)
+    target_link_libraries(libliui_agency_host PRIVATE libliui_image)
+    target_compile_definitions(libliui_agency_host PRIVATE LIBLIUI_AGENCY_HOST_HAS_IMAGE=1)
+endif()
 target_link_options(libliui_agency_host PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/agency_host/libliui_agency_host.map")
 set_property(TARGET libliui_agency_host APPEND PROPERTY
@@ -800,7 +843,8 @@ set_property(TARGET libliui_agency_host APPEND PROPERTY
 
 if(LIBLIUI_BUILD_STATIC)
     add_library(libliui_agency_host_static STATIC
-        src/agency_host/host.cpp)
+        src/agency_host/host.cpp
+        src/agency_host/frame_snapshot.cpp)
     add_library(libliui::agency_host_static ALIAS
         libliui_agency_host_static)
     set_target_properties(libliui_agency_host_static PROPERTIES
@@ -819,6 +863,14 @@ if(LIBLIUI_BUILD_STATIC)
     target_link_libraries(libliui_agency_host_static
         PUBLIC libliui::agency_static
         PRIVATE libliui::agency_atspi_static)
+    if(LIBLIUI_BUILD_IMAGE)
+        if(TARGET libliui_image_static)
+            target_link_libraries(libliui_agency_host_static PRIVATE libliui_image_static)
+        else()
+            target_link_libraries(libliui_agency_host_static PRIVATE libliui_image)
+        endif()
+        target_compile_definitions(libliui_agency_host_static PRIVATE LIBLIUI_AGENCY_HOST_HAS_IMAGE=1)
+    endif()
 endif()
 
 # Optional projection from the existing UI accessibility snapshot into Agency
@@ -1170,7 +1222,9 @@ if(LIBLIUI_BUILD_UNIX)
     add_library(libliui_unix SHARED
         src/unix/unix.cpp
         src/unix/client.cpp
-        src/unix/file.cpp)
+        src/unix/file.cpp
+        src/unix/process.cpp
+        src/unix/journal.cpp)
     add_library(libliui::unix ALIAS libliui_unix)
     set_target_properties(libliui_unix PROPERTIES
         CXX_VISIBILITY_PRESET hidden
@@ -1178,7 +1232,7 @@ if(LIBLIUI_BUILD_UNIX)
         EXPORT_NAME unix
         OUTPUT_NAME libliui_unix
         VERSION ${PROJECT_VERSION}
-        SOVERSION 1)
+        SOVERSION 2)
     target_compile_features(libliui_unix PUBLIC cxx_std_26)
     target_compile_definitions(libliui_unix PRIVATE
         LIBLIUI_UNIX_BUILD=1
@@ -1190,7 +1244,7 @@ if(LIBLIUI_BUILD_UNIX)
         PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_unix PRIVATE
-        nlohmann_json::nlohmann_json)
+        nlohmann_json::nlohmann_json PkgConfig::SYSTEMD)
     target_link_options(libliui_unix PRIVATE
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/unix/libliui_unix.map")
     set_property(TARGET libliui_unix APPEND PROPERTY
@@ -1200,7 +1254,9 @@ if(LIBLIUI_BUILD_UNIX)
         add_library(libliui_unix_static STATIC
             src/unix/unix.cpp
             src/unix/client.cpp
-            src/unix/file.cpp)
+            src/unix/file.cpp
+            src/unix/process.cpp
+            src/unix/journal.cpp)
         add_library(libliui::unix_static ALIAS libliui_unix_static)
         set_target_properties(libliui_unix_static PROPERTIES
             CXX_VISIBILITY_PRESET hidden
@@ -1219,7 +1275,7 @@ if(LIBLIUI_BUILD_UNIX)
             PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
         target_link_libraries(libliui_unix_static
-            PUBLIC nlohmann_json::nlohmann_json)
+            PUBLIC nlohmann_json::nlohmann_json PRIVATE PkgConfig::SYSTEMD)
     endif()
 endif()
 
@@ -2303,6 +2359,7 @@ target_link_libraries(libliui_agency_window_render_demo PRIVATE
     libliui_agency libliui_core libliui_ui Threads::Threads)
 target_include_directories(libliui_agency_window_render_demo PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+target_include_directories(libliui_agency_window_render_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(libliui_agency_window_render_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)
@@ -2414,7 +2471,7 @@ if(LIBLIUI_BUILD_JING)
         PkgConfig::DESKTOP_TURBOJPEG
         nlohmann_json::nlohmann_json
         SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
-        PkgConfig::SYSTEMD Threads::Threads libliui_log_internal)
+        PkgConfig::SYSTEMD Threads::Threads libliui_log)
     target_include_directories(libliui_jing_session_runtime_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
@@ -2564,7 +2621,7 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_jing_execution_facade_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
-        Threads::Threads libliui_log_internal)
+        Threads::Threads libliui_log)
     libliui_add_test(NAME jing.execution_store_facade COMMAND libliui_jing_execution_facade_test)
     set_tests_properties(jing.execution_store_facade PROPERTIES TIMEOUT 30 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -2745,7 +2802,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/storage_capabilities.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_stress_r12 PRIVATE
-        libliui_log_internal
+        libliui_log
         libliui_unix libliui_net libliui_desktop PNG::PNG
         PkgConfig::DESKTOP_TURBOJPEG
         nlohmann_json::nlohmann_json
@@ -2776,21 +2833,21 @@ if(LIBLIUI_BUILD_JING)
     target_include_directories(libliui_jing_reconcile_r12_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     target_link_libraries(libliui_jing_reconcile_r12_test PRIVATE
-        libliui_log_internal
+        libliui_log
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
     libliui_add_test(NAME jing.usage_backup_r12 COMMAND libliui_jing_reconcile_r12_test)
     set_tests_properties(jing.usage_backup_r12 PROPERTIES TIMEOUT 30)
     # R12：为编译 session_store/model_runner 的目标注入自包含异步日志 log.cpp
-    target_link_libraries(libliui_jing_agent_test PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing_session_test PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing_storage_r9_test PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing_state_backup_test PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing_backup_agent_test PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing_memory_test PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing_job_test PRIVATE libliui_log_internal)
-    target_link_libraries(libliui_jing_snapshot_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_agent_test PRIVATE libliui_log)
+    target_link_libraries(libliui_jing PRIVATE libliui_log)
+    target_link_libraries(libliui_jing_session_test PRIVATE libliui_log)
+    target_link_libraries(libliui_jing_storage_r9_test PRIVATE libliui_log)
+    target_link_libraries(libliui_jing_state_backup_test PRIVATE libliui_log)
+    target_link_libraries(libliui_jing_backup_agent_test PRIVATE libliui_log)
+    target_link_libraries(libliui_jing_memory_test PRIVATE libliui_log)
+    target_link_libraries(libliui_jing_job_test PRIVATE libliui_log)
+    target_link_libraries(libliui_jing_snapshot_test PRIVATE libliui_log)
 endif()
 
 if(LIBLIUI_BUILD_UNIXD)
@@ -2798,12 +2855,11 @@ if(LIBLIUI_BUILD_UNIXD)
         message(FATAL_ERROR "LIBLIUI_BUILD_UNIXD requires LIBLIUI_BUILD_UNIX")
     endif()
     add_executable(libliui_unixd
-        src/unixd/main.cpp
-        src/unix/process.cpp
-        examples/jing/journal_query.cpp)
+        src/unixd/main.cpp)
     target_include_directories(libliui_unixd PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
         ${CMAKE_CURRENT_SOURCE_DIR}/src/unix)
+target_include_directories(libliui_unixd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(libliui_unixd PRIVATE
         libliui_unix nlohmann_json::nlohmann_json Threads::Threads
         PkgConfig::SYSTEMD)
@@ -2812,7 +2868,7 @@ if(LIBLIUI_BUILD_UNIXD)
         -Wno-missing-designated-field-initializers)
 endif()
 
-set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_agency_host libliui_ui_agency libliui_canvas_agency)
+set(LIBLIUI_INSTALL_TARGETS libliui_log libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_agency_host libliui_ui_agency libliui_canvas_agency)
 if(LIBLIUI_BUILD_STATIC)
     list(APPEND LIBLIUI_INSTALL_TARGETS
         libliui_agency_static libliui_agency_atspi_static
@@ -3004,7 +3060,7 @@ if(LIBLIUI_BUILD_UI_FILE_PICKER)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
-    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_core_static libliui_ui_static)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_log_static libliui_core_static libliui_ui_static)
 endif()
 install(TARGETS ${LIBLIUI_INSTALL_TARGETS}
     EXPORT libliuiTargets

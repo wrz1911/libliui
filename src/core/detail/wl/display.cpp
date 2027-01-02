@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <string_view>
 
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 #include "core/loop.hpp"
 #include "wl/clipboard.hpp"
 #include "wl/input.hpp"

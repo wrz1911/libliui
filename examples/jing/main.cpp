@@ -60,7 +60,7 @@
 #include <png.h>
 
 #include "agent.hpp"
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 #include "backup_agent.hpp"
 #include "backup.hpp"
 #include "deepseek_account.hpp"

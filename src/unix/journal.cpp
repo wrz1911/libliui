@@ -1,4 +1,7 @@
-#include "journal_query.hpp"
+#include "journal_impl.hpp"
+#include <libliui/unix/journal.h>
+#include <libliui/unix/unix.h>
+#include <cstdlib>
 
 #include <algorithm>
 #include <cctype>
@@ -817,3 +820,125 @@ std::string journal_result_json(const JournalResult &result) {
 }
 
 } // namespace jing
+
+namespace {
+
+char *dup_jstr(const std::string &s) {
+    char *p = static_cast<char *>(std::malloc(s.size() + 1u));
+    if (p != nullptr) {
+        std::memcpy(p, s.data(), s.size());
+        p[s.size()] = '\0';
+    }
+    return p;
+}
+
+std::string jstr(const char *s) { return s != nullptr ? std::string(s) : std::string(); }
+
+} // namespace
+
+extern "C" {
+
+libliui_result libliui_unix_journal_query_run(const libliui_unix_journal_query *query,
+                                              libliui_unix_journal_result *out_result,
+                                              char **out_error_message) {
+    if (out_error_message != nullptr) *out_error_message = nullptr;
+    if (query == nullptr || out_result == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    std::memset(out_result, 0, sizeof(*out_result));
+    jing::JournalQuery jq{};
+    jq.scope = query->scope != nullptr && query->scope[0] != '\0' ? jstr(query->scope) : "system";
+    jq.boot = jstr(query->boot);
+    jq.since = jstr(query->since);
+    jq.until = jstr(query->until);
+    jq.unit = jstr(query->unit);
+    jq.comm = jstr(query->comm);
+    jq.query = jstr(query->query);
+    jq.pid = query->pid;
+    jq.priority = query->priority;
+    jq.limit = query->limit;
+    jq.timeout_ms = query->timeout_ms;
+    auto result = jing::query_journal(jq);
+    if (!result.has_value()) {
+        if (out_error_message != nullptr) *out_error_message = dup_jstr(result.error());
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto &r = *result;
+    out_result->count = r.entries.size();
+    out_result->truncated = r.truncated;
+    out_result->timed_out = r.timed_out;
+    out_result->current_boot_id = dup_jstr(r.current_boot_id);
+    out_result->source = dup_jstr(r.source);
+    out_result->log_file = dup_jstr(r.log_file);
+    if (!r.entries.empty()) {
+        out_result->entries = static_cast<libliui_unix_journal_entry *>(
+            std::calloc(r.entries.size(), sizeof(libliui_unix_journal_entry)));
+        if (out_result->entries == nullptr) {
+            libliui_unix_journal_result_destroy(out_result);
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        for (size_t i = 0; i < r.entries.size(); ++i) {
+            const auto &e = r.entries[i];
+            auto &d = out_result->entries[i];
+            d.realtime_usec = e.realtime_usec;
+            d.pid = e.pid;
+            d.priority = e.priority;
+            d.message_truncated = e.message_truncated;
+            d.timestamp = dup_jstr(e.timestamp);
+            d.boot_id = dup_jstr(e.boot_id);
+            d.comm = dup_jstr(e.comm);
+            d.system_unit = dup_jstr(e.system_unit);
+            d.user_unit = dup_jstr(e.user_unit);
+            d.identifier = dup_jstr(e.identifier);
+            d.message = dup_jstr(e.message);
+            d.session_id = dup_jstr(e.session_id);
+            d.turn_id = dup_jstr(e.turn_id);
+            d.request_id = dup_jstr(e.request_id);
+            d.module = dup_jstr(e.module);
+        }
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+void libliui_unix_journal_result_destroy(libliui_unix_journal_result *result) {
+    if (result == nullptr) return;
+    for (size_t i = 0; i < result->count; ++i) {
+        auto &e = result->entries[i];
+        std::free(e.timestamp); std::free(e.boot_id); std::free(e.comm);
+        std::free(e.system_unit); std::free(e.user_unit); std::free(e.identifier);
+        std::free(e.message); std::free(e.session_id); std::free(e.turn_id);
+        std::free(e.request_id); std::free(e.module);
+    }
+    std::free(result->entries);
+    std::free(result->current_boot_id);
+    std::free(result->source);
+    std::free(result->log_file);
+    std::memset(result, 0, sizeof(*result));
+}
+
+libliui_result libliui_unix_journal_result_json(const libliui_unix_journal_result *result, char **out_json) {
+    if (result == nullptr || out_json == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    jing::JournalResult r{};
+    r.truncated = result->truncated;
+    r.timed_out = result->timed_out;
+    r.current_boot_id = jstr(result->current_boot_id);
+    r.source = jstr(result->source);
+    r.log_file = jstr(result->log_file);
+    for (size_t i = 0; i < result->count; ++i) {
+        const auto &e = result->entries[i];
+        jing::JournalEntry je;
+        je.realtime_usec = e.realtime_usec; je.pid = e.pid; je.priority = e.priority;
+        je.message_truncated = e.message_truncated;
+        je.timestamp = jstr(e.timestamp); je.boot_id = jstr(e.boot_id);
+        je.comm = jstr(e.comm); je.system_unit = jstr(e.system_unit);
+        je.user_unit = jstr(e.user_unit); je.identifier = jstr(e.identifier);
+        je.message = jstr(e.message); je.session_id = jstr(e.session_id);
+        je.turn_id = jstr(e.turn_id); je.request_id = jstr(e.request_id);
+        je.module = jstr(e.module);
+        r.entries.push_back(std::move(je));
+    }
+    char *copy = dup_jstr(jing::journal_result_json(r));
+    if (copy == nullptr) return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    *out_json = copy;
+    return LIBLIUI_RESULT_OK;
+}
+
+} // extern "C"

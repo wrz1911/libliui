@@ -2,7 +2,8 @@
 // Source: https://github.com/huxint/lyren (reference commit f1760fbb8da774f95e0cb39ff081160d7a2abad6); MIT License.
 // Modified for libliui; see NOTICE.md, docs/PROVENANCE.md and licenses/lyren-MIT.txt.
 
-#include "core/log.hpp"
+#include "log_impl.hpp"
+#include <libliui/core/log.h>
 
 #include <systemd/sd-daemon.h>
 #include <systemd/sd-id128.h>
@@ -417,6 +418,8 @@ thread_local TlsContext t_ctx;
 
 } // namespace
 
+std::atomic<Level> min_level{Level::info};
+
 ContextScope::ContextScope(std::string_view session_id,
                            std::string_view turn_id,
                            std::string_view request_id)
@@ -566,3 +569,94 @@ AsyncStats async_stats() {
 }
 
 } // namespace libliui::log
+
+
+extern "C" {
+
+libliui_result libliui_log_write_message(int level, const char *module,
+                                         const char *message, size_t message_len) {
+    if (level < LIBLIUI_LOG_LEVEL_DEBUG || level > LIBLIUI_LOG_LEVEL_ERROR ||
+        (message == nullptr && message_len != 0)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto lvl = static_cast<libliui::log::Level>(level);
+    try {
+        if (module != nullptr && module[0] != '\0') {
+            libliui::log::write_module(lvl, module,
+                                       std::string_view(message != nullptr ? message : "", message_len));
+        } else {
+            libliui::log::write(lvl, std::string_view(message != nullptr ? message : "", message_len));
+        }
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+int libliui_log_min_level_get(void) {
+    return static_cast<int>(libliui::log::min_level.load(std::memory_order_relaxed));
+}
+
+libliui_result libliui_log_min_level_set(int level) {
+    if (level < LIBLIUI_LOG_LEVEL_DEBUG || level > LIBLIUI_LOG_LEVEL_ERROR) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui::log::min_level.store(static_cast<libliui::log::Level>(level), std::memory_order_relaxed);
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result libliui_log_flush(uint32_t timeout_ms) {
+    libliui::log::flush_async(timeout_ms);
+    return LIBLIUI_RESULT_OK;
+}
+
+void libliui_log_shutdown(void) {
+    libliui::log::shutdown_async();
+}
+
+void libliui_log_configure_async_for_test(bool force_journal, bool pause_consumer,
+                                          double rate_per_sec, size_t burst) {
+    libliui::log::configure_async_for_test(force_journal, pause_consumer, rate_per_sec, burst);
+}
+
+libliui_result libliui_log_async_stats_get(libliui_log_async_stats *out_stats) {
+    if (out_stats == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto s = libliui::log::async_stats();
+    libliui_log_async_stats out{};
+    out.enqueued = s.enqueued;
+    out.written_journal = s.written_journal;
+    out.written_stderr = s.written_stderr;
+    out.dropped_low = s.dropped_low;
+    out.ratelimited = s.ratelimited;
+    out.sync_overflow_warn_error = s.sync_overflow_warn_error;
+    out.journal_errors = s.journal_errors;
+    out.suppressed_summary_emitted = s.suppressed_summary_emitted;
+    out.journal_active = s.journal_active;
+    out.consumer_paused = s.consumer_paused;
+    out.ring_capacity = s.ring_capacity;
+    out.ring_used = s.ring_used;
+    *out_stats = out;
+    return LIBLIUI_RESULT_OK;
+}
+
+void *libliui_log_context_enter(const char *session_id, size_t session_len,
+                                const char *turn_id, size_t turn_len,
+                                const char *request_id, size_t request_len) {
+    try {
+        auto *heap_scope = new libliui::log::ContextScope(
+            session_id != nullptr ? std::string_view(session_id, session_len) : std::string_view{},
+            turn_id != nullptr ? std::string_view(turn_id, turn_len) : std::string_view{},
+            request_id != nullptr ? std::string_view(request_id, request_len) : std::string_view{});
+        return heap_scope;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void libliui_log_context_leave(void *handle) {
+    delete static_cast<libliui::log::ContextScope *>(handle);
+}
+
+} // extern "C"

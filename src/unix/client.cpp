@@ -9,7 +9,7 @@
 #include "libliui/unix/unix.h"
 #include "libliui/unix/file.h"
 #include "wire_protocol.hpp"
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 
 #include <nlohmann/json.hpp>
 

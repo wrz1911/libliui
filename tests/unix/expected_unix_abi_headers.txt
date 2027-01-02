@@ -3,6 +3,8 @@
 headers:
   libliui/unix/export.h
   libliui/unix/file.h
+  libliui/unix/journal.h
+  libliui/unix/process.h
   libliui/unix/unix.h
 header libliui/unix/file.h
   enum libliui_unix_file_kind underlying=unsigned int size=4 align=4
@@ -61,6 +63,71 @@ header libliui/unix/file.h
   function libliui_unix_file_sync : libliui_result (libliui_unix_file *, _Bool)
   function libliui_unix_file_truncate : libliui_result (libliui_unix_file *, uint64_t)
   function libliui_unix_file_write : libliui_result (libliui_unix_file *, uint64_t, const uint8_t *, uint32_t, uint32_t *)
+header libliui/unix/journal.h
+  struct libliui_unix_journal_entry size=112 align=8
+    field realtime_usec : uint64_t @byte=0
+    field pid : int32_t @byte=8
+    field priority : int32_t @byte=12
+    field message_truncated : _Bool @byte=16
+    field timestamp : char * @byte=24
+    field boot_id : char * @byte=32
+    field comm : char * @byte=40
+    field system_unit : char * @byte=48
+    field user_unit : char * @byte=56
+    field identifier : char * @byte=64
+    field message : char * @byte=72
+    field session_id : char * @byte=80
+    field turn_id : char * @byte=88
+    field request_id : char * @byte=96
+    field module : char * @byte=104
+  struct libliui_unix_journal_query size=80 align=8
+    field scope : const char * @byte=0
+    field boot : const char * @byte=8
+    field since : const char * @byte=16
+    field until : const char * @byte=24
+    field unit : const char * @byte=32
+    field comm : const char * @byte=40
+    field query : const char * @byte=48
+    field pid : int32_t @byte=56
+    field priority : int32_t @byte=60
+    field limit : size_t @byte=64
+    field timeout_ms : int64_t @byte=72
+  struct libliui_unix_journal_result size=48 align=8
+    field entries : libliui_unix_journal_entry * @byte=0
+    field count : size_t @byte=8
+    field truncated : _Bool @byte=16
+    field timed_out : _Bool @byte=17
+    field current_boot_id : char * @byte=24
+    field source : char * @byte=32
+    field log_file : char * @byte=40
+  typedef libliui_unix_journal_entry = struct libliui_unix_journal_entry
+  typedef libliui_unix_journal_query = struct libliui_unix_journal_query
+  typedef libliui_unix_journal_result = struct libliui_unix_journal_result
+  function libliui_unix_journal_query_run : libliui_result (const libliui_unix_journal_query *, libliui_unix_journal_result *, char **)
+  function libliui_unix_journal_result_destroy : void (libliui_unix_journal_result *)
+  function libliui_unix_journal_result_json : libliui_result (const libliui_unix_journal_result *, char **)
+header libliui/unix/process.h
+  struct libliui_unix_process_info size=88 align=8
+    field struct_size : uint32_t @byte=0
+    field pid : int32_t @byte=4
+    field ppid : int32_t @byte=8
+    field pgrp : int32_t @byte=12
+    field threads : uint64_t @byte=16
+    field start_time : uint64_t @byte=24
+    field virtual_bytes : uint64_t @byte=32
+    field rss_pages : int64_t @byte=40
+    field state : char * @byte=48
+    field comm : char * @byte=56
+    field cmdline : char * @byte=64
+    field exe : char * @byte=72
+    field cwd : char * @byte=80
+  typedef libliui_unix_process_info = struct libliui_unix_process_info
+  function libliui_unix_process_info_destroy : void (libliui_unix_process_info *)
+  function libliui_unix_process_info_json : libliui_result (const libliui_unix_process_info *, char **)
+  function libliui_unix_process_list : libliui_result (size_t, libliui_unix_process_info **, size_t *)
+  function libliui_unix_process_list_destroy : void (libliui_unix_process_info *, size_t)
+  function libliui_unix_process_read : libliui_result (int32_t, libliui_unix_process_info *)
+  function libliui_unix_process_tree_json : libliui_result (int32_t, size_t, char **)
 header libliui/unix/unix.h
   enum libliui_unix_stream_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UNIX_STREAM_STDOUT = 0
@@ -127,4 +194,5 @@ header libliui/unix/unix.h
   function libliui_unix_shell_run_stream : libliui_result (const char *, uint32_t, uint32_t, libliui_unix_shell_stream_fn, void *, libliui_unix_run_result *)
   function libliui_unix_shell_run_stream_ex : libliui_result (const char *, uint32_t, uint32_t, libliui_unix_shell_stream_fn, void *, libliui_unix_shell_continue_fn, void *, libliui_unix_run_result *)
   function libliui_unix_shell_run_stream_io : libliui_result (const char *, uint32_t, uint32_t, int32_t, libliui_unix_shell_stream_fn, void *, libliui_unix_shell_continue_fn, void *, libliui_unix_shell_started_fn, void *, libliui_unix_run_result *)
+  function libliui_unix_shell_set_builtin_cgroup_enabled : void (int)
   function libliui_unix_text_destroy : void (char *)

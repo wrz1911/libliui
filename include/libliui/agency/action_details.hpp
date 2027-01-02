@@ -1,6 +1,6 @@
 #pragma once
-// Internal header-only helper: standard action argument schemas for LAP 0.3.
-// Zero public ABI; shared by libliui_ui_agency and Jing node projections.
+// Public header-only standard action argument schemas (LAP 0.3).
+// Shared by libliui UI projection and external host applications.
 
 #include <array>
 #include <cstdint>
@@ -9,7 +9,7 @@
 
 #include "libliui/agency/agency.h"
 
-namespace libliui::agency::detail {
+namespace libliui::agency {
 
 struct StandardActionMeta {
     const char *description;
@@ -106,4 +106,4 @@ private:
     }
 };
 
-} // namespace libliui::agency::detail
+} // namespace libliui::agency

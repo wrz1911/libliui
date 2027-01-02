@@ -6,6 +6,7 @@ set_tests_properties(core.c_abi PROPERTIES ENVIRONMENT
     "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
 add_executable(libliui_core_base64_test base64_test.cpp)
+target_include_directories(libliui_core_base64_test PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_include_directories(libliui_core_base64_test PRIVATE
     ${PROJECT_SOURCE_DIR}/src/core/detail)
 libliui_add_test(NAME core.base64 COMMAND libliui_core_base64_test)
@@ -242,7 +243,7 @@ target_link_libraries(libliui_agency_r11_test PRIVATE
 target_include_directories(libliui_agency_r11_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/core/detail)
 add_executable(libliui_log_r12_test log_r12_test.cpp)
-target_link_libraries(libliui_log_r12_test PRIVATE libliui_log_internal Threads::Threads)
+target_link_libraries(libliui_log_r12_test PRIVATE libliui_log Threads::Threads)
 target_compile_features(libliui_log_r12_test PRIVATE cxx_std_26)
 libliui_add_test(NAME core.log_r12 COMMAND libliui_log_r12_test)
 set_tests_properties(core.log_r12 PROPERTIES TIMEOUT 30)
@@ -379,6 +380,14 @@ add_executable(libliui_core_color_scheme_test test_color_scheme_api.cpp)
 target_link_libraries(libliui_core_color_scheme_test PRIVATE libliui_core)
 libliui_add_test(NAME core.color_scheme_api COMMAND libliui_core_color_scheme_test)
 set_tests_properties(core.color_scheme_api PROPERTIES TIMEOUT 15)
+
+libliui_add_test(NAME core.log_abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_log>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_log_abi.txt
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
+set_tests_properties(core.log_abi_symbols PROPERTIES TIMEOUT 10)
 
 libliui_add_test(NAME core.abi_symbols
     COMMAND ${CMAKE_COMMAND}

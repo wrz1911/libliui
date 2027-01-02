@@ -9,7 +9,7 @@
 #include <turbojpeg.h>
 
 #include <libliui/desktop/desktop.h>
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 #include "core/log.hpp"
 #include "kimi_batch.hpp"
 #include "journal_query.hpp"

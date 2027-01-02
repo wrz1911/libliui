@@ -29,7 +29,5 @@ LIBLIUI_UNIX_INTERNAL_API void libliui_unix_internal_set_cgroup_hooks(
     libliui_unix_internal_cg_release_fn release_fn,
     void *userdata);
 
-// 调用方（如景 Agent 本地沙箱）已自行管理 cgroup 时关闭 libliui_unix 内置默认 cgroup。
-LIBLIUI_UNIX_INTERNAL_API void libliui_unix_internal_set_builtin_cgroup_enabled(int enabled);
 
 }

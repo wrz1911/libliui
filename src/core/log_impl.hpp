@@ -17,7 +17,7 @@ namespace libliui::log {
         warn,
         error
     };
-    inline std::atomic<Level> min_level{Level::info};
+    extern std::atomic<Level> min_level;
 
     // R12（NT-09）：内部异步日志统计（不导出公共 C ABI）。
     struct AsyncStats {

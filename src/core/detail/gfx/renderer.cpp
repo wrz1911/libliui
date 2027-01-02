@@ -10,7 +10,7 @@
 #include <experimental/scope>
 #include <utility>
 
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 
 namespace libliui::gfx {
 

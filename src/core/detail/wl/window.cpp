@@ -16,7 +16,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 #include "wl/display.hpp"
 
 namespace libliui::wl {

@@ -1996,7 +1996,7 @@ extern "C" void libliui_unix_internal_set_cgroup_hooks(
     g_cgroup_hooks.userdata = userdata;
 }
 
-extern "C" void libliui_unix_internal_set_builtin_cgroup_enabled(int enabled) {
+extern "C" LIBLIUI_UNIX_API void libliui_unix_shell_set_builtin_cgroup_enabled(int enabled) {
     g_cgroup_hooks.builtin_enabled.store(enabled != 0, std::memory_order_relaxed);
 }
 

@@ -6,7 +6,7 @@
 #include "app_remote_client.hpp"
 #include "app_rpc_server.hpp"
 #include "jing_app_state.hpp"
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 #include <libliui/unix/unix.hpp>
 #include <libliui/desktop/desktop.h>
 #include <libliui/tray/tray.h>

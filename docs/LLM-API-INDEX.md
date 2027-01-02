@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 33 个共享库、832 个 C 符号、255 个公开头文件。
+共 34 个共享库、859 个 C 符号、263 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -110,6 +110,15 @@ libliui_agency_host_decide_authorization
 libliui_agency_host_destroy
 libliui_agency_host_disconnect_all
 libliui_agency_host_disconnect_client
+libliui_agency_host_frame_snapshot_attached
+libliui_agency_host_frame_snapshot_create
+libliui_agency_host_frame_snapshot_destroy
+libliui_agency_host_frame_snapshot_detach
+libliui_agency_host_frame_snapshot_generation
+libliui_agency_host_frame_snapshot_has_frame
+libliui_agency_host_frame_snapshot_mark
+libliui_agency_host_frame_snapshot_set_frame
+libliui_agency_host_frame_snapshot_take_want
 libliui_agency_host_has_server
 libliui_agency_host_last_error
 libliui_agency_host_list_clients
@@ -416,6 +425,22 @@ libliui_image_height
 libliui_image_pixels
 libliui_image_result_message
 libliui_image_width
+```
+
+### `libliui_log`
+
+来源：`tests/core/expected_log_abi.txt`
+
+```text
+libliui_log_async_stats_get
+libliui_log_configure_async_for_test
+libliui_log_context_enter
+libliui_log_context_leave
+libliui_log_flush
+libliui_log_min_level_get
+libliui_log_min_level_set
+libliui_log_shutdown
+libliui_log_write_message
 ```
 
 ### `libliui_media_accounts`
@@ -1055,9 +1080,17 @@ libliui_unix_file_read
 libliui_unix_file_sync
 libliui_unix_file_truncate
 libliui_unix_file_write
-libliui_unix_internal_set_builtin_cgroup_enabled
 libliui_unix_internal_set_cgroup_hooks
 libliui_unix_internal_shell_run_gated
+libliui_unix_journal_query_run
+libliui_unix_journal_result_destroy
+libliui_unix_journal_result_json
+libliui_unix_process_info_destroy
+libliui_unix_process_info_json
+libliui_unix_process_list
+libliui_unix_process_list_destroy
+libliui_unix_process_read
+libliui_unix_process_tree_json
 libliui_unix_pty_session_destroy
 libliui_unix_pty_session_fd
 libliui_unix_pty_session_pid
@@ -1072,12 +1105,14 @@ libliui_unix_shell_run_pty
 libliui_unix_shell_run_stream
 libliui_unix_shell_run_stream_ex
 libliui_unix_shell_run_stream_io
+libliui_unix_shell_set_builtin_cgroup_enabled
 libliui_unix_text_destroy
 ```
 
 ## 公开头文件
 
 ```text
+include/libliui/agency/action_details.hpp
 include/libliui/agency/agency.h
 include/libliui/agency/atspi.h
 include/libliui/agency/atspi_export.h
@@ -1092,6 +1127,7 @@ include/libliui/clipboard/clipboard.hpp
 include/libliui/clipboard/export.h
 include/libliui/core/application.h
 include/libliui/core/application.hpp
+include/libliui/core/base64.hpp
 include/libliui/core/canvas.h
 include/libliui/core/canvas.hpp
 include/libliui/core/color.h
@@ -1109,6 +1145,8 @@ include/libliui/core/input.h
 include/libliui/core/input.hpp
 include/libliui/core/layer.h
 include/libliui/core/layer.hpp
+include/libliui/core/log.h
+include/libliui/core/log.hpp
 include/libliui/core/material.h
 include/libliui/core/material.hpp
 include/libliui/core/path.h
@@ -1327,6 +1365,10 @@ include/libliui/ui_agency/xun_projection.hpp
 include/libliui/unix/export.h
 include/libliui/unix/file.h
 include/libliui/unix/file.hpp
+include/libliui/unix/journal.h
+include/libliui/unix/journal.hpp
+include/libliui/unix/process.h
+include/libliui/unix/process.hpp
 include/libliui/unix/unix.h
 include/libliui/unix/unix.hpp
 include/libliui/xun.hpp

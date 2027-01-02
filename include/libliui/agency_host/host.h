@@ -108,6 +108,38 @@ libliui_agency_host_disconnect_client(libliui_agency_host *host,
 LIBLIUI_AGENCY_HOST_API libliui_agency_server *
 libliui_agency_host_server(libliui_agency_host *host);
 
+/*
+ * Window frame render.snapshot provider: attach to a World and respond with
+ * captured premultiplied BGRA window frames supplied by the host. PNG encoding
+ * (when libliui is built with image support), blob storage and JSON responses
+ * are handled inside libliui_agency_host.
+ */
+typedef struct libliui_agency_host_frame_snapshot libliui_agency_host_frame_snapshot;
+typedef void (*libliui_agency_host_snapshot_refresh_fn)(void *userdata);
+
+LIBLIUI_AGENCY_HOST_API libliui_agency_host_frame_snapshot *
+libliui_agency_host_frame_snapshot_create(libliui_agency_world *world,
+                                         libliui_agency_host_snapshot_refresh_fn refresh,
+                                         void *userdata);
+LIBLIUI_AGENCY_HOST_API void
+libliui_agency_host_frame_snapshot_destroy(libliui_agency_host_frame_snapshot *snapshot);
+LIBLIUI_AGENCY_HOST_API void
+libliui_agency_host_frame_snapshot_detach(libliui_agency_host_frame_snapshot *snapshot);
+LIBLIUI_AGENCY_HOST_API bool
+libliui_agency_host_frame_snapshot_attached(const libliui_agency_host_frame_snapshot *snapshot);
+LIBLIUI_AGENCY_HOST_API void
+libliui_agency_host_frame_snapshot_mark(libliui_agency_host_frame_snapshot *snapshot);
+LIBLIUI_AGENCY_HOST_API bool
+libliui_agency_host_frame_snapshot_take_want(libliui_agency_host_frame_snapshot *snapshot);
+LIBLIUI_AGENCY_HOST_API void
+libliui_agency_host_frame_snapshot_set_frame(libliui_agency_host_frame_snapshot *snapshot,
+                                            const uint8_t *bgra, uint32_t width,
+                                            uint32_t height);
+LIBLIUI_AGENCY_HOST_API bool
+libliui_agency_host_frame_snapshot_has_frame(const libliui_agency_host_frame_snapshot *snapshot);
+LIBLIUI_AGENCY_HOST_API uint64_t
+libliui_agency_host_frame_snapshot_generation(const libliui_agency_host_frame_snapshot *snapshot);
+
 #ifdef __cplusplus
 }
 #endif

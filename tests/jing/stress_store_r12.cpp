@@ -6,7 +6,7 @@
 //   verify-crash <root>
 //   fuzz <seed> <iterations>
 #include "agent.hpp"
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 #include "message_invariants.hpp"
 #include "session_store.hpp"
 

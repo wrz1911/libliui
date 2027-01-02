@@ -12,7 +12,7 @@
 #include <thread>
 #include <utility>
 
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 #include "core/system_appearance.hpp"
 #include "libliui/core/application.h"
 

@@ -8,14 +8,14 @@
 
 #include <nlohmann/json.hpp>
 #include <sys/resource.h>
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 #include "wire_protocol.hpp"
 #include "shell_internal.hpp"
 #include <sys/inotify.h>
 #include <dirent.h>
 #include <condition_variable>
-#include "../src/unix/process.hpp"
-#include "../../examples/jing/journal_query.hpp"
+#include <libliui/unix/process.hpp>
+#include <libliui/unix/journal.hpp>
 
 #include <array>
 #include <algorithm>
@@ -3607,8 +3607,35 @@ bool handle_hello(int fd, const nlohmann::json &request,
 }
 
 
+static nlohmann::json unixd_process_info_json(const libliui::unix::ProcessInfo &info) {
+    nlohmann::json value = nlohmann::json::object();
+    value["pid"] = info.pid;
+    value["ppid"] = info.ppid;
+    value["pgrp"] = info.pgrp;
+    value["state"] = info.state;
+    value["comm"] = info.comm;
+    value["cmdline"] = info.cmdline;
+    value["threads"] = info.threads;
+    value["start_time"] = info.start_time;
+    value["virtual_bytes"] = info.virtual_bytes;
+    value["rss_pages"] = info.rss_pages;
+    if (!info.exe.empty()) value["exe"] = info.exe;
+    if (!info.cwd.empty()) value["cwd"] = info.cwd;
+    return value;
+}
+
+static nlohmann::json unixd_process_tree_json(int root_pid, std::size_t limit) {
+    char *text = nullptr;
+    if (libliui_unix_process_tree_json(root_pid, limit, &text) != LIBLIUI_RESULT_OK || text == nullptr) {
+        return nlohmann::json::object();
+    }
+    nlohmann::json out = nlohmann::json::parse(text);
+    libliui_unix_text_destroy(text);
+    return out;
+}
+
 bool handle_journal_query(int fd, const nlohmann::json &request) {
-    jing::JournalQuery query;
+    libliui::unix::JournalQuery query;
     const auto read_string = [&](const char *name, std::string &target) {
         if (!request.contains(name)) {
             return true;
@@ -3658,13 +3685,13 @@ bool handle_journal_query(int fd, const nlohmann::json &request) {
     query.timeout_ms = timeout;
     query.pid = static_cast<int>(pid);
     query.priority = static_cast<int>(priority);
-    auto result = jing::query_journal(query);
+    auto result = libliui::unix::query_journal(query);
     if (!result) {
         return send_error(fd, result.error(), LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     nlohmann::json response;
     response["ok"] = true;
-    response["result"] = nlohmann::json::parse(jing::journal_result_json(*result));
+    response["result"] = nlohmann::json::parse(libliui::unix::journal_result_json(*result));
     const HostIdentity identity = read_host_identity();
     response["result"]["host"] = {
         {"host_id", identity.host_id},
@@ -3696,10 +3723,10 @@ bool handle_process(int fd, const std::string &op,
             return send_error(fd, "invalid process.list limit",
                               LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
-        const auto scanned = libliui::native::scan_recent_processes(static_cast<std::size_t>(limit));
+        const auto scanned = libliui::unix::process_list(static_cast<std::size_t>(limit));
         nlohmann::json processes = nlohmann::json::array();
         for (const auto &info : scanned) {
-            processes.push_back(libliui::native::process_info_json(info));
+            processes.push_back(unixd_process_info_json(info));
         }
         result["processes"] = std::move(processes);
         result["total_seen"] = processes.size();
@@ -3710,12 +3737,12 @@ bool handle_process(int fd, const std::string &op,
             return send_error(fd, "process.inspect needs a positive pid",
                               LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
-        libliui::native::ProcessInfo info;
-        if (!libliui::native::read_process_info(static_cast<int>(pid), info)) {
+        libliui::unix::ProcessInfo info;
+        if (!libliui::unix::process_read(static_cast<int>(pid), info)) {
             return send_error(fd, "process not found or unreadable",
                               LIBLIUI_RESULT_INVALID_STATE);
         }
-        result = libliui::native::process_info_json(info);
+        result = unixd_process_info_json(info);
     } else if (op == "process.tree") {
         long long limit = 200;
         long long pid = -1;
@@ -3724,7 +3751,7 @@ bool handle_process(int fd, const std::string &op,
             return send_error(fd, "invalid process.tree arguments",
                               LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
-        result = libliui::native::process_tree_json(
+        result = unixd_process_tree_json(
             static_cast<int>(pid), static_cast<std::size_t>(limit));
         if (result.value("root_missing", false)) {
             return send_error(fd, "process tree root not found",

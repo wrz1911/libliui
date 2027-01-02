@@ -448,6 +448,16 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
 - `unix.abi_symbols`、`unix.abi_headers`、`core.abi_inventory`、`core.llm_api_index` 校验 `libliui_unix`
   0.2 C ABI（SOVERSION 1，新增 `libliui_unix_client_request_binary`）一致性。
 
+## 公共进程、日志查询与日志总线接口（SOVERSION 2）
+
+为支撑上层应用与 `libliui-unixd` 共用同一份系统能力实现而不复制私有源码，`libliui_unix` 新增以下公开 C ABI（配 header-only `.hpp` 内联包装），原内部符号 `libliui_unix_internal_set_builtin_cgroup_enabled` 移除并正式更名为公开符号（故 `libliui_unix` SOVERSION 1 → 2）：
+
+- `include/libliui/unix/process.h` / `process.hpp`：`libliui_unix_process_read` / `libliui_unix_process_list` / `libliui_unix_process_info_destroy` / `libliui_unix_process_list_destroy` / `libliui_unix_process_info_json` / `libliui_unix_process_tree_json`，C++ 侧 `libliui::unix::process_read` / `libliui::unix::process_list`。
+- `include/libliui/unix/journal.h` / `journal.hpp`：本地 `systemd-journal` 与 stderr 文件回退查询 `libliui_unix_journal_query_run` / `libliui_unix_journal_result_destroy` / `libliui_unix_journal_result_json`，C++ 侧 `libliui::unix::query_journal` / `journal_result_json`（返回 `std::expected`，错误语义与原契约一致）。
+- `include/libliui/unix/unix.h`：`libliui_unix_shell_set_builtin_cgroup_enabled(int enabled)`。
+- 异步结构化日志独立为公共共享库 `libliui_log`（`liblibliui_log.so`）：公开 `libliui/core/log.h` 纯 C ABI 与 `libliui/core/log.hpp` 内联 C++ 格式化模板，全进程共享单一异步日志队列、最低级别与线程局部关联上下文，不再由各目标各自编译 `log.cpp`。
+- 另公开 header-only 工具头 `libliui/core/base64.hpp` 与 `libliui/agency/action_details.hpp`，并在 `libliui_agency_host` 提供 `libliui_agency_host_frame_snapshot_*` 窗口 `render.snapshot` 组件 C API（宿主回传 BGRA 帧，PNG 编码、blob 存储与 JSON 封装由公库完成）。
+
 ## 工程易错点：连接多路复用、fd 与子进程回收（自原 AGENTS 迁入）
 
 - **客户端连接管理**：单后台 reader 按 `req_id` 路由响应（`shared_ptr` 保活 pending + 各自 CV），`write_mutex` 原子写整帧；
@@ -462,4 +472,4 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
   `Capture.truncated` 只表示字节超上限，强关管道写端不能标 truncated；
   cgroup 正常完成不写 `cgroup.kill`（把残留守护 pid 迁回父 `cgroup.procs` 再 rmdir），只在超时/取消/stop 时 kill；迁移用 BFS 读 `/proc/<pid>/task/<tid>/children`；
   systemd unit 用 `Delegate=yes` 且**不能同时配 `ProtectControlGroups=yes`**（后者使 cgroupfs 只读）；共享宿主 `/tmp` 需 `PrivateTmp=no` + `ReadWritePaths=/tmp`；
-  本地景自管 cgroup 时调 `libliui_unix_internal_set_builtin_cgroup_enabled(0)` 防双套限制。
+  本地景自管 cgroup 时调 `libliui_unix_shell_set_builtin_cgroup_enabled(0)` 防双套限制。

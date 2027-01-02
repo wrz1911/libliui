@@ -23,7 +23,7 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 #include "core/string_map.hpp"
 
 namespace libliui::text {

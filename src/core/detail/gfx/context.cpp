@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 
 namespace libliui::gfx {
 

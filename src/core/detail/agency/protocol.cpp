@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 
 namespace libliui::agency {
 

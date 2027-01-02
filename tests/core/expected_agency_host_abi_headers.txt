@@ -12,8 +12,11 @@ header libliui/agency_host/host.h
     field mode : uint32_t @byte=24
     field server : const libliui_agency_server_desc * @byte=32
     field atspi_application_name : const char * @byte=40
+  struct libliui_agency_host_frame_snapshot incomplete
   typedef libliui_agency_host = struct libliui_agency_host
   typedef libliui_agency_host_desc = struct libliui_agency_host_desc
+  typedef libliui_agency_host_frame_snapshot = struct libliui_agency_host_frame_snapshot
+  typedef libliui_agency_host_snapshot_refresh_fn = void (*)(void *)
   function libliui_agency_host_announce : libliui_result (libliui_agency_host *, const char *, const char *, uint32_t, uint32_t)
   function libliui_agency_host_atspi_available : _Bool (const libliui_agency_host *)
   function libliui_agency_host_create : libliui_result (const libliui_agency_host_desc *, libliui_agency_host **)
@@ -21,6 +24,15 @@ header libliui/agency_host/host.h
   function libliui_agency_host_destroy : void (libliui_agency_host *)
   function libliui_agency_host_disconnect_all : libliui_result (libliui_agency_host *)
   function libliui_agency_host_disconnect_client : libliui_result (libliui_agency_host *, uint64_t)
+  function libliui_agency_host_frame_snapshot_attached : _Bool (const libliui_agency_host_frame_snapshot *)
+  function libliui_agency_host_frame_snapshot_create : libliui_agency_host_frame_snapshot *(libliui_agency_world *, libliui_agency_host_snapshot_refresh_fn, void *)
+  function libliui_agency_host_frame_snapshot_destroy : void (libliui_agency_host_frame_snapshot *)
+  function libliui_agency_host_frame_snapshot_detach : void (libliui_agency_host_frame_snapshot *)
+  function libliui_agency_host_frame_snapshot_generation : uint64_t (const libliui_agency_host_frame_snapshot *)
+  function libliui_agency_host_frame_snapshot_has_frame : _Bool (const libliui_agency_host_frame_snapshot *)
+  function libliui_agency_host_frame_snapshot_mark : void (libliui_agency_host_frame_snapshot *)
+  function libliui_agency_host_frame_snapshot_set_frame : void (libliui_agency_host_frame_snapshot *, const uint8_t *, uint32_t, uint32_t)
+  function libliui_agency_host_frame_snapshot_take_want : _Bool (libliui_agency_host_frame_snapshot *)
   function libliui_agency_host_has_server : _Bool (const libliui_agency_host *)
   function libliui_agency_host_last_error : const char *(const libliui_agency_host *)
   function libliui_agency_host_list_clients : libliui_result (libliui_agency_host *, libliui_agency_client_info **, uint32_t *)

@@ -14,7 +14,7 @@
 #include <thread>
 #include <vector>
 
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 #include "libliui/agency/agency.h"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"

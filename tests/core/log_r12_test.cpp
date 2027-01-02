@@ -1,5 +1,5 @@
 // R12 NT-09 异步日志专项测试（core.log_r12）
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 
 #include <fcntl.h>
 #include <sys/wait.h>

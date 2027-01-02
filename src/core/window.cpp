@@ -18,7 +18,7 @@
 
 #include <linux/input-event-codes.h>
 
-#include "core/log.hpp"
+#include <libliui/core/log.hpp>
 #include "libliui/core/window.h"
 #include "ui/painter.hpp"
 #include "wl/clipboard.hpp"

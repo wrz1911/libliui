@@ -2,7 +2,7 @@
 
 #include "app_common.hpp"
 #include "session_store.hpp"
-#include "core/base64.hpp"
+#include <libliui/core/base64.hpp>
 
 #include <chrono>
 #include <expected>

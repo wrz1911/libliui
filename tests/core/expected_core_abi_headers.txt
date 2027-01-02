@@ -11,6 +11,7 @@ headers:
   libliui/core/image.h
   libliui/core/input.h
   libliui/core/layer.h
+  libliui/core/log.h
   libliui/core/material.h
   libliui/core/path.h
   libliui/core/text.h
@@ -727,6 +728,36 @@ header libliui/core/layer.h
   function libliui_core_layer_set_color_space : libliui_result (libliui_core_layer *, libliui_core_color_space)
   function libliui_core_layer_set_mask : libliui_result (libliui_core_layer *, const libliui_core_path *)
   function libliui_core_layer_set_material : libliui_result (libliui_core_layer *, const libliui_core_material *)
+header libliui/core/log.h
+  enum libliui_log_level underlying=unsigned int size=4 align=4
+    LIBLIUI_LOG_LEVEL_DEBUG = 0
+    LIBLIUI_LOG_LEVEL_INFO = 1
+    LIBLIUI_LOG_LEVEL_WARN = 2
+    LIBLIUI_LOG_LEVEL_ERROR = 3
+  struct libliui_log_async_stats size=88 align=8
+    field enqueued : uint64_t @byte=0
+    field written_journal : uint64_t @byte=8
+    field written_stderr : uint64_t @byte=16
+    field dropped_low : uint64_t @byte=24
+    field ratelimited : uint64_t @byte=32
+    field sync_overflow_warn_error : uint64_t @byte=40
+    field journal_errors : uint64_t @byte=48
+    field suppressed_summary_emitted : uint64_t @byte=56
+    field journal_active : _Bool @byte=64
+    field consumer_paused : _Bool @byte=65
+    field ring_capacity : size_t @byte=72
+    field ring_used : size_t @byte=80
+  typedef libliui_log_async_stats = struct libliui_log_async_stats
+  typedef libliui_log_level = enum libliui_log_level
+  function libliui_log_async_stats_get : libliui_result (libliui_log_async_stats *)
+  function libliui_log_configure_async_for_test : void (_Bool, _Bool, double, size_t)
+  function libliui_log_context_enter : void *(const char *, size_t, const char *, size_t, const char *, size_t)
+  function libliui_log_context_leave : void (void *)
+  function libliui_log_flush : libliui_result (uint32_t)
+  function libliui_log_min_level_get : int (void)
+  function libliui_log_min_level_set : libliui_result (int)
+  function libliui_log_shutdown : void (void)
+  function libliui_log_write_message : libliui_result (int, const char *, const char *, size_t)
 header libliui/core/material.h
   struct libliui_core_material incomplete
   typedef libliui_core_material = struct libliui_core_material

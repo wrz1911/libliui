@@ -1,4 +1,8 @@
 #include "process.hpp"
+#include <libliui/unix/process.h>
+#include <libliui/unix/unix.h>
+#include <cstdlib>
+#include <cstring>
 
 #include <algorithm>
 #include <cstdlib>
@@ -227,3 +231,111 @@ nlohmann::json process_tree_json(int root_pid, std::size_t limit) {
 }
 
 } // namespace libliui::native
+
+namespace {
+
+char *dup_cstr(const std::string &s) {
+    char *p = static_cast<char *>(std::malloc(s.size() + 1u));
+    if (p != nullptr) {
+        std::memcpy(p, s.data(), s.size());
+        p[s.size()] = '\0';
+    }
+    return p;
+}
+
+libliui_unix_process_info to_c_proc(const libliui::native::ProcessInfo &in) {
+    libliui_unix_process_info out{};
+    out.struct_size = sizeof(out);
+    out.pid = in.pid;
+    out.ppid = in.ppid;
+    out.pgrp = in.pgrp;
+    out.threads = static_cast<uint64_t>(in.threads);
+    out.start_time = static_cast<uint64_t>(in.start_time);
+    out.virtual_bytes = static_cast<uint64_t>(in.virtual_bytes);
+    out.rss_pages = in.rss_pages;
+    out.state = dup_cstr(in.state);
+    out.comm = dup_cstr(in.comm);
+    out.cmdline = dup_cstr(in.cmdline);
+    out.exe = dup_cstr(in.exe);
+    out.cwd = dup_cstr(in.cwd);
+    return out;
+}
+
+libliui_result fill_json_string(const nlohmann::json &value, char **out_json) {
+    if (out_json == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    const std::string text = value.dump();
+    char *copy = dup_cstr(text);
+    if (copy == nullptr) return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    *out_json = copy;
+    return LIBLIUI_RESULT_OK;
+}
+
+} // namespace
+
+extern "C" {
+
+libliui_result libliui_unix_process_read(int32_t pid, libliui_unix_process_info *out_info) {
+    if (out_info == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    std::memset(out_info, 0, sizeof(*out_info));
+    out_info->struct_size = sizeof(*out_info);
+    libliui::native::ProcessInfo info{};
+    if (!libliui::native::read_process_info(pid, info)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_info = to_c_proc(info);
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result libliui_unix_process_list(size_t recent_limit,
+                                         libliui_unix_process_info **out_items,
+                                         size_t *out_count) {
+    if (out_items == nullptr || out_count == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    *out_items = nullptr;
+    *out_count = 0;
+    const auto list = recent_limit > 0 ? libliui::native::scan_recent_processes(recent_limit)
+                                       : libliui::native::scan_processes();
+    if (list.empty()) return LIBLIUI_RESULT_OK;
+    auto *items = static_cast<libliui_unix_process_info *>(
+        std::calloc(list.size(), sizeof(libliui_unix_process_info)));
+    if (items == nullptr) return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    for (size_t i = 0; i < list.size(); ++i) items[i] = to_c_proc(list[i]);
+    *out_items = items;
+    *out_count = list.size();
+    return LIBLIUI_RESULT_OK;
+}
+
+void libliui_unix_process_info_destroy(libliui_unix_process_info *info) {
+    if (info == nullptr) return;
+    std::free(info->state);
+    std::free(info->comm);
+    std::free(info->cmdline);
+    std::free(info->exe);
+    std::free(info->cwd);
+    std::memset(info, 0, sizeof(*info));
+}
+
+void libliui_unix_process_list_destroy(libliui_unix_process_info *items, size_t count) {
+    if (items == nullptr) return;
+    for (size_t i = 0; i < count; ++i) libliui_unix_process_info_destroy(&items[i]);
+    std::free(items);
+}
+
+libliui_result libliui_unix_process_info_json(const libliui_unix_process_info *info, char **out_json) {
+    if (info == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    libliui::native::ProcessInfo p{};
+    p.pid = info->pid; p.ppid = info->ppid; p.pgrp = info->pgrp;
+    p.threads = info->threads; p.start_time = info->start_time;
+    p.virtual_bytes = info->virtual_bytes; p.rss_pages = info->rss_pages;
+    p.state = info->state ? info->state : "";
+    p.comm = info->comm ? info->comm : "";
+    p.cmdline = info->cmdline ? info->cmdline : "";
+    p.exe = info->exe ? info->exe : "";
+    p.cwd = info->cwd ? info->cwd : "";
+    return fill_json_string(libliui::native::process_info_json(p), out_json);
+}
+
+libliui_result libliui_unix_process_tree_json(int32_t root_pid, size_t limit, char **out_json) {
+    return fill_json_string(libliui::native::process_tree_json(root_pid, limit), out_json);
+}
+
+} // extern "C"
