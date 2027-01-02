@@ -1,5 +1,5 @@
 #pragma once
-// 编译期窄接口门面（M1，AI-FIRST-ALIGNMENT §4.5 拍板）：
+// 编译期窄接口门面（M1，docs/JING.md 拍板）：
 // - SessionExecutionStore：供 RPC 执行、后台事件回调与 StorageActor 使用。
 //   只提供「显式 session_id 必传」的写接口、事务合批与只读查询；
 //   类型上不存在无 sid 的写重载、视图游标读取或会话切换接口，执行代码误用

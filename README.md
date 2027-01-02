@@ -76,7 +76,7 @@ libliui 是一个 **AI First** 的原生框架：它要打造的不是「以人�
 上述定位的完整含义、可检验判据，以及「已实现的事实」与「未实现的演进方向」的精确边界，见
 [PRINCIPLES §9 AI First](docs/PRINCIPLES.md#9-ai-first人提供愿望框架做够直接的转换层)、
 [PRINCIPLES §10 地天泰](docs/PRINCIPLES.md#10-地天泰哲学是思想怎么实现怎么实现不打架才是落地) 与
-[LLM-native 语言层](docs/LLM-NATIVE.md)。已完成的「哲学与实际统一」改进批次总表与当前生效决策见 [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md)
+[LLM-native 语言层](docs/LLM-NATIVE.md)。已完成的「哲学与实际统一」改进批次总表与当前生效决策见 [AI-FIRST-ALIGNMENT](docs/history/AI-FIRST-ROADMAP-FINAL.md)
 （原差距清单与逐批施工实测记录已归档至 [history/](docs/history/README.md)）。
 
 ## 离为火，坎为水

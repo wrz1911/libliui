@@ -1,9 +1,14 @@
+# AI First 改进路线图与拍板决策归档（收官快照）
+
+> 归档说明（2027-01-02）：本文是原 AI-FIRST-ALIGNMENT 文档的收官快照。全部路线批次（F1 至 P3-T 以及 R1、R2、M5）已完成并推送 origin/main；原生效策略已并入各现行契约。仅作历史追溯，不作当前待办。
+
+---
 # AI First 对齐改进：已完成批次总表与当前生效决策
 
 > **状态（2027-01-02 更新）**：路线图全部批次（F1~P3-T 及后续追加的 **R1、R2、M5 薄 worktree 原语**）已全部完成并推送到 `origin/main`。
 > 本文件现只保留**当前仍需查阅的内容**：批次完成总表（§3，保留原编号）、当前生效决策（§4，代码注释与文档按 `§4.1`~`§4.7` 引用）与通用验收准则（§5）。
-> 原 §0~§2 的审计差距盘点、分批施工图与各批次实测流水已原貌归档至 [`history/AI-FIRST-ALIGNMENT-2027-01-02.md`](history/AI-FIRST-ALIGNMENT-2027-01-02.md)（非当前契约权威来源）。
-> 归档的保留项复盘原件见 [`history/DEFERRED-ROADMAP-REVIEW.md`](history/DEFERRED-ROADMAP-REVIEW.md)。各模块现行契约以 [`AGENCY-PROTOCOL.md`](AGENCY-PROTOCOL.md)、[`JING.md`](JING.md)、[`PRINCIPLES.md`](PRINCIPLES.md) 与根目录 [`AGENTS.md`](../AGENTS.md) 为准。
+> 原 §0~§2 的审计差距盘点、分批施工图与各批次实测流水已原貌归档至 [`history/AI-FIRST-ALIGNMENT-2027-01-02.md`](AI-FIRST-ALIGNMENT-2027-01-02.md)（非当前契约权威来源）。
+> 归档的保留项复盘原件见 [`history/DEFERRED-ROADMAP-REVIEW.md`](DEFERRED-ROADMAP-REVIEW.md)。各模块现行契约以 [`AGENCY-PROTOCOL.md`](../AGENCY-PROTOCOL.md)、[`JING.md`](../JING.md)、[`PRINCIPLES.md`](../PRINCIPLES.md) 与根目录 [`AGENTS.md`](../../AGENTS.md) 为准。
 
 ---
 ## 3. 总进度与版本变更预算表
@@ -54,7 +59,7 @@
 ### 4.6 是否做中期 `TimeSource` 时钟注入大工程（TM-step2） → 已升级为「长期禁止半虚拟时钟」（2027-01-02 作者批准修订并由 R2 落地）
 - **原决定（历史记录）**：本阶段不做，未来若仍无法复现再评审立项。
 - **修订后当前生效决定**：**永久不做 `TimeSource` 换心工程，且长期禁止给真实 I/O 与安全 TTL 注入半虚拟时钟**；同时以「一禁、两做」落地诚实的确定性路线（R2 已完成）：
-  1. **一禁（红线）**：禁止把 socket/HTTP 连接与流空闲超时、`shell` 子进程超时、租约安全 TTL、`sd_event` 主循环定时器源改接 `World` 逻辑时间或虚拟时钟；禁止引入「I/O 等待空闲自动快进时钟」机制（Tokio `paused` clock 在等真实 socket 进入 idle 时 auto-advance，导致虚拟 timer 抢在真实 loopback 回包前触发——见 [复盘论证与外部实证链接](history/DEFERRED-ROADMAP-REVIEW.md)中的 moq/Tokio 实证记录）。关闭「未来评审给 core 注入 TimeSource」的口子。
+  1. **一禁（红线）**：禁止把 socket/HTTP 连接与流空闲超时、`shell` 子进程超时、租约安全 TTL、`sd_event` 主循环定时器源改接 `World` 逻辑时间或虚拟时钟；禁止引入「I/O 等待空闲自动快进时钟」机制（Tokio `paused` clock 在等真实 socket 进入 idle 时 auto-advance，导致虚拟 timer 抢在真实 loopback 回包前触发——见 [复盘论证与外部实证链接](DEFERRED-ROADMAP-REVIEW.md)中的 moq/Tokio 实证记录）。关闭「未来评审给 core 注入 TimeSource」的口子。
   2. **两做之一（纯内存显式 `now` 参数）**：零 socket/零子进程的纯内存逻辑以显式 `now` 参数注入时间点做确定性单测（已落地 `SessionInbox::try_push(..., now)` 幂等 TTL 零 sleep 测试；`model_retry_delay_ms` 本就为显式参数纯函数），不碰系统时钟。
   3. **两做之二（真实墙钟毫秒参数面 + 故障注入 + 复现包快照）**：4 个超时参数 `model_first_byte_timeout_ms`、`model_stream_idle_timeout_ms`、`model_retry_backoff_ms`、`model_retry_max_backoff_ms` 支持会话级覆盖（存 `app_settings` KV `<key>:<sid>` 优先、全局 `<key>` 次之，schema 保持 5），RPC `settings.set` 可热改且响应返回生效值，槽位每回合前唯一刷新点 `SessionRuntime::refresh_timeout_overrides_now()` 同步刷新 `SessionRuntime::settings_` 与 `Agent.settings_`；`testkit` 假模型标准支持 `first_byte_delay_ms`、`drop_after_chunks`（TCP RST 且无 finish/usage）与 429 `Retry-After`；复现包 `meta.json` 记录 `session_timeouts` 与 `timeout_clock_mode="real_wall_clock_ms"`，`replay_repro` 自动注入并支持 `timeout_scale` 与 `set_timeout_settings` 步骤。让超时在真实墙钟下几十~几百毫秒真跑真触发。
 - **为什么最合理**：外部 Tokio/moq 实证「虚拟定时器 + 真实 socket」机制上必然赛跑；内部租约 TTL 本就用真实 `steady_clock`（`pause` 绝不能冻结租约安全超时导致死租约永不释放）。把时间输入变成显式参数与显式超时配置，比假装冻结外部世界更诚实、更接近生产、更容易稳定复现。

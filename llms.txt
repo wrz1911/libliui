@@ -48,6 +48,8 @@
 ## 景（jing）与可观测性
 
 - [JING.md](docs/JING.md): 景主契约：产品边界、权限/备份/数据安全、工具、会话与 JSONL/RPC 命令表
+- [JING-UI.md](docs/JING-UI.md): 景 GUI 布局、输入/消息界面与面板 World 节点映射
+- [JING-STORAGE.md](docs/JING-STORAGE.md): 景存储 Schema、备份恢复与冷归档契约
 - [JING-OBSERVABILITY.md](docs/JING-OBSERVABILITY.md): 景日志、用量台账、压测与对账核验指南
 - [MULTIMODAL.md](docs/MULTIMODAL.md): 景原生图片/多模态输入闭环
 - [TRAY.md](docs/TRAY.md): libliui_tray 托盘模块与景的后台驻留
@@ -72,7 +74,6 @@
 ## 来源与决策追溯
 
 - [PROVENANCE.md](docs/PROVENANCE.md): Lyren 源码来源、导入范围、许可证与原创决定
-- [AI-FIRST-ALIGNMENT.md](docs/AI-FIRST-ALIGNMENT.md): AI First 改进已完成批次总表（§3）与拍板决策（§4）；历史施工图见 history/
 
 ## 历史归档
 

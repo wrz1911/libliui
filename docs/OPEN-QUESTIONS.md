@@ -6,7 +6,7 @@ Agent 实现，框架做「够直接」的转换层且不规定上层用法）�
 （框架自带三层授权原语，剩余制度交给时间验证）、实验期零兼容直接重构与「删库是迭代脚手架而非轻视数据安全」。
 此外，2027-01-02 作者授权按最合理方案拍板的 6 项工程决策（人插话默认 steer、job 完成不默认自动起模型、
 默认并行槽位 8、审批开放+actor 留痕、编译期窄接口门面隔离、不做内核级 TimeSource 大改）与租约 fencing
-「出示凭证即严格校验」规则也已生效，见 [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md) §4（不再列为开放问题）。
+「出示凭证即严格校验」规则也已生效，见 [`AI-FIRST-ALIGNMENT.md`](AGENCY-PROTOCOL.md) §4（不再列为开放问题）。
 其余已定根定位见 [`PRINCIPLES.md`](PRINCIPLES.md) §4/§9/§10 与 [`ABI-POLICY.md`](ABI-POLICY.md)；
 历史决策档案见 [`history/DECISIONS.md`](history/DECISIONS.md)。
 

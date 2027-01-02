@@ -73,7 +73,7 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
 
 - [AI-FIRST-ALIGNMENT-2027-01-02](AI-FIRST-ALIGNMENT-2027-01-02.md)：路线图全部批次完成时 `AI-FIRST-ALIGNMENT.md`
   的全量原件快照（含差距清单、分批施工图与逐批实测记录；当前生效 §3 总表与 §4 决策见原位
-  [`../AI-FIRST-ALIGNMENT.md`](../AI-FIRST-ALIGNMENT.md)）；
+  [`../AI-FIRST-ALIGNMENT.md`](AI-FIRST-ROADMAP-FINAL.md)）；
 - [DEFERRED-ROADMAP-REVIEW](DEFERRED-ROADMAP-REVIEW.md)：保留/演进决策项复盘与建议原件（建议均已在 R1/R2/M5 落地，2027-01-02 归档）；
 - [IMPLEMENTATION-STATUS-2026-12](IMPLEMENTATION-STATUS-2026-12.md)：旧《实现现状》按日期累积的复核快照存档
   （当前实现现状见原位 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)，2027-01-02 归档）。
@@ -81,3 +81,5 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
 归档文件正文的叙述与判断保留其记录时的历史原貌；相对链接已按归档后的位置重算并通过 `scripts/check_docs_links.py` 校验。当前口径请以 [`llms.txt`](../../llms.txt) 文档地图为准。
 
 > 原活跃目录去向注记（后续文档合并整理）：原 `docs/README.md`（文档地图）已并入根 `llms.txt`；原 `DEVELOPMENT.md`、`APP-LAYERING.md`、`API-STYLE.md` 已并入 [../ARCHITECTURE.md](../ARCHITECTURE.md)；原 `THEME-FILE.md` 已并入 [../THEMING.md](../THEMING.md)。上方归档条目中的相对链接已同步重算指向现行位置。
+
+- [AI-FIRST-ROADMAP-FINAL.md](AI-FIRST-ROADMAP-FINAL.md)：原 AI-FIRST-ALIGNMENT 收官快照（全部完成，现行决策已并入各契约）；

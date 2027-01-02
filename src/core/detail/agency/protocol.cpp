@@ -889,7 +889,7 @@ namespace libliui::agency {
                 }
             }
             if (is_write_method) {
-                // Fencing (§4.7): presence of ANY lease credential key (lease_token/token or
+                // Fencing (docs/AGENCY-PROTOCOL.md): presence of ANY lease credential key (lease_token/token or
                 // lease_epoch) requires BOTH token and epoch matching the current active lease.
                 const bool has_tok_key = params.contains("lease_token") || params.contains("token");
                 const bool has_epoch_key = params.contains("lease_epoch");

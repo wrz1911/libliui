@@ -235,7 +235,7 @@ Agent 或 AT 完整观察与操作。
 - 当前重心（AI First）：把 libliui 与景打造为原生支持 Agent First 的转换层与代码基座——
   让 Agent 用得够直接（少一层有损翻译）、维护得正确（少猜、少歧义、约束即真值信号）、
   问题容易复现；多会话执行隔离按第 10 节「地天泰」方向演进（未实现部分以第 10.3 节边界说明为准）。
-  已完成批次总表与当前生效决策见 [AI-FIRST-ALIGNMENT.md](AI-FIRST-ALIGNMENT.md)（历史差距盘点与逐批实测记录已归档至 `history/`）。
+  已完成批次总表与当前生效决策见 [AI-FIRST-ALIGNMENT.md](history/AI-FIRST-ROADMAP-FINAL.md)（历史差距盘点与逐批实测记录已归档至 `history/`）。
 
 ## 8. 坎水、景与基础阶段
 
@@ -394,7 +394,7 @@ Agent 或 AT 完整观察与操作。
 - **每个会话只有一个收件箱**：人输入、外部 RPC、定时器到期统一投递到该会话唯一 `SessionInbox`
   （旧的 RPC `queued_prompts` 与 Agent `queued_messages_` 双队列已物理删除）；信封携带显式 `intent` 与 `session_id`。
   当前生效策略：人回合中插话默认 `SteerNextStep`（下一 step 注入模型、不强杀工具，紧急停止走显式 `stop`），
-  定时器与外部 RPC 消息默认 `NextTurn` 排队等本回合结束，允许信封 `intent` 覆盖；`client_msg_id` 服务端 LRU+TTL 幂等（规则见 `AI-FIRST-ALIGNMENT.md` §4.1/§4.3）。
+  定时器与外部 RPC 消息默认 `NextTurn` 排队等本回合结束，允许信封 `intent` 覆盖；`client_msg_id` 服务端 LRU+TTL 幂等（规则见 `history/AI-FIRST-ROADMAP-FINAL.md` §4.1/§4.3）。
 - **审批与提问按 id 分槽**：按 `request_id` 分槽挂起与唤醒（TTL 超时泄压、`answered_by` 与 `actor` 留痕），
   不再使用进程级单槽布尔位；流式预览与左栏徽标按 `session_id` 归属更新，非当前视图后台流式内容不串入当前窗口预览。
 - **存储侧显式 sid 单向写与编译期窄门**：后台执行只走 `SessionExecutionStore` 显式 sid 接口与
@@ -407,7 +407,7 @@ Agent 或 AT 完整观察与操作。
   持租约者写零摩擦，非持有者写 `-32003`，`expected_seq` 不符 `-32009`；**人类真实键鼠输入不入租约门禁、永远最高优先**。
   **租约 fencing 强校验（L2 已落地）**：写请求只要携带 `lease_token`/`token`/`lease_epoch` 任一凭证，就必须同时带齐并匹配当前有效
   token 与 epoch；少带、错值或租约已过期清空后出示旧凭证一律回 `-32003`（`reason="stale_lease"`），不带凭证走默认租约规则
-  （见 `AI-FIRST-ALIGNMENT.md` §4.7）。
+  （见 `history/AI-FIRST-ROADMAP-FINAL.md` §4.7）。
 - **跨会话共享物理工作区（R1 + M5 已落地）**：内存与账本隔离后，文件副作用提供两层可选原语：
   ① 通用非 git 与路径层：会话级 `workspace_root`（`workspace_root:<sid>` KV）与本地 shell 显式 `cd` 隔离，文件写支持
   `expected_hash`/`expected_mtime_ns` 末检乐观校验防盲写覆盖；

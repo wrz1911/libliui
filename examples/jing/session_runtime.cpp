@@ -245,7 +245,7 @@ void SessionRuntime::handle_agent_event(const jing::AgentEvent &ev_in) {
         if (hooks_.on_job_done) {
             hooks_.on_job_done(session_id_, summary);
         }
-        // §4.2：默认不自动起模型（auto_resume_on_job_done 默认 false），只备好摘要。
+        // docs/JING.md 10.2:：默认不自动起模型（auto_resume_on_job_done 默认 false），只备好摘要。
         bool auto_resume = false;
         if (hooks_.read_bool_setting) {
             auto_resume = hooks_.read_bool_setting(session_id_, "auto_resume_on_job_done", false);
