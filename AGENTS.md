@@ -42,7 +42,7 @@
 - **协议版本**：Agency / LAP = **`libliui-agency/0.3`**（`hello` 强校验 protocol 与 `push/lease/diff/blob_chunk` features，0.2/0.1 回 `-32602`）；
   `libliui-unixd` = **`libliui-unix/0.2`**（32 字节小端 `JUN2` 帧头 + JSON 控制 + 裸 payload，能力位 `mux/raw_payload/resume`，拒绝 0.1 NDJSON）。
 - **景应用独立仓库（现状）**：景已拆分到公开仓库 [wrz1911/jing](https://github.com/wrz1911/jing)。景 RPC（`libliui-jing-rpc/2`）、存储 schema、会话/备份/工具代码、测试（原 `tests/jing`）、图标工具（`tools/jing-icon`）与图标资产（`assets/jing-icon`）**全部归景仓维护**；本仓不再含 `examples/jing`、`tests/jing` 或 `LIBLIUI_BUILD_JING` 开关，也不再打包 `libliui-jing`。公库只维护上层应用共用的公开 C ABI / 共享库（`libliui_log`、公开 `process`/`journal`、公开 `frame_snapshot` 组件等）。
-- **模块拓扑**：core/ui 公共层、独立 World 内核 agency 与投影模块、host 组合根、unix/unixd 边界见 [ARCHITECTURE.md](docs/ARCHITECTURE.md) §2 与 [MODULES.md](docs/MODULES.md)。
+- **模块拓扑**：core/ui 公共层、独立 World 内核 agency 与投影模块、host 组合根、unix/unixd 边界见 [ARCHITECTURE.md](docs/ARCHITECTURE.md) §2 与 [MODULES.md](docs/MODULES.md)。做菜单/弹层/设置面板等声明式 UI 优先用自带「巽为风」解析与布局引擎（`libliui/xun.hpp`、`xun_json.hpp`，`scene_from_json`/`solve`/`draw_plan`/`hit_test`，契约见 [XUN-JSON](docs/XUN-JSON.md)）。
 - **常用 preset 与构建目录**：CMake configure/test presets 有 `dev`、`image`、`net`、`unix`、`static`、`asan`、`icons`、`media` 等（完整列表看 `CMakePresets.json`）。历史 preset 名 `jing`、`jing-release`、`jing-static`、`jing-image` 保留兼容既有脚本与目录（如 `build-jing-image` 供相邻外部应用链接），但均为**纯公库配置**（`LIBLIUI_BUILD_IMAGE=ON` 时含 `render.snapshot format=png` 正分支）。
 
 ## 3. Git、提交与文档纪律

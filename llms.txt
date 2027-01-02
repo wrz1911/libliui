@@ -8,6 +8,7 @@
 ## 入口与硬约束
 
 - [AGENTS.md](AGENTS.md): 项目记忆与每次会话必须遵守的硬红线（工程/测试/ABI/安全）
+- [XUN-WEI-FENG-STYLE.md](docs/XUN-WEI-FENG-STYLE.md) / [XUN-JSON.md](docs/XUN-JSON.md): **自带「巽为风」声明式解析与布局求解引擎**（`include/libliui/xun.hpp`、`xun_json.hpp`）——做菜单、弹层、设置面板、卡片等 UI 时优先用它解析 JSON/C++ Scene（`scene_from_json`）、求解布局样式（`Engine::solve`）、渲染（`draw_plan`）与命中（`hit_test`），不必手写像素排版
 - [README.md](README.md): 项目门面、哲学定位与快速构建
 - [IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md): 当前代码基线实现现状：版本/SOVERSION/schema、已落地机制与真实边界
 - [OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md): 尚未拍板的开放问题与延后能力
@@ -50,10 +51,10 @@
 ## 景（jing）独立应用仓库（外部）
 
 - [景（jing）独立仓库](https://github.com/wrz1911/jing) — 景应用源码、测试、图标工具与资产已拆分为独立公开仓库；原 `JING.md`、`JING-UI.md`、`JING-STORAGE.md`、`JING-OBSERVABILITY.md`、`MULTIMODAL.md` 契约均在该仓 `docs/` 下维护
-- [TRAY.md](docs/TRAY.md): libliui_tray 托盘模块与景的后台驻留
 
 ## 系统、桌面、媒体与领域
 
+- [TRAY.md](docs/TRAY.md): libliui_tray 托盘模块与景的后台驻留
 - [DESKTOP.md](docs/DESKTOP.md): libliui_desktop：Wayland 桌面捕获、portal 权限与 libei 输入控制
 - [UNIXD.md](docs/UNIXD.md): libliui-unixd 0.2 协议（JUN2 帧头）、能力位、PTY 与系统服务
 - [MEDIA-PIPELINE.md](docs/MEDIA-PIPELINE.md): 可选媒体流式解码与 PipeWire 播放管线

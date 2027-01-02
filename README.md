@@ -177,6 +177,8 @@ Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正�
 
 没有 Material 这条扩展路径，Canvas 仍然只是一个传统 2D 库，不能发挥 Vulkan 的意义。契约见 [Canvas Contract](docs/CANVAS-CONTRACT.md)，使用导航见 [Canvas Usage](docs/CANVAS-USAGE.md)。
 
+做面板、菜单、弹层或设置页时不必手写像素排版：框架自带「巽为风」声明式解析与布局求解引擎（[XUN-WEI-FENG-STYLE](docs/XUN-WEI-FENG-STYLE.md) 与 [XUN-JSON](docs/XUN-JSON.md)，公开头 `libliui/xun.hpp`、`libliui/xun_json.hpp`），输入 JSON 或 C++ Scene 即可求解布局样式、渲染与命中。
+
 ## 许愿式编程
 
 这也是我们从前期奇门项目继承下来的开发方式。
