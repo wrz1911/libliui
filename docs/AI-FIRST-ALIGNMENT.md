@@ -494,6 +494,7 @@
 | **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ✅ 已完成（TM-step1 + ST-01；TM-step2 本阶段不启动） | `f5f18fc`（`jing.p3t_time_pack` 5 连过：rate=0 `step(100)` 精确 +100ms、pause 1.2s 后 resume 首跳 ≤250ms 不突跳、非轮询 pause→step 滚动推进、无 SQLite 纯导出包自包含重建且 bad_pairing=0） |
 | **R1** | 显式归属与冲突窄门收口（M1/视图归属欠账） | 地天泰判据①③、显式参数不猜全局视图 | **景 RPC 协议 `libliui-jing-rpc/1`→`/2`**（强校验拒 `/1`）；零公共 C ABI（SOVERSION 保持 3）；schema 保持 5（走 `app_settings` KV） | S~M | ✅ 已完成 | `53a8b03`（`jing.r1_explicit_scope` 10 连过：100 次跨连接 TOCTOU 在 host_ui 切视图干扰下 0 串读、显式源 fork 不劫持视图、`settings.set` 零串写、shell cwd 按会话隔离且重启恢复、fs CAS 防覆盖与重试成功；另 28 项定点回归全过） |
 | **R2** | 诚实超时与确定性参数面（替代 TM-step2） | 实往上达诚实不造假象、少猜少跑；修订 §4.6 | 零公共 C ABI（SOVERSION 保持 3）；景 RPC 保持 `libliui-jing-rpc/2`（仅加可选参数）；schema 保持 5（走 `app_settings` KV） | S~M | ✅ 已完成 | `d833012`（`jing.r2_timeouts_repro` 3 连过：假模型 `first_byte_delay_ms`/`drop_after_chunks` TCP RST/429+Retry-After 原语全过；200ms 会话首字节超时对 1.2s 慢模型实测 0.68s 真超时；全局 KV 250ms 自动生效；复现包超时快照注入与 2x 缩放台账 0 误差；11 项相关回归全过） |
+| **M5** | 薄 git worktree 可选原语（默认 shared 不变） | 物理工作区不打架（可选机制不强加策略）；DT-05 | 零公共 C ABI（SOVERSION 保持 3）；景 RPC 保持 `libliui-jing-rpc/2`（加 `session.workspace` 命令与可选参数）；schema 保持 5 | S~M | ✅ 已完成（薄 worktree 原语，不做自动合并器） | `310ce52`（`jing.m5_worktree` 3 连过：临时仓并行改同文件/切分支零覆盖、槽位 cwd 与 `within_workspace`/Landlock 对齐、`base_dirty` 与 `include_uncommitted`、patch `git apply --check` 通过、保护拒绝明细完整且 force 清理恢复 cwd；9 项相关回归全过） |
 
 ---
 
