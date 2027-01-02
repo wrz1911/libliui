@@ -938,3 +938,17 @@ Agent 与 AT 进入程序世界的公开入口是 LAP/World；MCP server 不是 
 
 MCP 客户端属于工具接入，是 Agent 的“手和脚”，不是世界本体或协议层。它以后再做；
 当前不实现，也不为它预留协议或 ABI 形态。
+
+## 工程易错点：协议实现与客户端写法（自原 AGENTS 迁入）
+
+- **队列与游标**：`resp_q`/`note_q` 分离、偏移读不 `erase(0,n)`；游标只在 peek → 入 `note_q` 后 `commit`；单条响应超 4MiB 只把该条换 `-32002` 错误响应不断连；
+  积压 16MiB 高水位停该 fd `POLLIN`、4MiB 低水位恢复；`close_after_flush` 写完响应后 `shutdown(SHUT_WR)` 半关等 EOF/超时再 close。
+- **事件缺口通知**：journal 溢出必发 `observe.event` 且缺口类型放 `params.type = events.dropped`（附 `snapshot_required: true`），**不改顶层 method 名**（防误撞 `core.agency_world` 覆盖测试）。
+- **租约与并发参数位置（0.3 已落地）**：`lease_token`（或 `token`）、`lease_epoch` 和 `expected_seq` 均放 **params 顶层**。**先查能力位（缺位回 `-32010`）再查租约**。fencing 硬规则：params 出现 `lease_token`/`token`/`lease_epoch` 任一就必须带齐 token 与非负 `lease_epoch` 且匹配当前有效租约，否则（含过期后出示旧凭证、即使当前无持有者）回 `-32003` `reason="stale_lease"`；完全不带凭证走默认规则（他人持有回 `-32003` `lease_held`，无人持有自由写）。`expected_seq` 不符回 `-32009`。`lease_acquire` 返回实际钳制后 `ttl_ms`（[1000,120000]）并支持非阻塞 FIFO `wait_ms`（超时回 `-32003` `lease_wait_timeout`，租约失效推 `lease.revoked`）。**所有错误 `data` 恒含 `retryable`/`hint`**；生命周期错误码 `-32011`。
+- **0.3 一次往返与输入无盲区**：`act`/`command` 响应含 `result`/`seq`/`time`/`semantic_changed`/`changes`/`visual_pending`，支持 `idempotency_key`（每 Session LRU 1024、TTL 60s，重发 `deduplicated:true`）；参数放 `args` 并在 handler 前做 schema（含 `items`）预检（失败 `-32602` 且 handler 0 调用）；`observe.snapshot` 只准 `include`/`since_seq` 键（支持 `diff` 增量与 `roles`），订阅 `diff:true` 默认只发精简 `params.diff`（`full_node:true` 才带 `changes`）；时钟动作发 `time.changed` 推 `seq`；人源键盘/指针/粘贴经 `schedule_agency_world_sync()` 合并 post 到主循环立即同步，无需 Agent 轮询。
+- **多客户端协议测试写法**：LAP 有服务端主动推送通知，测试/压测客户端必须后台单 reader 线程按响应 `id` 路由请求（发送的 id 自增+组包+sendall 放同一把锁原子完成）。**id 绝不跨在途请求复用**（并发流共用 id 会互相吞事件，见 [embabel-agent #2247](https://github.com/embabel/embabel-agent/issues/2247)）；超时/取消只从 pending 表摘除对应 id，迟到的同 id 响应直接丢弃绝不投给新请求；带 `method` 的消息一律按通知/请求分流，绝不按「下一行必是响应」处理，
+  不能主线程边读边发导致把推送当响应或 id 撞车；`makefile` 阻塞读时主线程先 `sock.shutdown(SHUT_RDWR)` 再关，不直接 `f.close()`（死锁）。
+- **`blob.read` 响应 `id` 遮蔽已修复（2027-01-02）**：`protocol.cpp` 曾有局部 `const std::string id = params["id"]` 遮蔽请求 JSON-RPC `id` 导致 `blob.read` 响应顶层 `id` 变成 `"blob-1"`（按 id 路由的客户端必丢包超时）；已改为局部变量 `blob_id` 并恢复响应顶层 `id` 为请求 id。教训：协议分支内命名局部变量严禁复用外层请求 `id`/`seq` 等同名标识符。
+- **World 与边界**：`HOST_ONLY` 节点对 Agent 的 snapshot/describe/act/event 隐藏，但 AT-SPI 仍可见（审批面板保护宿主与 AT，但拥有 `input` 能力的 Agent 仍可按坐标点击，属已知边界）；
+  World 只保存带 `seq` 的公共语义快照并路由动作，不复制应用全部内部状态；不实现 MCP server，不建第二语义入口。
+- **新增 C 头含 `bool` 时 `#include <stdbool.h>`**（C11 编译测试依赖）；内部异步日志通过 INTERFACE target `libliui_log_internal` 自包含编译（不跨 `.so` 链 hidden 内部符号）。

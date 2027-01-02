@@ -168,7 +168,7 @@ TouchPointer/TabletPointer 后仍能点击”的回归断言。
 `FrameInput::preedit`（包括空串），`ui.accessibility` 也覆盖了空 preedit
 清空文本区合成几何的回归。
 
-### text-input-v3 焦点与状态（B-751）
+### text-input-v3 焦点与状态
 
 - 每个 surface 保存自己的输入法状态：窗口 A 的 surrounding/cursor 不会在
   焦点切到窗口 B 时被发给 B；`enter` 时恢复该 surface 上次的状态，`leave`
@@ -193,7 +193,7 @@ TouchPointer/TabletPointer 后仍能点击”的回归断言。
   焦点切换与多窗口（见 `history/IME-RESEARCH.md` §6），B-756 扩展项仍需
   按 §9 的手测清单验证。
 
-### text-input-v3 version 2 实现矩阵（2026-12-22 审计，B-756 更新）
+### text-input-v3 version 2 实现矩阵
 
 范围是应用侧 `zwp_text_input_v3` version 2（不含 IME 侧的 input-method
 协议；本库不是 IME）。结论：**基础链路之外，P0/P1 的 version 2 状态与
@@ -272,7 +272,7 @@ CSD margin；内部 Ui 直连 `wl::Input::set_text_input` 的 Notepad 调用没�
 `wl::Window` 侧做 content→surface 转换，或在接口注释中强制调用方传
 surface-local）。
 
-### 按键 press/release 与编辑重复（B-752）
+### 按键 press/release 与编辑重复
 
 Wayland 的 `wl_keyboard.key` 会给 press 和 release 两个事件；Notepad 把它们
 都放进内部 `FrameInput::keys`，而内部 Ui 的焦点/文本处理此前没有检查
@@ -294,3 +294,10 @@ Notepad 仍转发原始 press/release 流，内部 Ui 入口丢弃 release。
 
 这些能力分别由输入状态后续项和公开 UI 边界跟踪；本表覆盖的是当前
 `FrameInput` 与 `Ui` 已实现的状态转换。
+
+## 工程易错点：IME 与文本输入（自原 AGENTS 迁入）
+
+- **IME / Wayland / 文本铁律**：只走 `text-input-unstable-v3` v2（不回退 v1、私有 v2 或 X11）；`delete_surrounding_text` 长度是**字节**且选区存在时删除范围覆盖选区；
+  `done` 批次应用顺序 preedit 清 → delete → commit → 新 preedit；v2 光标矩形随下一次 `wl_surface.commit` 生效（帧外改 `set_text_input` 需 `request_frame`）；
+  `Ui::begin` 过滤 `pressed=false`（release 不当第二次按键）；`wrap_paragraph` 在 UAX #14 无断点超宽时按扩展字素边界回退折行；
+  定位源码函数必须读到闭合 `}`（曾因漏读文件末尾 10 行的外扩焦点环多查数轮）；`string_view` 结构字段绝不赋临时 `std::string`（留意 `-Wdangling-assignment-gsl`）；

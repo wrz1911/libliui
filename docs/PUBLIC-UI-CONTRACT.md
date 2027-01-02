@@ -119,7 +119,7 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
 可选的 `ui::InteractionContext` 托管交互法，也可以继续自行实现。未使用该
 对象时，公开层仍只提供局部、显式的事件入口无状态辅助（B-749）。
 
-## 1.1 Itemized 控件行为与几何（B-815/B-817/B-820）
+## 1.1 Itemized 控件行为与几何
 
 - `behavior_desc.item_rects` 与 `a11y_control_desc.item_rects` 都有
   `item_count` 个矩形，使用与 `bounds` **相同的绝对/surface 坐标空间**，不是
@@ -223,7 +223,7 @@ selection、FilePicker 的 pointer/key/text-input）和 `InteractionContext`
 4. 无障碍动作和 World 动作继续走各自已有的快照/动作路径，不用 UI 事件
    分发替代 World 投影。
 
-## 4.1 可选交互法层（InteractionContext，B-749）
+## 4.1 可选交互法层（InteractionContext）
 
 `include/libliui/ui/interaction.hpp` 提供 C++26 header-only 的
 `ui::InteractionContext`（无新 C ABI 符号、无新共享库）：

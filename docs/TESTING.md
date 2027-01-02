@@ -202,3 +202,19 @@
 
 > 逐轮测试记录（原 §7–§353）已归档到
 > [`history/TESTING-ROUNDS-2026.md`](history/TESTING-ROUNDS-2026.md)。
+
+## 工程易错点：测试底座、断流模拟与压测防假阳性（自原 AGENTS 迁入）
+
+- **构建与测试目标一致性**：全仓当前未开启 C++ Modules（无 `CXX_MODULES`/`SCAN_FOR_MODULES`）；验证修复必须同时重编测试 target 并确认新二进制生效（防 B-746 拿旧测试假跑），不靠临时改回原文做 A/B 对比。
+- **测试底座统一 `tests/testkit`（F3）与 CMake cache 防坑**：写测试统一用 `testkit`（`VirtualKWinSandbox`/`FakeModelServer`/`LapWorld`/`Agent`/`record_repro`/`replay_repro`），**禁止再从其它 `test_jing_*.py` import 脚手架**（14 个原借用脚本已改 testkit）。CMake preset 的 `cacheVariables` 未显式写 `OFF` 的布尔开关会被本地 CMakeCache 历史残留污染（`build-jing-release` 曾残留 `IMAGE=ON` 导致 `jing.agency` 正负分支翻转）——默认开关必须在 preset 里显式写出。
+- **假模型断流模拟与日志关联（F3）**：模拟「流中途断掉」必须**只发正文 delta chunk、截掉 `finish_reason`/`usage` 收尾 chunk 并发 TCP RST**（`SO_LINGER` l_onoff=1/l_linger=0 后 close）——若发了 `finish_reason` 或只发温和 FIN，景会按正常完成/正常 EOF 收尾（`r.has_value()` 为 true）而不走 `!response` 断流保全。景回合日志用入口捕获的 `origin_sid` + `t-N`/`t-N-req` 作为 `sid`/`turn`/`req` 关联整轮（含 `model.stream_broken`），`mr_id=mr-N` 作内部 id 字段；`journal_query` 在非 journald/stderr 模式下自动回落读 stderr 日志文件（`JING_LOG_FILE`/`/proc/self/fd/2` 普通文件/`$JING_STATE_DIR/stderr.log`）并输出 `session_id`/`turn_id`/`request_id`/`module` 字段。
+- **压测与对账防假阳性/假警报**：
+  - 假模型 prompt 里写进完整「完成标记」会随用户消息回显/历史回传造成 0.5ms 假命中——标记/nonce 必须只在模型回复中出现且每次随机，nonce 解析正则包含 `-`；
+  - 假模型的 `usage.prompt_tokens` 必须按实际输入规模估算（如 `len(raw)//4`），恒报几十 token 会让自动压缩永不触发、历史涨到上万条撑爆 RSS；
+  - 压测「多会话切换/压缩确实压到」必须统计真实成功次数（如 `admin_open_ok > 0`、`admin_compact_ok > 0`），不能只发请求就假设成功（非 owner 会被会话锁拒绝）；
+  - 台账对账按**非空 `request_id`** 双向匹配正 token 行（`COUNT(DISTINCT request_id)` 会把空字符串 `''` 也计 1 个 distinct）；假 HTTP 服务只在完整发出 usage 且未 BrokenPipe 时记 completed；
+  - `COUNT` 与 token 总量误差都要求严格为 0；
+  - 假 HTTP 服务写响应吞 `BrokenPipeError`（客户端取消模型流的正常现象）；
+  - **复现包模型回放用按请求顺序索引匹配**（第 N 次请求回放第 N 条录制响应，可宽松校验消息数/工具名并告警），**不做请求体字节 hash 严格匹配**——prompt 含临时路径/`session_id` 每次必变会导致严格匹配必失败（[AgentEval ADR-004](https://raw.githubusercontent.com/AgentEvalHQ/AgentEval/refs/heads/main/docs/adr/004-trace-recording-replay.md)）；副作用重放在干净临时目录沙箱里跑。
+  - 长时间内存泄漏判据看**后半程稳态窗口（`t >= 50%`）线性斜率与首尾增量**，不把冷启动 glibc arena 扩展爬坡算进首尾差（同时结合 LSan/ASan 独立验证）；
+  - sanitizer（ASan/UBSan/LSan/TSan）压测用**独立构建目录**；LSan 下不能通过 gdb/ptrace attach 后再指望正常 leak 判定（环境限制）。

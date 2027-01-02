@@ -532,3 +532,23 @@ src/
 tests/            公共 ABI、离屏、Wayland、投影、AT-SPI 与应用验收
 examples/         参考应用与公开契约验收
 ```
+
+## 工程易错点：线程、fd 与生命周期补充细则（自原 AGENTS 迁入）
+
+- **条件变量改标志必须配 `notify`**：`std::condition_variable::wait_until` 谓词只在 notify 或超时时评估（如退避取消 `cancel_backoff()` 必须锁内置标志后 `notify_all`）；
+  RPC join worker 前先释放悬挂的审批/提问等待（否则 worker 卡在审批 CV、主线程卡在 join 互等死锁）。
+
+- **worker 起跑与收尾窗口**：spawn worker 前在主循环同步 `mark_turn_loop_starting`（防 `reap_if_turn_loop_finished` 把尚未起跑的新 worker 误 join）；
+  `turn_loop_active_` 在 `emit(turn_finished)` 第一行（早于广播）置 false，`running.store(false)` 在 worker 函数体完全收尾后执行——
+  测试客户端收到 `turn_finished` 后判断可发新请求应以 `get_state` 的 `busy == false` 为准。
+
+- **跨线程回调 post 回主循环时捕获固定目标**：如 `respond_to(捕获的 client, reply_id, ...)`，不要在 post lambda 里读可变的 `current_client`。
+
+- **资源所有权与析构顺序**：`StorageActor` 必须先于 `SessionStore` 停止/析构（成员声明顺序靠后利用逆序析构）；后台 lambda 只捕获 `SessionStore*` 不捕获 UI `App`；
+  后台容器回调不碰已析构对象（用 `lifetime_token_` weak_ptr）；用 `weak_ptr` 打破引用环（`ShellJob → control → lambda → job` 曾导致 LSan 泄漏与 jthread 未析构 terminate）；
+  `thread_local` 持有的 C 库裸资源（如 `ZSTD_CCtx*`）用 RAII holder 包装析构自动 free（裸指针 LSan 报泄漏）。
+
+- **fd、锁与 `sd_event` 细节**：`pipe2`/`fcntl` 统一 `O_CLOEXEC` 防 exec 泄漏 fd；`FlockGuard` 进程内注册表必须核对 `owner_pid == getpid()`
+  （否则 fork 子进程继承缓存误判已持锁绕过跨进程 flock）；`flock` 先于 `sqlite3_open_v2` 与删库重建获取；`ServerWake` 写 `wake_fd` 与关闭 fd 用同一把锁同步防 fd 复用误写；
+  `application->watch_fd` 的 fd 回调里只做原子合并并 `post` 轻量任务，把重活与宿主资源变更放 post 任务执行（C API `libliui_core_event_source_cancel` 契约虽允许回调内调，
+  但避免在回调栈内同步析构包装它的 C++ 上下文）；`add_timer` 把 `unique_ptr` move 进 map 后必须访问 map 内裸指针，不能再用原 `unique_ptr` 变量。

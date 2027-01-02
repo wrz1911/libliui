@@ -552,3 +552,18 @@ boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作�
 `(turn_start_seq, turn_anchor_seq]` 内的全部 operation；旧会话、无显式
 起点时退回最后一条 user 事件，再退回锚点前最后一个 operation。journal
 内容仍是外部不可信数据。
+
+## 工程易错点：SQLite、FTS 与台账一致性（自原 AGENTS 迁入）
+
+- **SQLite 性能与写合批**：`synchronous=NORMAL` + `busy_timeout=5000` + `wal_autocheckpoint=1000` + `auto_vacuum=INCREMENTAL`；用 prepared 语句缓存与
+  `run_write_batch` 同事务合批（失败整体 ROLLBACK 并重载内存缓存）；`storage_stats()` 全表 `sum(length)` 别高频背靠背跑防锁饥饿。
+- **重活放锁外**：JSON `dump`、配对检查、ZSTD 压缩（level 1）与内容 hash 都在 `store_lock` 外完成，锁内只写已压缩 blob；
+  指纹缓存必须核对 `persisted_hash_version_ == cur_version`（防跨实例写入后拿旧指纹 diff 分叉）；冲突保留 disk 用 `force_version_bump` 只升版本不插行。
+- **先落库成功再改内存状态**：`SessionStore::create_new` 等必须先等 SQL `INSERT` 成功再更新 `current_id_`/`entries_`（ENOSPC 失败时保留原会话可继续写）。
+- **台账不丢不重**：`usage_ledger` 记录显式非空 `sid`（空 sid **拒写+WARN**，绝不 fallback 到 `current_id_`）；每次尝试入 `pending_ledger_`，`flush_usage_ledger` 写失败放回队首重试（上限 8192 防 OOM）并打 warn；
+  `compact_now` 用 RAII ScopeGuard 全出口 flush（压缩失败但摘要 token 已消耗，漏 flush 会造成对账 missing）；`usage_ledger` INSERT 19 列占位符精确 19 个；
+  摘要 token 以 `summary_prompt_tokens` 等增量字段传给 UI 统计，**绝不并入 `last_prompt_tokens_`/`prompt_tokens` 污染上下文占用条**。
+- **FTS5 external-content 规则**：4 张 FTS 表由触发器自动同步，**严禁手工 INSERT/普通 DELETE `*_fts` 行**（维护用 `'rebuild'`/`'optimize'`/`'integrity-check'` 命令）；
+  跨库归档表 `archive.*` 的 `MATCH`/`bm25`/`snippet` 参数里**不能带 `archive.` 前缀或表别名**（报 `no such column`），用子查询 `FROM archive.xxx_fts` 内写裸表名；
+  `UNION ALL` 分支带 `ORDER BY...LIMIT` 要套 `SELECT * FROM (...)` 派生表；≥3 字走 trigram FTS，1~2 字走 `(ts DESC,id DESC)` 索引 + `instr`。
+- **只读探测不抢写锁**：在抢 `jing.lock` 前探测设置必须用 `SQLITE_OPEN_READONLY` + `PRAGMA query_only=ON`（不能直接 `SessionStore::open` 把后来者卡在写者锁上）。

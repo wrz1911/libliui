@@ -137,7 +137,7 @@ Light/Dark 主题、systemd `sd-event` 循环和公开文档体系——由本�
 参考与原生切片存在。前期探索留下的是问题、方法和边界，见
 [`README.md`](../README.md) 开头与 [`PRINCIPLES.md`](PRINCIPLES.md)。
 
-## 8. md4c（B-758）
+## 8. md4c
 
 Markdown 解析使用 [md4c](https://github.com/mity/md4c) 0.6.0（固定 tag
 `v0.6.0`，MIT License，Copyright (c) 2016-2026 Martin Mitáš）：

@@ -45,7 +45,7 @@ minimize/fullscreen 等 toplevel 操作不是 popup 能力。
   描述符使用合法 `1x1`；零/负尺寸在 Wayland 协议前返回 `INVALID_ARGUMENT`。
   `core.popup_c` 验证默认值，真实 KWin smoke 验证零宽和负高拒绝。
 
-## B-807：C++、关闭策略与真实验收
+## C++、关闭策略与真实验收
 
 - `Window::create_popup` / `Window::popup_position` 复用同一回调绑定 helper。
   C++ State 登记 popup 父子关系：子对象先销毁会解绑；父对象先销毁会使仍存活的

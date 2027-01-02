@@ -1,4 +1,4 @@
-# Material v0 能力盘点与下一批计划（IMP-26）
+# Material v0 能力与边界
 
 状态：盘点完成；Batch A/B 已落地（2026-12-22，基线 `0660b6b` 之后），
 C0 范围决策已记录于 [`history/MATERIAL-C-DECISIONS.md`](history/MATERIAL-C-DECISIONS.md)，
@@ -9,7 +9,7 @@ D0 基准已补（见 `PERFORMANCE.md`）。
 非线性 Layer、设备丢失等失败边界测试。C1–C3 已接受为当前边界，C4 暂缓；
 D0 已给出 filter/Paint/churn 数据，后续只在真实需求和基准支持下重开。
 
-## B-810：限制收尾决定（2026-12-25）
+## 已落地的边界限制决定
 
 - 离屏边界测试覆盖额外纹理槽 4、legacy uniform 槽 4、65 floats（超过
   256B UBO）被拒绝，合法纹理/uniform/UBO 能到达 shader；

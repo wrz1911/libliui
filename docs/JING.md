@@ -1748,3 +1748,21 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 - `Agent` 通过 `set_session_inbox` 绑定会话共享收件箱，`enqueue_message`/`take_queued_messages` 只是该收件箱的薄封装，不再另存副本。
 - `client_msg_id`（或 `msg_id`）服务端幂等：基于每收件箱 LRU + TTL 在**同一把锁内**原子完成查重、容量检查、入队与写幂等表；TTL 内（即便首条已执行完毕）重发同 `client_msg_id` 返回首次受理回执并附 `deduplicated:true`，绝不重复入队。容量满返回背压 `inbox_full`（拒绝时不写幂等表，允许调用方稍后携同 key 退避重试）。
 - 定时器以自身 `session_id` 封装 `source="timer"` 的 `NextTurn` 信封投递归属会话收件箱（消除 `owner_gen==0` 直接 spawn/enqueue 的偷跑侧门）。非当前会话定时器封装 `background_only=true` 信封留在归属收件箱，只在切到该会话后才被消费执行（不偷切当前前台视图）。
+
+## 工程易错点：网络流式、模型链与工具系统（自原 AGENTS 迁入）
+
+- **常驻 CURLM reactor 纪律**：`CURLM*` 只由 reactor 线程操作（跨线程往 `inbox_` 投 `Job` 并写 non-blocking `eventfd` 唤醒），
+  **绝不跨线程 `curl_multi_add_handle/remove_handle`**，也绝不在 libcurl 回调栈里 `remove_handle`（`CURLMsg*` 字段先拷出来再 remove/getinfo）；
+  不给 `curl_multi_poll` 传负 timeout（会 `CURLM_BAD_FUNCTION_ARGUMENT` 忙转）；唤醒用 `eventfd`（不依赖编译开关 `curl_multi_wakeup`）。
+- **流式回调语义**：同步 `perform`/`http_stream` 的用户回调在调用者线程跑；非 2xx 响应只收错误体、绝不喂 `on_chunk`（防 429/502 文本伪装 SSE 闪进正文）；
+  `on_chunk` 主动返 false 短路产生的 `CURLE_WRITE_ERROR` 归正常完成；**保留收到 `[DONE]` 立即短路结束**（不等对端 close）；
+  delta 合批放在上层 `delta_coalescer.hpp`（`run_once` 后 `flush_now()`），**throttle 而非 debounce**（窗口起点固定不随新 delta 顺延）、leading 首条直发保 TTFT，
+  且不要塞进底层 `perform_openai_stream`（有测试断言直连 delta 次数）。
+- **SSE 与错误分类**：SSE 切行用偏移 + `memchr` 不用 O(n²) `erase`；SSE 词法快路径收齐局部变量再提交，遇 `usage`/`error`/`title`/`server_tool_*` 回退 DOM 路径；
+  断流保全（保留已收纯文本、去 `tool_calls`、标 `partial_stream_preserved=true`）**严格排除用户取消与 `idle_timed_out`**（空闲超时必须保留超时失败契约）；
+  候选切换只拦同 provider 的 400/401/402 盲切（`same_provider_route`），**503 切换绝不能拦**，`Retry-After` 支持秒数与 HTTP-date（封顶 120s）。
+- **模型缓存与工具列表**：`reasoning_content` 按契约回传；工具列表保持确定性顺序（`ToolStore` 保留旧顺序、新工具只追加末尾、描述不带 `(vN)`）以保 DeepSeek 前缀缓存；
+  工具输出统一 24K 预算（`tool_result_preview` **先判已含 `artifact_id` 再判长度**，已有 artifact 只封装 JSON 不重复 `put_artifact`）；
+  自建工具审批 label 绑定工具名+脚本哈希+正文（RAII `pending_tool_approval_label_`），实现改脚本内容后旧信任自动失效；
+  工具并发仅限相邻只读白名单（结果严格按 `tool_calls` 原顺序回写），写文件/shell/记忆待办/web 工具一律串行。
+- **慢客户端保护**：RPC droppable 队列满先合并队尾相邻 delta（新建 `shared_ptr` 替换，不原地改共享串）再计 dropped；非 droppable 溢出踢掉慢连接是正常防 OOM 设计。

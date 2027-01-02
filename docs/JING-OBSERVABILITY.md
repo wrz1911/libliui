@@ -225,3 +225,9 @@ ASan/UBSan/TSan 与 1 小时连续模拟负载）。
    （含返回 false 与异常展开）都冲刷台账；同时 `Agent::flush_usage_ledger` 在底层写库返回 false
    时把该批次放回队首重试（上限 8192 条防止磁盘永久故障 OOM），`record_usage_ledger` 失败时发出
    `[storage]` WARN 结构化日志（含 sqlite 错误文本，绝不包含凭据）。
+
+## 工程易错点：异步日志与 journald 判定（自原 AGENTS 迁入）
+
+- **异步日志纪律（`src/core/detail/core/log.hpp`）**：模板入口先查原子 `min_level` 未达级别零格式化；队列满只丢 DEBUG，INFO/WARN/ERROR 短等后同步兜底直写保证零丢失，ERROR 永不被令牌桶限流；
+  写 journald 必须满足 `LIBLIUI_LOG_JOURNAL=1` 或（`sd_booted()>0` 且 `JOURNAL_STREAM` 非空且 **`fstat(2)` 是 `S_ISSOCK`**）——shell 常继承 `JOURNAL_STREAM` 但 stderr 是 pipe，不查 socket 会误灌系统 journal；
+  模型链日志用 `ModelLogScopeGuard` 保证只有最外层 `ModelRunner::run_once` 打 start/ttft（防嵌套 ModelRunner 重复打不同 total_ms）；任何日志绝不打印 API token。

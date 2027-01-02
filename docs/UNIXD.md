@@ -447,3 +447,19 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
   systemd user unit `Delegate=yes` 沙箱实测等；
 - `unix.abi_symbols`、`unix.abi_headers`、`core.abi_inventory`、`core.llm_api_index` 校验 `libliui_unix`
   0.2 C ABI（SOVERSION 1，新增 `libliui_unix_client_request_binary`）一致性。
+
+## 工程易错点：连接多路复用、fd 与子进程回收（自原 AGENTS 迁入）
+
+- **客户端连接管理**：单后台 reader 按 `req_id` 路由响应（`shared_ptr` 保活 pending + 各自 CV），`write_mutex` 原子写整帧；
+  **超时/取消不是连接毒化**：只取消对应 `req_id` 并发 `CANCEL` 帧，迟到响应无 pending 直接丢弃；只有坏 magic/版本/EOF/写失败才 `mark_client_broken` 重连。
+  测试模拟服务端 send 阻塞要用纯原生 socket（带后台 reader 的 `WireClient` 会自己读走数据）；0.2 首帧必须 `hello`。
+- **服务端 accept 与 fd 安全**：监听 socket 本身设 `SOCK_NONBLOCK`（别误设在 probe socket 上）后 `accept4` drain 到 `EAGAIN`；EMFILE/ENFILE 指数退避（10~1000ms）不退出进程，
+  仅信号退出；`LimitNOFILE=65536`；文件 `open` 先 `O_NONBLOCK` + `fstat` 只放行 `S_ISREG`/`S_ISDIR` 后 `fcntl` 清 NONBLOCK（防 FIFO 打开永久阻塞）；
+  `shell.input` 用 `F_DUPFD_CLOEXEC` dup fd 后在锁外写；扫描会话清理用 `try_lock`（持 `sessions_mutex` 时绝不阻塞等会话锁）；
+  跨连接句柄高 24 位编码连接号防旧句柄撞新连接同号句柄；`resume_token` 128-bit 随机常量时间比较，断连进 grace（默认 60s）内可续传，`shell.poll` 按 `offset` ack-and-release。
+- **子进程树与 cgroup**：`PR_SET_CHILD_SUBREAPER` 收养 setsid 逃逸孙进程；维护 tracked `(pid, start_time)` 集合（发信号前核对 `start_time` 防 PID 复用误杀），
+  只 `waitpid` tracked pid 绝不 `waitpid(-1)` 误收其它并发 job；管道 EOF 为准，超时/取消升级 SIGTERM→SIGKILL；
+  `Capture.truncated` 只表示字节超上限，强关管道写端不能标 truncated；
+  cgroup 正常完成不写 `cgroup.kill`（把残留守护 pid 迁回父 `cgroup.procs` 再 rmdir），只在超时/取消/stop 时 kill；迁移用 BFS 读 `/proc/<pid>/task/<tid>/children`；
+  systemd unit 用 `Delegate=yes` 且**不能同时配 `ProtectControlGroups=yes`**（后者使 cgroupfs 只读）；共享宿主 `/tmp` 需 `PrivateTmp=no` + `ReadWritePaths=/tmp`；
+  本地景自管 cgroup 时调 `libliui_unix_internal_set_builtin_cgroup_enabled(0)` 防双套限制。

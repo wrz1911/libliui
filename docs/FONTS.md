@@ -1,4 +1,4 @@
-# 字体族公开入口（B-722）
+# 字体族公开入口
 
 ## 1. 公开类型与函数
 
@@ -72,7 +72,7 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.abi_symbols|core\.abi_h
   截图确认中文字体变为 Noto Serif CJK SC，默认字体路径仍为 Noto Sans。
 
 
-## 5. 按节点 alternate（B-725）
+## 5. 按节点 alternate 解析
 
 - `TextStyle::alternate` / `LIBLIUI_TEXT_STYLE_ALTERNATE` 选择 alternate 族；
   C++ `core::TextStyle` 和 xun `SolvedTextSpan`/`TextQuery` 同样保留该标志；
@@ -82,7 +82,7 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.abi_symbols|core\.abi_h
 - yinpanqimen 用 `--font-alt FAM` 配置，并把 `ypq.palace.*` 的盘面角色设为
   alternate；默认视觉不变。
 
-## 6. 缺字面时的合成粗体/斜体（B-830）
+## 6. 缺字面时的合成粗体/斜体
 
 - 请求 italic（`LIBLIUI_TEXT_STYLE_ITALIC` / 斜体 feature）或字重 ≥600 时，
   `Fonts` 打开实际选中的 face 后读取 FreeType style flags 与 OS/2

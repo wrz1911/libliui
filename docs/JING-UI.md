@@ -361,3 +361,11 @@
 中间栏现在只显示对话、过程、目标和输入；右侧栏显示系统调用、shell 输出、
 工具结果和搜索/控制流定位；会话搜索按事件频道直接跳转到对应栏。历史事件
 仍保存在 `events`，导出、分支、归档和备份语义不变。
+
+## 工程易错点：抓帧验收与宿主帧调度（自原 AGENTS 迁入）
+
+- **LAP 抓图与视觉验收陷阱**：裸调 `render.snapshot` 返回最近缓存帧并触发刷新——动作后需轮询直到 `frame_generation` 大于 `g0`；`scripts/lap capture` 与 `session` 的 `capture` 已自动轮询到 `> base_generation` 的新帧再保存（返回 `frame_generation`/`base_generation` 可直接断言严格递增）；
+  **模态框 Z 序被后画的业务面板盖住时，World 节点和 `act` invoke 测试照样全绿但人看不见弹窗**——模态/弹层/视觉改动必须至少拍一张截图确认像素真实可见；
+  默认 dev 构建别假设 PNG 可用（`format=png` 依赖 image 模块）；UI 绘制、命中测试与 World `bounds` 必须读同一批 `xxx_rect()` 布局纯函数（布局同源），
+  禁止绘制与命中两套硬编码坐标；弹层滚轮只改偏移不转移焦点，避免视口外幽灵焦点。
+- **KWin virtual 帧调度与宿主重绘纪律**：`agency_poll_task` 或周期 timer 里严禁调 `App::request_frame()`（它会重新 post `agency_poll_task` 形成每秒数千次自旋饿死 Wayland dispatch），也不得在无实际变化时强制 `window->request_frame()` 空重绘（会打乱 KWin virtual 按需帧与 `frame_snapshot`，表现为 `frame_pending()` 恒真、`wl_surface_frame` 不再回 `done`、`render provider is not ready`）；仅当 world time 真实变化需同步画面时才调底层 `window->request_frame()`，且不 post `agency_poll_task`；`step` 滚动推进应在 `agency_poll_task` 中当场结算并 `sync_world()`，不依赖后续 `observe.snapshot` 轮询。
