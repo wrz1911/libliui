@@ -468,7 +468,7 @@
 ### 批次 P3-T（第四梯队）：Time 逻辑钟修复与确定性复现深化
 
 - **对应差距**：TM-01、TM-02、ST-01（长期导出储备）。契约文字勘误已在 F1 完成。
-- **状态**：⬜ 待实施。
+- **状态**：✅ TM-step1 与 ST-01 开放导出储备已完成（TM-step2 按决策本阶段不启动，见 §4.6）。
 - **施工图**：
   1. **TM-step1（小改，立即修准）**：`step(ms)` 不受 `rate==0` 归零影响（`step` 固定步进指定毫秒，`rate` 只影响连续推进，`frames` 与文档统一实现或移除）；时钟动作发 `time.changed` 并推 `seq`（与 L2 一致）；`step` 后触发宿主 tick 与请求重绘；修景滚动暂停卡死 `scroll_animation_active_`（`app_composer.cpp:1263-1366`）；让 `host_tick`/逻辑钟在无 AT-SPI 时也能按真实流逝平滑推进、不依赖 socket 请求触发（暂停时零唤醒）。
   2. **TM-step2（已决定本阶段不启动，见 §4.6）**：不启动 `TimeSource` 注入 `core`/退避层的大工程。仅当未来出现「F3 复现包 + 假模型回放 + 毫秒超时参数」三者合力仍无法稳定复现的具体生产 bug 时，才单独评审立项。原备选方案的技术边界备忘：**内核 socket 超时、子进程真实运行时间不可被虚拟时钟冻结**，强行半虚拟化会制造「时间停了但外部没停」的更隐蔽假象。
@@ -491,7 +491,7 @@
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `d56fb70`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⏸ 按需保留（已评估暂不提前，触发条件见 §2 M5 评估记录） | 本批评估记录提交 |
 | **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `libliui_agency` `SOVERSION` 2→3（`server_desc.pending_auth_timeout_ms`）；景 RPC `answered_by` 统一 `rpc_client:` 前缀（schema 保持 5） | M | ✅ 已完成 | `2eee1de`（TTL 超时释放槽位新客户端可连、挂起回执不盲断、慢 authorize WARN、actor 非 human_ui 且 UI 显示外部代批、Notepad 关再开 4/4 真跑全过） |
-| **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ⬜ 待实施 | — |
+| **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ✅ 已完成（TM-step1 + ST-01；TM-step2 本阶段不启动） | 本批提交（`jing.p3t_time_pack` 5 连过：rate=0 `step(100)` 精确 +100ms、pause 1.2s 后 resume 首跳 ≤250ms 不突跳、非轮询 pause→step 滚动推进、无 SQLite 纯导出包自包含重建且 bad_pairing=0） |
 
 ---
 

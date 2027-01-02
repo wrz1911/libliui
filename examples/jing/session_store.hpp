@@ -583,6 +583,11 @@ public:
            std::string_view kind = {}) const;
     [[nodiscard]] std::expected<std::string, std::string>
     export_jsonl(std::string_view session_id) const;
+    // ST-01 open portable pack export (manifest.json + per-session history.jsonl/events.jsonl + artifacts/).
+    // Export only: no importer/migration code exists by design.
+    std::expected<std::string, std::string>
+    export_open_pack(const std::filesystem::path &out_dir,
+                     std::string_view session_id_filter = {}) const;
     [[nodiscard]] std::expected<std::string, std::string>
     export_html(std::string_view session_id) const;
     [[nodiscard]] std::vector<Entry>

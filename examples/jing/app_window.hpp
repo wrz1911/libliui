@@ -1013,9 +1013,34 @@ static void LIBLIUI_CALL drain_task(void *userdata) {
         self->agency_poll_posted_.store(false, std::memory_order_release);
         if (self->host_ != nullptr && !self->shutting_down_.load()) {
             self->poll_agency_hello_authorizations();
-            if (self->world_dirty_) self->sync_world();
+            const double t_before = libliui_agency_world_time(self->world_);
             (void)libliui_agency_host_tick(self->host_);
+            const double t_after = libliui_agency_world_time(self->world_);
+            if (t_after != t_before) {
+                if (t_after > t_before && self->has_unsettled_scroll_target()) {
+                    // Settle world-time delta immediately; never overwrite last_seconds_ while already active.
+                    if (!self->scroll_animation_active_.load()) {
+                        self->start_scroll_animation();
+                        self->scroll_animation_last_seconds_ = t_before / 1000.0;
+                    }
+                    if (self->advance_scroll_animation()) {
+                        self->world_dirty_ = true;
+                        self->sync_world();
+                        if (self->window != nullptr) {
+                            (void)self->window->request_frame();
+                        }
+                    } else {
+                        (void)self->scroll_timer_source_.cancel();
+                        self->scroll_animation_active_.store(false);
+                    }
+                } else if (libliui_agency_world_is_paused(self->world_) != 0 &&
+                           self->window != nullptr) {
+                    // Explicit step while paused without scroll: single native redraw, no agency_poll_task post.
+                    (void)self->window->request_frame();
+                }
+            }
             self->poll_agency_hello_authorizations();
+            self->sync_world_clock_timer();
             if (self->world_dirty_) self->sync_world();
         }
     }
@@ -1038,6 +1063,10 @@ void drain_events();
     std::atomic<bool> agency_poll_posted_{false};
     std::map<int, libliui::core::EventSource> agency_fd_sources_;
     libliui::core::EventSource agency_atspi_timer_;
+    libliui::core::EventSource world_clock_timer_;
+    bool world_clock_timer_running_ = false;
+    void sync_world_clock_timer();
+    bool has_unsettled_scroll_target() const;
     std::shared_ptr<std::atomic<bool>> lifetime_token_ =
         std::make_shared<std::atomic<bool>>(true);
     libliui::core::EventSource scroll_timer_source_;

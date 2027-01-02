@@ -1261,8 +1261,9 @@ namespace {
     }
 
     void World::step(double ms) {
+        // Explicit step advances by exactly ms regardless of rate (rate only scales continuous advance()).
         if (ms > 0.0) {
-            time_ms_ += ms * rate_;
+            time_ms_ += ms;
         }
     }
 

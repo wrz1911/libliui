@@ -28,6 +28,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <set>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -7976,6 +7977,215 @@ SessionStore::read_entries_with_artifacts(
         }
     }
     return all;
+}
+
+std::expected<std::string, std::string>
+SessionStore::export_open_pack(
+    const std::filesystem::path &out_dir,
+    std::string_view session_id_filter) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr) {
+        return std::unexpected("会话数据库未打开");
+    }
+    if (out_dir.empty()) {
+        return std::unexpected("导出目录不能为空");
+    }
+    struct SessionRow {
+        std::string id;
+        std::string title;
+        std::string parent_id;
+        std::int64_t created_at = 0;
+        std::int64_t updated_at = 0;
+        bool archived = false;
+    };
+    std::vector<SessionRow> rows;
+    {
+        const char *sql =
+            session_id_filter.empty()
+                ? "SELECT id, title, created_at, updated_at, parent_id, archived FROM sessions ORDER BY created_at"
+                : "SELECT id, title, created_at, updated_at, parent_id, archived FROM sessions WHERE id = ? ORDER BY created_at";
+        Statement st(db_, sql);
+        if (!st) return std::unexpected("不能查询会话列表");
+        if (!session_id_filter.empty()) {
+            st.bind_text(1, session_id_filter);
+        }
+        while (st.step_row()) {
+            SessionRow r;
+            r.id = column_text(st.get(), 0);
+            r.title = column_text(st.get(), 1);
+            r.created_at = sqlite3_column_int64(st.get(), 2);
+            r.updated_at = sqlite3_column_int64(st.get(), 3);
+            r.parent_id = column_text(st.get(), 4);
+            r.archived = sqlite3_column_int64(st.get(), 5) != 0;
+            rows.push_back(std::move(r));
+        }
+    }
+    if (rows.empty()) {
+        return std::unexpected(session_id_filter.empty()
+                                   ? std::string("没有可导出的会话")
+                                   : ("指定会话不存在: " + std::string(session_id_filter)));
+    }
+
+    std::error_code ec;
+    std::filesystem::create_directories(out_dir, ec);
+    if (ec) return std::unexpected("创建导出目录失败: " + ec.message());
+
+    const auto dump_line = [](const nlohmann::json &v) {
+        return v.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    };
+    auto write_text_file = [&](const std::filesystem::path &p,
+                               const std::string &content) -> bool {
+        std::ofstream f(p, std::ios::binary | std::ios::trunc);
+        if (!f) return false;
+        f.write(content.data(), static_cast<std::streamsize>(content.size()));
+        return f.good();
+    };
+
+    nlohmann::json manifest_sessions = nlohmann::json::array();
+    std::set<std::string> exported_artifact_files;
+
+    for (const SessionRow &r : rows) {
+        const std::string rel_dir = "sessions/" + r.id;
+        const std::filesystem::path sess_dir = out_dir / rel_dir;
+        std::filesystem::create_directories(sess_dir, ec);
+        if (ec) return std::unexpected("创建会话导出子目录失败: " + ec.message());
+
+        // Full model messages history (one complete message JSON per line):
+        const nlohmann::json hist = stored_history_for(r.id);
+        std::string history_text;
+        std::size_t msg_count = 0;
+        if (hist.is_array()) {
+            for (const auto &m : hist) {
+                history_text += dump_line(m) + "\n";
+                ++msg_count;
+            }
+        }
+        if (!write_text_file(sess_dir / "history.jsonl", history_text)) {
+            return std::unexpected("写入 history.jsonl 失败: " + r.id);
+        }
+
+        // Full event stream rows:
+        std::string events_text;
+        std::size_t event_count = 0;
+        std::set<std::string> aid_set;
+        {
+            Statement es(db_,
+                         "SELECT seq, ts, channel, kind, title, text, artifact_id "
+                         "FROM events WHERE session_id = ? ORDER BY seq");
+            if (!es) return std::unexpected("不能查询事件表");
+            es.bind_text(1, r.id);
+            while (es.step_row()) {
+                const std::string aid = column_text(es.get(), 6);
+                nlohmann::json ev = {
+                    {"seq", sqlite3_column_int64(es.get(), 0)},
+                    {"ts", sqlite3_column_int64(es.get(), 1)},
+                    {"channel", column_text(es.get(), 2)},
+                    {"kind", column_text(es.get(), 3)},
+                    {"title", column_text(es.get(), 4)},
+                    {"text", column_text(es.get(), 5)},
+                };
+                if (!aid.empty()) ev["artifact_id"] = aid;
+                events_text += dump_line(ev) + "\n";
+                ++event_count;
+                if (!aid.empty()) aid_set.insert(aid);
+            }
+        }
+        if (!write_text_file(sess_dir / "events.jsonl", events_text)) {
+            return std::unexpected("写入 events.jsonl 失败: " + r.id);
+        }
+
+        // Also collect artifact references from artifact_refs:
+        {
+            Statement ars(db_,
+                          "SELECT DISTINCT artifact_id FROM artifact_refs WHERE session_id = ?");
+            if (ars) {
+                ars.bind_text(1, r.id);
+                while (ars.step_row()) {
+                    const std::string aid = column_text(ars.get(), 0);
+                    if (!aid.empty()) aid_set.insert(aid);
+                }
+            }
+        }
+
+        std::error_code dir_ec;
+        std::filesystem::create_directories(out_dir / "artifacts", dir_ec);
+        nlohmann::json art_list = nlohmann::json::array();
+        for (const std::string &aid : aid_set) {
+            // Safe filename from artifact id:
+            std::string safe_aid;
+            for (char ch : aid) {
+                const bool okc = (ch >= 'a' && ch <= 'z') ||
+                                 (ch >= 'A' && ch <= 'Z') ||
+                                 (ch >= '0' && ch <= '9') ||
+                                 ch == '-' || ch == '_';
+                if (okc && safe_aid.size() < 128) safe_aid.push_back(ch);
+            }
+            if (safe_aid.empty()) continue;
+            const std::string fname = safe_aid + ".bin";
+            if (!exported_artifact_files.insert(fname).second) {
+                // Already exported identical artifact blob into shared artifacts/ dir; still list ref per session.
+            }
+            std::string blob_bytes;
+            std::uint64_t offset = 0;
+            bool read_ok = true;
+            for (;;) {
+                auto chunk = read_artifact(aid, offset, 4u * 1024u * 1024u);
+                if (!chunk) {
+                    read_ok = false;
+                    break;
+                }
+                if (chunk->empty()) break;
+                blob_bytes.append(*chunk);
+                offset += chunk->size();
+            }
+            if (!read_ok) return std::unexpected("读取 artifact 失败: " + aid);
+            const std::filesystem::path blob_path = out_dir / "artifacts" / fname;
+            {
+                std::ofstream bf(blob_path, std::ios::binary | std::ios::trunc);
+                if (!bf) return std::unexpected("写入 artifact 文件失败: " + fname);
+                bf.write(blob_bytes.data(), static_cast<std::streamsize>(blob_bytes.size()));
+                if (!bf.good()) return std::unexpected("写 artifact 文件不完整: " + fname);
+            }
+            art_list.push_back({
+                {"artifact_id", aid},
+                {"file", "artifacts/" + fname},
+                {"bytes", static_cast<std::uint64_t>(blob_bytes.size())},
+            });
+        }
+
+        manifest_sessions.push_back({
+            {"id", r.id},
+            {"title", r.title},
+            {"parent_id", r.parent_id},
+            {"archived", r.archived},
+            {"created_at", r.created_at},
+            {"updated_at", r.updated_at},
+            {"message_count", msg_count},
+            {"event_count", event_count},
+            {"history_file", rel_dir + "/history.jsonl"},
+            {"events_file", rel_dir + "/events.jsonl"},
+            {"artifacts", std::move(art_list)},
+        });
+    }
+
+    const nlohmann::json manifest = {
+        {"format", "libliui-jing-open-pack"},
+        {"version", 1},
+        {"generator", "libliui_jing"},
+        {"exported_at", now_ms()},
+        {"schema_version_at_export", session_schema_version},
+        {"self_contained_without_sqlite", true},
+        {"session_filter", session_id_filter.empty() ? nlohmann::json(nullptr) : nlohmann::json(std::string(session_id_filter))},
+        {"session_count", manifest_sessions.size()},
+        {"layout", "manifest.json plus per-session history.jsonl (one complete model message per line), events.jsonl (one event per line), and artifacts/<id>.bin"},
+        {"sessions", std::move(manifest_sessions)},
+    };
+    if (!write_text_file(out_dir / "manifest.json",
+                         manifest.dump(2, ' ', false,
+                                       nlohmann::json::error_handler_t::replace) + "\n")) {
+        return std::unexpected("写入 manifest.json 失败");
+    }
+    return out_dir.string();
 }
 
 std::expected<std::string, std::string>

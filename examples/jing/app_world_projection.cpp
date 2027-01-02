@@ -2504,12 +2504,14 @@ void App::install_agency_event_loop() {
                         poll_agency_hello_authorizations();
                         (void)libliui_agency_host_tick(host_);
                         poll_agency_hello_authorizations();
+                        sync_world_clock_timer();
                         if (world_dirty_) sync_world();
                     }
                 });
             if (t.has_value()) agency_atspi_timer_ = std::move(*t);
         }
         (void)libliui_agency_host_tick(host_);
+        sync_world_clock_timer();
     }
 
 void App::teardown_agency_event_loop() {
@@ -3267,6 +3269,8 @@ void App::sync_world() {
         chat_scroll_node.flags =
             LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
         chat_scroll_node.numeric_value = conversation_scroll_target_;
+        const std::string chat_scroll_value_str = std::to_string(conversation_scroll_);
+        chat_scroll_node.value = chat_scroll_value_str.c_str();
         chat_scroll_node.numeric_min = 0.0;
         chat_scroll_node.numeric_max = conversation_max_scroll();
         chat_scroll_node.numeric_increment = 48.0;

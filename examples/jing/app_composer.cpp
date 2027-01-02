@@ -1288,6 +1288,7 @@ void App::on_scroll_timer_tick() {
             request_frame();
         } else {
             (void)scroll_timer_source_.cancel();
+            scroll_animation_active_.store(false);
         }
     }
 

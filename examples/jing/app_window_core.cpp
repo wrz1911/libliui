@@ -9874,6 +9874,67 @@ void LIBLIUI_CALL App::tick_task(void *userdata) {
         app->poll_agency_hello_authorizations();
     }
 
+bool App::has_unsettled_scroll_target() const {
+        return std::abs(conversation_scroll_target_ - conversation_scroll_) > 0.35f ||
+               std::abs(system_scroll_target_ - system_scroll_) > 0.35f ||
+               std::abs(sidebar_scroll_target_ - sidebar_scroll_) > 0.35f ||
+               std::abs(trajectory_scroll_target_ - trajectory_scroll_) > 0.35f;
+    }
+
+void App::sync_world_clock_timer() {
+        if (host_ == nullptr || world_ == nullptr || application == nullptr) {
+            if (world_clock_timer_running_) {
+                (void)world_clock_timer_.cancel();
+                world_clock_timer_running_ = false;
+            }
+            return;
+        }
+        // Pause => zero periodic wakeups; Resume => smooth 50ms advance based on steady_clock deltas.
+        const bool paused = libliui_agency_world_is_paused(world_) != 0;
+        if (paused) {
+            if (world_clock_timer_running_) {
+                (void)world_clock_timer_.cancel();
+                world_clock_timer_running_ = false;
+            }
+            return;
+        }
+        if (!world_clock_timer_running_) {
+            auto t = application->add_timer(
+                std::chrono::milliseconds(50), std::chrono::milliseconds(50),
+                [this] {
+                    if (shutting_down_.load() || host_ == nullptr ||
+                        world_ == nullptr) {
+                        return;
+                    }
+                    if (libliui_agency_world_is_paused(world_)) {
+                        (void)world_clock_timer_.cancel();
+                        world_clock_timer_running_ = false;
+                        return;
+                    }
+                    const double t_before =
+                        libliui_agency_world_time(world_);
+                    (void)libliui_agency_host_tick(host_);
+                    poll_agency_hello_authorizations();
+                    const double t_after =
+                        libliui_agency_world_time(world_);
+                    if (t_after > t_before &&
+                        has_unsettled_scroll_target() &&
+                        !scroll_animation_active_.load()) {
+                        start_scroll_animation();
+                        scroll_animation_last_seconds_ = t_before / 1000.0;
+                    }
+                    if (libliui_agency_world_is_paused(world_)) {
+                        (void)world_clock_timer_.cancel();
+                        world_clock_timer_running_ = false;
+                    }
+                });
+            if (t.has_value()) {
+                world_clock_timer_ = std::move(*t);
+                world_clock_timer_running_ = true;
+            }
+        }
+    }
+
 void App::wake_ui() {
         if (application == nullptr || shutting_down_.load()) {
             return;

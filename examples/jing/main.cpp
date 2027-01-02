@@ -2690,6 +2690,8 @@ int main(int argc, char **argv) {
     std::string endpoint;
     std::string search_endpoint;
     std::string mode;
+    std::string export_open_pack_dir;
+    std::string export_session_filter;
     std::string agency_socket;
     bool agency_ask = false;
     std::string unix_socket;
@@ -2729,6 +2731,14 @@ int main(int argc, char **argv) {
         }
         if (argument == "--search-endpoint" && i + 1 < argc) {
             search_endpoint = std::string(argv[++i]);
+            continue;
+        }
+        if (argument == "--export-open-pack" && i + 1 < argc) {
+            export_open_pack_dir = std::string(argv[++i]);
+            continue;
+        }
+        if (argument == "--export-session-id" && i + 1 < argc) {
+            export_session_filter = std::string(argv[++i]);
             continue;
         }
         if (argument == "--mode" && i + 1 < argc) {
@@ -2806,7 +2816,8 @@ int main(int argc, char **argv) {
                          "[--fullscreen] [--autostart] "
                          "[--unix-socket PATH] [--unix-host NAME] "
                          "[--remote-session HOST] [--serve] [--headless] "
-                         "[--screenshot PATH] [--max-steps N]\n",
+                         "[--screenshot PATH] [--max-steps N] "
+                         "[--export-open-pack DIR] [--export-session-id ID]\n",
                          argv[0]);
             return 0;
         }
@@ -2819,6 +2830,25 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "unsupported mode: %s\n", mode.c_str());
         return 2;
     }
+    if (!export_open_pack_dir.empty()) {
+        // ST-01: headless-friendly offline export of self-contained open event-sourcing pack.
+        auto opened_pack_store = jing::SessionStore::open(session_root());
+        if (!opened_pack_store) {
+            std::fprintf(stderr, "导出包打开存储失败: %s\n",
+                         opened_pack_store.error().c_str());
+            return 1;
+        }
+        auto pack_res = opened_pack_store->export_open_pack(
+            std::filesystem::path(export_open_pack_dir), export_session_filter);
+        if (!pack_res) {
+            std::fprintf(stderr, "导出开放包失败: %s\n", pack_res.error().c_str());
+            return 1;
+        }
+        std::printf("%s\n", pack_res->c_str());
+        std::fflush(stdout);
+        return 0;
+    }
+
     if (headless_requested && !(mode == "rpc" && serve_requested)) {
         std::fprintf(stderr,
                      "--headless 只能与 --mode rpc --serve 一起使用\n");
