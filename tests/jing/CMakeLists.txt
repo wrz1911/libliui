@@ -357,4 +357,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_r1_explicit_scope.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.r1_explicit_scope PROPERTIES TIMEOUT 120)
+    libliui_add_test(NAME jing.r2_timeouts_repro
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_r2_timeouts_repro.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.r2_timeouts_repro PROPERTIES TIMEOUT 120 RESOURCE_LOCK libliui_gui_display)
 endif()

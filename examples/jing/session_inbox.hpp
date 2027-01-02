@@ -90,9 +90,11 @@ public:
     [[nodiscard]] const std::string &session_id() const { return session_id_; }
 
     InboxPushReceipt try_push(PromptEnvelope env,
-                              nlohmann::json first_response = nlohmann::json::object()) {
+                              nlohmann::json first_response = nlohmann::json::object(),
+                              std::chrono::steady_clock::time_point now =
+                                  std::chrono::steady_clock::now()) {
         std::lock_guard<std::mutex> lock(mu_);
-        prune_expired_locked();
+        prune_expired_locked(now);
         std::string idem_key = !env.client_msg_id.empty()
                                    ? "c:" + env.client_msg_id
                                    : (!env.idempotency_key.empty() ? "k:" + env.idempotency_key : "");
@@ -141,7 +143,7 @@ public:
             IdemRecord rec;
             rec.msg_id = stored_msg_id;
             rec.position = pos;
-            rec.expires_at = std::chrono::steady_clock::now() + idem_ttl_;
+            rec.expires_at = now + idem_ttl_;
             rec.first_response = r.first_response;
             idem_lru_.push_back(idem_key);
             rec.lru_it = std::prev(idem_lru_.end());
@@ -265,8 +267,7 @@ private:
         rec.lru_it = std::prev(idem_lru_.end());
     }
 
-    void prune_expired_locked() {
-        const auto now = std::chrono::steady_clock::now();
+    void prune_expired_locked(std::chrono::steady_clock::time_point now) {
         for (auto it = idem_index_.begin(); it != idem_index_.end();) {
             if (it->second.expires_at <= now) {
                 idem_lru_.erase(it->second.lru_it);

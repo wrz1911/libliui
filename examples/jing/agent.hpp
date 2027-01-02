@@ -681,6 +681,7 @@ public:
         settings_.permission_mode = mode;
     }
     void set_workspace_root(std::filesystem::path root);
+    void apply_timeout_overrides(const AgentSettings &src);
     void set_account_token(std::string token) {
         settings_.account_token = std::move(token);
     }

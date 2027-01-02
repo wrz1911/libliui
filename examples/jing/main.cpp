@@ -1164,6 +1164,12 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (!v.has_value()) return fallback;
         return *v == "1" || *v == "true";
     };
+    rt_hooks.refresh_timeouts = [&store](const std::string &sid, jing::AgentSettings &s) {
+        jing::app::apply_timeout_overrides_for_sid(
+            s, sid, [&store](const std::string &key) -> std::optional<std::string> {
+                return store.app_setting(key);
+            });
+    };
     jing::AgentSettings base_settings_copy = settings;
     auto settings_factory = [base_settings_copy, &store](const std::string &sid) -> jing::AgentSettings {
         jing::AgentSettings s = base_settings_copy;
@@ -2130,9 +2136,30 @@ int run_rpc_mode(jing::AgentSettings settings,
                 ws_root_changed = (next_ws_root != before_ws_root);
                 changed = true;
             }
+            std::vector<std::pair<std::string, std::uint32_t>> timeout_kv_updates;
+            bool bad_timeout_arg = false;
+            for (const char *tkey_c : jing::app::kSessionTimeoutSettingKeys) {
+                const std::string tkey(tkey_c);
+                if (!command.contains(tkey)) continue;
+                const auto &jv = command[tkey];
+                if (!jv.is_number_integer()) { bad_timeout_arg = true; break; }
+                const long long v = jv.get<long long>();
+                const bool ok_range =
+                    (tkey == "model_retry_backoff_ms" && v >= 0 && v <= 600000) ||
+                    (tkey == "model_retry_max_backoff_ms" && v >= 1 && v <= 600000) ||
+                    ((tkey == "model_first_byte_timeout_ms" || tkey == "model_stream_idle_timeout_ms") && v >= 1 && v <= 3600000);
+                if (!ok_range) { bad_timeout_arg = true; break; }
+                timeout_kv_updates.emplace_back(tkey, static_cast<std::uint32_t>(v));
+            }
+            if (bad_timeout_arg) {
+                response(id, false, nlohmann::json::object(),
+                         "超时参数必须是整数毫秒且在合法范围内（首字节/流空闲 1..3600000，重试退避 0..600000）");
+                continue;
+            }
+            if (!timeout_kv_updates.empty()) changed = true;
             if (!changed) {
                 response(id, false, nlohmann::json::object(),
-                         "settings.set 需要 permission_mode、model、reasoning_effort、web_chat_mode 或 workspace_root");
+                         "settings.set 需要 permission_mode、model、reasoning_effort、web_chat_mode、workspace_root 或超时毫秒参数");
                 continue;
             }
             const bool is_host_view = (set_sid == store.current_id());
@@ -2149,6 +2176,17 @@ int run_rpc_mode(jing::AgentSettings settings,
                     continue;
                 }
             }
+            std::string timeout_audit;
+            bool timeout_save_failed = false;
+            for (const auto &[tk, tv] : timeout_kv_updates) {
+                if (!store.set_app_setting(tk + ":" + set_sid, std::to_string(tv))) {
+                    response(id, false, nlohmann::json::object(), "无法保存会话超时设置: " + tk);
+                    timeout_save_failed = true;
+                    break;
+                }
+                timeout_audit += " " + tk + "=" + std::to_string(tv);
+            }
+            if (timeout_save_failed) continue;
             if (is_host_view) {
                 apply_session_settings();
                 settings.web_chat_mode = next_web_chat;
@@ -2159,6 +2197,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                 (void)rt->update_permission_mode(next_perm_key);
                 if (!next_ws_root.empty()) {
                     (void)rt->update_workspace_root(next_ws_root);
+                }
+                if (!timeout_kv_updates.empty()) {
+                    (void)rt->refresh_timeout_overrides_now();
                 }
             }
             const std::string rpc_actor = "rpc_client:" + client_key_of(current_client);
@@ -2175,6 +2216,11 @@ int run_rpc_mode(jing::AgentSettings settings,
             if (is_host_view) {
                 broadcast_state();
             }
+            jing::AgentSettings eff_timeout_s = settings;
+            jing::app::apply_timeout_overrides_for_sid(
+                eff_timeout_s, set_sid, [&store](const std::string &key) -> std::optional<std::string> {
+                    return store.app_setting(key);
+                });
             response(id, true,
                      {{"session_id", set_sid},
                       {"model", next_model},
@@ -2182,6 +2228,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"web_chat_mode", web_chat_changed ? next_web_chat : settings.web_chat_mode},
                       {"permission_mode", next_perm_key},
                       {"workspace_root", next_ws_root},
+                      {"model_first_byte_timeout_ms", eff_timeout_s.model_first_byte_timeout_ms},
+                      {"model_stream_idle_timeout_ms", eff_timeout_s.model_stream_idle_timeout_ms},
+                      {"model_retry_backoff_ms", eff_timeout_s.model_retry_backoff_ms},
+                      {"model_retry_max_backoff_ms", eff_timeout_s.model_retry_max_backoff_ms},
                       {"actor", rpc_actor}});
             continue;
         }

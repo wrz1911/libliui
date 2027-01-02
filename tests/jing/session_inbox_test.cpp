@@ -156,6 +156,27 @@ int main() {
         check(reg.total_pending() == 0, "registry drained clean");
     }
 
+    // ---- 5. Explicit now parameter: idempotency TTL expiry tested with ZERO sleep ----
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto t0 = Clock::time_point{} + std::chrono::hours(1000);
+        SessionInbox inbox("sess-now", 64, std::chrono::milliseconds(1000), 64);
+        PromptEnvelope e1; e1.session_id = "sess-now"; e1.text = "first"; e1.client_msg_id = "ck-zero-sleep"; e1.intent = PromptIntent::NextTurn;
+        auto r1 = inbox.try_push(e1, nlohmann::json{{"tag", 1}}, t0);
+        check(r1.accepted && !r1.duplicate, "explicit now: first push accepted not duplicate");
+        // Same key at t0 + 999ms (still within TTL) -> duplicate, never enqueued:
+        PromptEnvelope e2; e2.session_id = "sess-now"; e2.text = "second"; e2.client_msg_id = "ck-zero-sleep"; e2.intent = PromptIntent::NextTurn;
+        auto r2 = inbox.try_push(e2, nlohmann::json{{"tag", 2}}, t0 + std::chrono::milliseconds(999));
+        check(r2.accepted && r2.duplicate, "explicit now: push within TTL deduplicated");
+        check(inbox.size() == 1, "explicit now: duplicate did not increase queue size");
+        // Same key at t0 + 1001ms (past TTL) -> treated as fresh, enqueued:
+        PromptEnvelope e3; e3.session_id = "sess-now"; e3.text = "third"; e3.client_msg_id = "ck-zero-sleep"; e3.intent = PromptIntent::NextTurn;
+        auto r3 = inbox.try_push(e3, nlohmann::json{{"tag", 3}}, t0 + std::chrono::milliseconds(1001));
+        check(r3.accepted && !r3.duplicate, "explicit now: push after TTL expiry accepted as fresh without sleeping");
+        check(inbox.size() == 2, "explicit now: fresh post-expiry message enqueued");
+        check(inbox.pop_next_turn().has_value() && inbox.pop_next_turn().has_value(), "two queued messages drain cleanly");
+    }
+
     std::fprintf(stderr, "session_inbox_test failures=%d\n", g_fail);
     return g_fail == 0 ? 0 : 1;
 }

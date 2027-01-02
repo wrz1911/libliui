@@ -7,6 +7,7 @@
 // - 空闲超时（默认 30 分钟）无 pending 时落盘历史快照并释放 Agent 内存，下次消息透明恢复；
 // - 后台 job 完成默认只备好摘要、不自动起模型（auto_resume_on_job_done 默认 false）。
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -40,7 +41,22 @@ struct RuntimeHooks {
     // 槽位释放/停止前或手动 compact 后保存 history 快照（显式 sid）。
     std::function<void(const std::string &sid, const nlohmann::json &history)> save_history;
     std::function<bool(const std::string &sid, const std::string &key, bool fallback)> read_bool_setting;
+    // 回合前刷新会话级超时覆盖（写 AgentSettings 的 4 个超时字段，真实墙钟毫秒参数）：
+    std::function<void(const std::string &sid, AgentSettings &settings)> refresh_timeouts;
 };
+
+// 会话级可配置超时参数键（存 app_settings KV：<key>:<sid> 优先，其次全局 <key>；schema 保持 5）：
+inline constexpr std::array<const char *, 4> kSessionTimeoutSettingKeys = {
+    "model_first_byte_timeout_ms",
+    "model_stream_idle_timeout_ms",
+    "model_retry_backoff_ms",
+    "model_retry_max_backoff_ms",
+};
+
+// 按 sid 应用超时 KV 覆盖（忽略非法/越界值，不改其它 settings 字段）：
+void apply_timeout_overrides_for_sid(
+    AgentSettings &settings, const std::string &sid,
+    const std::function<std::optional<std::string>(const std::string &key)> &lookup);
 
 struct SlotPermits {
     std::function<bool()> acquire;
@@ -81,6 +97,7 @@ public:
                                const std::string &provider);
     bool update_permission_mode(const std::string &permission_mode);
     bool update_workspace_root(const std::string &workspace_root);
+    bool refresh_timeout_overrides_now();
 
     void stop_and_join();
     [[nodiscard]] bool has_pending_job_work() const;

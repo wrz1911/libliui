@@ -167,6 +167,41 @@ bool SessionRuntime::update_model_settings(const std::string &model,
     return true;
 }
 
+void apply_timeout_overrides_for_sid(
+    AgentSettings &settings, const std::string &sid,
+    const std::function<std::optional<std::string>(const std::string &key)> &lookup) {
+    for (const char *key_c : kSessionTimeoutSettingKeys) {
+        const std::string key(key_c);
+        std::optional<std::string> raw;
+        if (!sid.empty()) raw = lookup(key + ":" + sid);
+        if (!raw || raw->empty()) raw = lookup(key);
+        if (!raw || raw->empty()) continue;
+        try {
+            const long long v = std::stoll(*raw);
+            if (key == "model_first_byte_timeout_ms" && v >= 1 && v <= 3600000) {
+                settings.model_first_byte_timeout_ms = static_cast<std::uint32_t>(v);
+            } else if (key == "model_stream_idle_timeout_ms" && v >= 1 && v <= 3600000) {
+                settings.model_stream_idle_timeout_ms = static_cast<std::uint32_t>(v);
+            } else if (key == "model_retry_backoff_ms" && v >= 0 && v <= 600000) {
+                settings.model_retry_backoff_ms = static_cast<std::uint32_t>(v);
+            } else if (key == "model_retry_max_backoff_ms" && v >= 1 && v <= 600000) {
+                settings.model_retry_max_backoff_ms = static_cast<std::uint32_t>(v);
+            }
+        } catch (...) {
+        }
+    }
+}
+
+bool SessionRuntime::refresh_timeout_overrides_now() {
+    if (!hooks_.refresh_timeouts) return false;
+    {
+        std::lock_guard<std::mutex> lock(state_mu_);
+        hooks_.refresh_timeouts(session_id_, settings_);
+        if (agent_) agent_->apply_timeout_overrides(settings_);
+    }
+    return true;
+}
+
 bool SessionRuntime::update_workspace_root(const std::string &workspace_root) {
     if (workspace_root.empty() || is_running()) return false;
     std::filesystem::path path(workspace_root);
@@ -360,6 +395,9 @@ void SessionRuntime::loop_main() {
 
         try {
             if (agent_) {
+                // 回合前唯一超时覆盖刷新点：同时更新 SessionRuntime::settings_（模型桥闭包引用）
+                // 与 Agent::settings_（外层 ModelRunner 引用），不冻结或缩放真实时钟。
+                (void)refresh_timeout_overrides_now();
                 (void)agent_->run_turn_with_media(turn_text, std::move(media));
             }
         } catch (const std::exception &e) {

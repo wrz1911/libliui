@@ -30,6 +30,58 @@ from pathlib import Path
 from typing import Any, Callable
 
 from testkit.fake_model import FakeModelServer
+
+TIMEOUT_KEYS = (
+    "model_first_byte_timeout_ms",
+    "model_stream_idle_timeout_ms",
+    "model_retry_backoff_ms",
+    "model_retry_max_backoff_ms",
+)
+
+
+def _write_timeout_kv(db_path: Path, mapping: dict[str, Any], sid: str | None = None) -> None:
+    """Write real-wall-clock millisecond timeout settings into app_settings KV (no schema change)."""
+    if not mapping:
+        return
+    rows: list[tuple[str, str]] = []
+    for k, v in mapping.items():
+        if k not in TIMEOUT_KEYS:
+            continue
+        iv = int(v)
+        rows.append((f"{k}:{sid}" if sid else k, str(iv)))
+    if not rows:
+        return
+    con = sqlite3.connect(str(db_path), timeout=5.0)
+    try:
+        con.execute("PRAGMA busy_timeout=5000")
+        con.executemany("INSERT OR REPLACE INTO app_settings(key, value, updated_at) VALUES(?, ?, ?)", [(k, v, int(time.time() * 1000)) for (k, v) in rows])
+        con.commit()
+    finally:
+        con.close()
+
+
+def _read_timeout_kv_snapshot(db_path: Path) -> dict[str, int]:
+    """Collect effective timeout overrides recorded in app_settings (session keys win over global)."""
+    out: dict[str, int] = {}
+    if not db_path.exists():
+        return out
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        for key, val in con.execute("SELECT key, value FROM app_settings"):
+            for tk in TIMEOUT_KEYS:
+                if key == tk or key.endswith(":" + tk):
+                    try:
+                        iv = int(str(val))
+                    except Exception:
+                        continue
+                    # Session-specific keys overwrite global in deterministic order:
+                    if key != tk:
+                        out[tk] = iv
+                    elif tk not in out:
+                        out[tk] = iv
+    finally:
+        con.close()
+    return out
 from testkit.kwin_sandbox import VirtualKWinSandbox
 from testkit.lap_client import LapWorld, LapError
 
@@ -153,6 +205,7 @@ def record_repro(
     settle_ms: int = 2500,
     export_db: bool = True,
     use_sandbox: bool = True,
+    session_timeout_settings: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     pack = Path(pack_dir)
     pack.mkdir(parents=True, exist_ok=True)
@@ -212,6 +265,15 @@ def record_repro(
             out_f.close()
 
         world = LapWorld(sock_path, timeout=20.0, connect_timeout=20.0)
+        if session_timeout_settings:
+            sid_now = None
+            try:
+                sl = world.command("session.list")
+                sid_now = sl.get("current") if isinstance(sl, dict) else None
+            except Exception:
+                sid_now = None
+            _write_timeout_kv(Path(state_dir) / "jing.sqlite3", session_timeout_settings, sid=sid_now)
+            _write_timeout_kv(Path(state_dir) / "jing.sqlite3", session_timeout_settings, sid=None)
         time.sleep(0.8)  # let initial frame and World projection settle
         try:
             world.client.call("observe.subscribe", {})
@@ -310,6 +372,8 @@ def record_repro(
         "settle_ms": settle_ms,
         "step_count": len(recorded_steps),
         "model_trace_count": len(traces),
+        "session_timeouts": _read_timeout_kv_snapshot(Path(state_dir) / "jing.sqlite3"),
+        "timeout_clock_mode": "real_wall_clock_ms",
     }
     (pack / "meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -332,9 +396,22 @@ def replay_repro(
     speed: float = 1.0,
     use_sandbox: bool = True,
     app_extra_args: list[str] | None = None,
+    session_timeout_settings: dict[str, int] | None = None,
+    timeout_scale: float = 1.0,
 ) -> dict[str, Any]:
     pack = Path(pack_dir)
     meta = json.loads((pack / "meta.json").read_text(encoding="utf-8"))
+    effective_timeouts = {
+        k: int(v) for k, v in (meta.get("session_timeouts") or {}).items() if k in TIMEOUT_KEYS
+    }
+    if session_timeout_settings:
+        for k, v in session_timeout_settings.items():
+            if k in TIMEOUT_KEYS:
+                effective_timeouts[k] = int(v)
+    if timeout_scale != 1.0:
+        effective_timeouts = {
+            k: max(1, int(round(v * timeout_scale))) for k, v in effective_timeouts.items()
+        }
     expected_world = json.loads((pack / "final_world_summary.json").read_text(encoding="utf-8"))
     expected_ledger = json.loads((pack / "usage_ledger.json").read_text(encoding="utf-8"))
     recorded_steps = [
@@ -414,9 +491,14 @@ def replay_repro(
             out_f.close()
 
         world = LapWorld(sock_path, timeout=20.0, connect_timeout=20.0)
+        if effective_timeouts:
+            _write_timeout_kv(Path(state_dir) / "jing.sqlite3", effective_timeouts, sid=None)
         time.sleep(0.8)  # match record pre-roll before first scheduled step
         prev_actual = 0.0
         for st in recorded_steps:
+            if "set_timeout_settings" in st:
+                _write_timeout_kv(Path(state_dir) / "jing.sqlite3", st["set_timeout_settings"], sid=None)
+                continue
             cur_actual = float(st.get("actual_offset_ms", st.get("target_offset_ms", 0)))
             delta_ms = max(0.0, cur_actual - prev_actual) / max(0.05, speed)
             prev_actual = cur_actual
@@ -466,4 +548,5 @@ def replay_repro(
         "traces_recorded": len(traces),
         "model_calls_replayed": cursor["idx"],
         "warnings": warnings,
+        "applied_timeouts": effective_timeouts,
     }

@@ -128,8 +128,13 @@ class FakeModelServer:
     ctx contains {"raw_bytes": bytes, "headers": dict, "path": str, "owner": self}.
     spec can be a str (assistant content), a list (SSE chunk dicts), or a dict with
     keys: content, reasoning_content, tool_calls, finish_reason, status, headers,
-    body, format ("sse"|"json"|"auto"), chunk_delay_ms, include_done, abort,
-    abort_after_chunks, usage, raw_response {status, headers, body_b64}.
+    body, format ("sse"|"json"|"auto"), first_byte_delay_ms (sleep BEFORE headers,
+    exercises real socket/model_first_byte_timeout_ms), chunk_delay_ms, include_done,
+    abort, abort_after_chunks, drop_after_chunks (alias of abort_after_chunks that forces
+    TCP RST mid-stream, cutting finish_reason/usage), usage,
+    raw_response {status, headers, body_b64}.
+    Standard fault knobs compose: {"status": 429, "headers": {"Retry-After": "1"}},
+    {"first_byte_delay_ms": 800}, {"content": "partial...", "drop_after_chunks": 1}.
     """
 
     def __init__(
@@ -208,6 +213,8 @@ class FakeModelServer:
                     spec = outer.default_text
 
                 norm = outer._normalize(spec, req, raw)
+                if norm.get("first_byte_delay_ms", 0) > 0:
+                    time.sleep(norm["first_byte_delay_ms"] / 1000.0)
                 status = norm["status"]
                 hdrs = norm["headers"]
                 is_sse = norm["sse_chunks"] is not None
@@ -355,10 +362,11 @@ class FakeModelServer:
             "headers": headers,
             "json_body": {},
             "sse_chunks": None,
+            "first_byte_delay_ms": int(spec.get("first_byte_delay_ms", 0) or 0),
             "chunk_delay_ms": int(spec.get("chunk_delay_ms", 0) or 0),
             "include_done": spec.get("include_done", True),
-            "abort": bool(spec.get("abort", False)),
-            "abort_after_chunks": spec.get("abort_after_chunks"),
+            "abort": bool(spec.get("abort", False)) or spec.get("drop_after_chunks") is not None,
+            "abort_after_chunks": spec.get("abort_after_chunks") if spec.get("abort_after_chunks") is not None else spec.get("drop_after_chunks"),
             "usage_record": None,
             "raw_response": spec.get("raw_response"),
         }

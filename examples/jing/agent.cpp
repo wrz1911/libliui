@@ -5843,6 +5843,13 @@ void Agent::set_workspace_root(std::filesystem::path root) {
     }
 }
 
+void Agent::apply_timeout_overrides(const AgentSettings &src) {
+    settings_.model_first_byte_timeout_ms = src.model_first_byte_timeout_ms;
+    settings_.model_stream_idle_timeout_ms = src.model_stream_idle_timeout_ms;
+    settings_.model_retry_backoff_ms = src.model_retry_backoff_ms;
+    settings_.model_retry_max_backoff_ms = src.model_retry_max_backoff_ms;
+}
+
 std::string Agent::fs_open(std::string_view arguments) {
     nlohmann::json parsed;
     try {
