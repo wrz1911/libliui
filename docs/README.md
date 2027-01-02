@@ -27,7 +27,7 @@ AT-SPI 共享同一个 `World`。
 
 ## 1. 先读什么（哲学与核心契约）
 
-1. [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)：**下一阶段唯一改进工作总图（当前待实施）**——
+1. [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)：**AI First 对齐改进工作总图（必做批次已完成，M5 按需保留）**——
    基于开放哲学笔记与四路代码审计的差距清单（带行号证据）与分批施工图：P0 项目自身先落实 Agent First
    （测试门禁/`scripts/lap`/testkit 复现包）→ P1 转换层 LAP 0.3 → P2 多会话地天泰 → P3 Grant 泄压与 Time 真实化。
 2. [`PRINCIPLES.md`](PRINCIPLES.md)：总纲——离为火，坎为水；一个 World，
@@ -73,6 +73,9 @@ AT-SPI 共享同一个 `World`。
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程与增量验证入口；
 - [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：尚未决定、影响当前或未来实现的
   开放问题；
+- [`DEFERRED-ROADMAP-REVIEW.md`](DEFERRED-ROADMAP-REVIEW.md)：对路线图保留/演进决策项
+  （M5 worktree、显式 fork、客户端视图、TM-step2 时钟注入）的哲学复盘、前人踩坑调研与实施优先级建议
+  （供作者审阅拍板，不替代 §4 已拍板正文）；
 - [`IMPROVEMENTS.md`](IMPROVEMENTS.md)：当前**暂缓**的功能改善项（IMP-30/31/45
   等）与“当前不做”边界；已完成工单的完整验收流水已归档至
   [`history/IMPROVEMENTS.md`](history/IMPROVEMENTS.md)。
