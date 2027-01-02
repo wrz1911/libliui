@@ -64,6 +64,10 @@
 - [NOTEPAD.md](docs/NOTEPAD.md): Notepad 原生参考 Demo 说明
 - [WORLD-COVERAGE.md](docs/WORLD-COVERAGE.md): World 投影覆盖清单说明（机器判据源为 WORLD-COVERAGE.json）
 
+## 输入法接入（地基需求）
+
+- [INPUT-METHOD-FOUNDATION.md](docs/INPUT-METHOD-FOUNDATION.md): 输入法接入地基：layer-shell 缺口、能力边界与实施顺序
+
 ## 构建、测试、性能与 CI
 
 - [TESTING.md](docs/TESTING.md): 测试注册规范、SKIP 语义、虚拟显示与测试目录说明
