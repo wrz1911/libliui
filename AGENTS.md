@@ -135,11 +135,13 @@
 
 ## 7. 环境角色、打包实测与 CI（按需使用）
 
-- **本机（开发机，`~/jing/libliui`）**：改代码、增量编译、跑测试、`packaging/arch/` 打包都在这里做；**本机绝不执行 `pacman -U` 安装 `libliui`**（景独立仓库在 `~/jing/jing`）。
-  `libqimen`、`daojiayinpan`、`yinpanqimen-qt`、`tyme4cpp` 同在 `~/jing/` 下。
-- **打包硬规则**：只用 `packaging/arch/PKGBUILD`（只产出 `libliui` 库包，不再产出 `libliui-jing`），不新增 deb/rpm/AppImage/Flatpak；
-  `source` 指向**本地 git `main`**（`git+file://...#branch=main`）——**未 commit 的工作区改动打不进包**；
-  `pkgver` 恒为 `0.1.0-1`，必须指定干净输出目录（如 `PKGDEST=/tmp/libliui-pkgs-$(git rev-parse --short HEAD)`）并核对新包时间戳与 `sha256sum`。景应用的 Arch 包由 [wrz1911/jing](https://github.com/wrz1911/jing/tree/main/packaging/arch) 单独打包。
+- **源码发布与滚动更新（打包基线）**：当前只以源码形式发布、滚动更新，默认支持 Arch Linux rolling 并在 `packaging/arch/PKGBUILD` 提供正式包（单包 `libliui`，按默认启用全部官方仓库可支持模块配置系统依赖）；不新增 deb/rpm/AppImage/Flatpak。
+  版本号用 commit 号（`pkgver()` 自动生成 `0.1.0.r<提交数>.g<commit短哈希>`）。景独立仓库在 `~/jing/jing`，litty 在 `~/jing/litty`；三者各自的 PKGBUILD 分别打包 `libliui`、`libliui-jing`、`litty`。
+- **开发测试与正式推送系统包流程**：开发新功能、测试期间**可以直接链接本地工作目录**（如 `libliui` 工作目录构建树、`../libliui` 或 `jing` 工作目录的构建产物）增量编译并跑定点测试，不必每次先打系统包；**测试好后直接推送系统包，走 `makepkg` 流程**：
+  ① 先 commit 到 `main` 并 push GitHub（`source` 为 `git+file://...#branch=main`，**未 commit 的改动打不进包**）；
+  ② 在 `packaging/arch/` 执行 `makepkg -s --noconfirm` 出正式包；
+  ③ 用户已授权用 `pacman -U` **直接安装到本机系统包与远端 `note` 机器**（`libliui` 库包与 `libliui-jing`、`litty` 应用包尽量在同一条 `pacman -U` 中一起升级；装后核对 `ldd` 无 `not found`，并重启相关用户服务）。
+  `PKGDEST` 使用干净目录并核对包时间戳。
 - **真实用户目标机 `ssh note`**（`192.168.1.3`，用户 `wrz`，免密，Arch + KDE Plasma Wayland）：安装 `libliui` 新库前先停目标机正在链接旧库的应用与 `libliui-unixd.service`（防止新旧 `.so` 混跑），用 `sudo pacman -U` 安装后重启服务；景应用包需使用含 `libliui_log` 与 `libliui_unix` SOVERSION ≥ 2 的本仓新版本一起匹配更新（景包在新仓打包）。
 - **CI 容器 `ssh libliui-ci`**（`192.168.1.1:2222`，root，Arch 容器 4 核 8 GiB，无 `/dev/dri`/Wayland）：跑本仓公库预设矩阵与安装 smoke；容器无 Wayland，GUI 测试 Skipped 属设计使然，纯 C++ 单测照跑；拷源码用 `git archive HEAD | ssh libliui-ci 'tar -x -C /root/libliui-ci'`。
 

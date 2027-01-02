@@ -299,6 +299,25 @@ cmake --build --preset jing-image -j 4 --target libliui_log libliui_core libliui
 
 历史 preset 名 `jing`、`jing-release`、`jing-static`、`jing-image` 在本仓保留以兼容既有脚本与构建目录，但它们现在全部是**纯公库配置**（不再包含景应用）。可选模块、静态构建与 ASan 说明见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md)。
 
+## 源码发布与滚动更新（Arch Linux PKGBUILD）
+
+libliui 当前**只以源码形式发布、滚动更新**，默认支持 **Arch Linux rolling**，并在 [`packaging/arch/`](packaging/arch/README.md) 提供正式 `PKGBUILD`。版本号直接取 commit 号（`pkgver()` 自动生成 `0.1.0.r<提交数>.g<commit短哈希>`，提交越新版本号越高）。
+
+`PKGBUILD` 按**默认启用所有公共模块**（含 `image`、`net`、`unix`/`unixd`、`desktop`、`tray`、`clipboard`、`icons`、完整 `media_*` 家族与 `ui_file_picker` 等 33 个共享库）配置，系统依赖按直接链接库精确声明，装好后外部项目可直接 `find_package(libliui)` 链接。
+
+日常开发新功能测试期间，可以直接链接本地工作目录的构建树跑测试，**不必先打包安装**；测试好后提交并推送，再正式走 `makepkg` 流程推送到系统包：
+
+```sh
+# 1) 构建 libliui 正式系统包（版本号取 commit 号，默认开启全部公共模块）
+cd packaging/arch
+makepkg -s --noconfirm
+
+# 2) 安装到系统（推荐与 libliui-jing、litty 应用包在同一条 pacman -U 中一起升级）
+sudo pacman -U libliui-*.pkg.tar.zst
+```
+
+目标机 `note` 同理：把 `*.pkg.tar.zst` 传到 `note` 后用 `sudo pacman -U` 安装，并重启相关用户服务。独立应用「景」的安装包在 [wrz1911/jing](https://github.com/wrz1911/jing/tree/main/packaging/arch)，终端 litty 的安装包在 [wrz1911/litty](https://github.com/wrz1911/litty/tree/main/packaging/arch)。
+
 ## 阅读路径
 
 - [`llms.txt`](llms.txt)：（Agent / LLM 唯一文档索引，按任务分组的全部现行契约入口）

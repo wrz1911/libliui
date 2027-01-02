@@ -2,12 +2,12 @@
 
 include(CMakeFindDependencyMacro)
 find_dependency(PkgConfig)
+find_dependency(Threads)
 
 if(@LIBLIUI_BUILD_STATIC@)
     # The static archive carries libliui's own objects; these system libraries
     # stay dynamic and are part of its link interface.
     pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd>=262)
-    find_dependency(Threads)
     pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
     pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
     pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)

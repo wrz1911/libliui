@@ -1,12 +1,11 @@
 # Maintainer: wrz <wrz@users.noreply.github.com>
-# In-repository Arch packaging for the libliui framework libraries.
+# Official Arch Linux PKGBUILD for libliui (rolling source release).
 #
 #   cd packaging/arch
-#   makepkg                # builds libliui from the committed main branch
-#   makepkg -i             # ... and installs it (not done by default)
+#   makepkg -s            # builds the libliui package from local git main
 #
-# The Jing application ("景") lives in its own repository and is packaged there:
-#   https://github.com/wrz1911/jing/tree/main/packaging/arch
+# Version tracks commits on main: 0.1.0.r<commit_count>.g<commit_hash>.
+# Enables all public modules whose system dependencies are in official Arch repos.
 
 pkgbase=libliui
 pkgname=('libliui')
@@ -16,19 +15,18 @@ arch=('x86_64')
 url='https://github.com/wrz1911/libliui'
 license=('MIT')
 makedepends=(
-    # toolchain / build system
     'clang>=23'
     'lld'
     'cmake>=4'
     'ninja'
     'pkgconf'
-    'shaderc'            # glslc
-    # libliui core / ui / log
+    'shaderc'
+    'wayland-protocols'
+    'vulkan-headers'
     'systemd-libs>=262'
     'icu'
     'nlohmann-json'
-    'wayland'            # wayland-client + wayland-scanner
-    'wayland-protocols'
+    'wayland'
     'libxkbcommon'
     'freetype2'
     'harfbuzz'
@@ -36,47 +34,66 @@ makedepends=(
     'fribidi'
     'fontconfig'
     'vulkan-icd-loader'
-    'vulkan-headers'
-    # optional modules enabled below
-    'curl'               # libliui_net
-    'libarchive'         # libliui_desktop
-    'libei'              # libliui_desktop
-    'pipewire'           # libliui_desktop (libpipewire-0.3)
-    'libpng'             # libliui_desktop + libliui_image
-    'libjpeg-turbo'      # libliui_desktop (turbojpeg)
-    'tesseract'          # libliui_desktop (OCR)
+    'curl'
+    'libarchive'
+    'libei'
+    'libpipewire'
+    'libpng'
+    'libjpeg-turbo'
+    'tesseract'
+    'glib2'
+    'libsecret'
+    'libsndfile'
+    'taglib'
 )
 source=("libliui::git+file://$(cd "$startdir/../.." && pwd)#branch=main")
 sha256sums=('SKIP')
 
 pkgver() {
-    cd libliui
-    printf '%s' 0.1.0
+    cd "$srcdir/libliui"
+    printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
 }
 
 build() {
-    cd "$srcdir"
-    cmake -S libliui -B build -G Ninja \
-        -DCMAKE_BUILD_TYPE=None \
+    cmake -S "$srcdir/libliui" -B "$srcdir/build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_C_COMPILER=clang \
         -DCMAKE_CXX_COMPILER=clang++ \
         -DBUILD_TESTING=OFF \
+        -DLIBLIUI_BUILD_STATIC=OFF \
         -DLIBLIUI_BUILD_IMAGE=ON \
         -DLIBLIUI_BUILD_CLIPBOARD=ON \
-        -DLIBLIUI_BUILD_ICONS=ON \
-        -DLIBLIUI_BUILD_UI_FILE_PICKER=ON \
         -DLIBLIUI_BUILD_NET=ON \
         -DLIBLIUI_BUILD_UNIX=ON \
         -DLIBLIUI_BUILD_UNIXD=ON \
         -DLIBLIUI_BUILD_DESKTOP=ON \
-        -DLIBLIUI_BUILD_TRAY=ON
-    cmake --build build
+        -DLIBLIUI_BUILD_TRAY=ON \
+        -DLIBLIUI_BUILD_ICONS=ON \
+        -DLIBLIUI_BUILD_MEDIA=ON \
+        -DLIBLIUI_BUILD_MEDIA_AUDIO_DECODE=ON \
+        -DLIBLIUI_BUILD_MEDIA_PLAYER=ON \
+        -DLIBLIUI_BUILD_MEDIA_LOCAL=ON \
+        -DLIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT=ON \
+        -DLIBLIUI_BUILD_MEDIA_UI=ON \
+        -DLIBLIUI_BUILD_MEDIA_PROVIDERS=ON \
+        -DLIBLIUI_BUILD_MEDIA_NET=ON \
+        -DLIBLIUI_BUILD_MEDIA_ACCOUNTS=ON \
+        -DLIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING=ON \
+        -DLIBLIUI_BUILD_MEDIA_OAUTH=ON \
+        -DLIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS=ON \
+        -DLIBLIUI_BUILD_MEDIA_LYRICS=ON \
+        -DLIBLIUI_BUILD_MEDIA_PLAYLIST=ON \
+        -DLIBLIUI_BUILD_MEDIA_COVER=ON \
+        -DLIBLIUI_BUILD_MEDIA_LIBRARY=ON \
+        -DLIBLIUI_BUILD_MEDIA_METADATA=ON \
+        -DLIBLIUI_BUILD_UI_FILE_PICKER=ON
+    cmake --build "$srcdir/build" -j "$(nproc)"
 }
 
 package_libliui() {
-    pkgdesc='libliui native Vulkan/Wayland GUI framework and public runtime libraries (C ABI 0.1, experimental)'
+    pkgdesc='libliui native Vulkan/Wayland GUI framework and public runtime libraries (all modules)'
     depends=(
         'systemd-libs>=262'
         'icu'
@@ -91,22 +108,26 @@ package_libliui() {
         'libarchive'
         'curl'
         'libei'
-        'pipewire'
+        'libpipewire'
         'libpng'
         'libjpeg-turbo'
         'tesseract'
-        'gcc-libs'
+        'glib2'
+        'libsecret'
+        'libsndfile'
+        'taglib'
+        'nlohmann-json'
+        'libstdc++'
     )
     optdepends=(
         'vulkan-intel: Vulkan driver for Intel GPUs'
         'vulkan-radeon: Vulkan driver for AMD GPUs'
         'vulkan-nouveau: Vulkan driver for NVIDIA GPUs (nouveau)'
         'noto-fonts: UI text fallback fonts'
+        'noto-fonts-cjk: CJK UI fonts'
     )
 
-    cd "$srcdir"
-    DESTDIR="$pkgdir" cmake --install build
-
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
     install -Dm644 "$srcdir/libliui/contrib/systemd/libliui-unixd.service" \
         "$pkgdir/usr/lib/systemd/user/libliui-unixd.service"
     install -Dm644 "$srcdir/libliui/LICENSE" \
